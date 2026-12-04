@@ -3,5 +3,6 @@ out/
 build/
 coverage/
 node_modules/
-package-lock.json
+pnpm-lock.yaml
+pnpm-workspace.yaml
 next-env.d.ts
