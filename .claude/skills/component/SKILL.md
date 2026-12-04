@@ -31,6 +31,7 @@ If either file already exists, stop and tell the user. Never overwrite it.
 - Build it from the shadcn/ui primitives in `src/components/ui/` (list the folder to see what's installed), imported from `@/components/ui/<primitive>`.
 - If a primitive it needs isn't installed, add it with `pnpm exec shadcn add <primitive>`. Never write files in `src/components/ui/` by hand.
 - Keep it a Server Component. Add `"use client"` only if it needs state, effects, event handlers or browser APIs, and then say why in your summary.
+- A Client Component must never import `@/lib/config`: it is server-only, and Next.js fails the build. The test won't catch this, because Vitest maps `server-only` to a no-op. Instead, keep the component a Server Component that reads `config` and passes only the values it needs as props to a small interactive child marked `"use client"`.
 - Export it as a named function: `export function UserCard() { ... }`. No default export.
 - Do not create or edit an `index.ts` barrel file. This project imports components by path (`@/components/user-card`).
 
