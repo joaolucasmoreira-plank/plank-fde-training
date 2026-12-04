@@ -18,9 +18,22 @@ function readEnvironment(): Environment {
   );
 }
 
+// Optional values are null when unset (for example, in local development).
+function readOptional(name: string): string | null {
+  const value = process.env[name];
+  return value === undefined || value === "" ? null : value;
+}
+
 export const config = {
   name: "WorkBot",
   environment: readEnvironment(),
+  // Set by Vercel on every deployment.
+  deployment: {
+    url: readOptional("VERCEL_URL"),
+    branch: readOptional("VERCEL_GIT_COMMIT_REF"),
+    commitSha: readOptional("VERCEL_GIT_COMMIT_SHA"),
+    commitMessage: readOptional("VERCEL_GIT_COMMIT_MESSAGE"),
+  },
 } as const;
 
 export type Config = typeof config;
