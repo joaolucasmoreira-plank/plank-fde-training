@@ -17,7 +17,7 @@ These checks ran before you read this. Each one ends with its own result, and no
 
 ## console.log under src/
 
-!`grep -rn "console\.log" src || echo "RESULT: none found"`
+!`grep -rn "console\.log" src || echo "RESULT: grep exit $?"`
 
 ## Environment variables
 
@@ -30,6 +30,6 @@ Reply with exactly two things and nothing else: no introduction, no advice, no o
 1. A table with the columns Check, Result and Details, one row per check above, in this order:
    - **Type check**: PASS if its output ends with `RESULT: PASS`, otherwise FAIL. On FAIL, name the first error with its file and line.
    - **Tests**: PASS if its output ends with `RESULT: PASS`, otherwise FAIL. On FAIL, name the failing tests.
-   - **No console.log in src/**: PASS if the output is `RESULT: none found`, otherwise FAIL. On FAIL, list each `file:line`.
+   - **No console.log in src/**: PASS if the output is only `RESULT: grep exit 1` (grep's code for no matches). Otherwise FAIL: list each `file:line` it found, or, for `RESULT: grep exit 2`, say the scan itself failed and quote grep's error.
    - **Environment variables**: PASS if the output contains `RESULT: PASS`, otherwise FAIL. Give the missing names, or the number checked.
 2. One line under the table: **Verdict: ready to deploy** if every check passed, otherwise **Verdict: not ready**, followed by the failing checks.
