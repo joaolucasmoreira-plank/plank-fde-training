@@ -47,17 +47,44 @@ export type PostEchoResponse = z.infer<typeof PostEchoResponse>;
 
 Export one `async function` per method, named exactly as the method. Each one:
 
-1. Reads its input: `Object.fromEntries(new URL(request.url).searchParams)` for query methods, `await request.json().catch(() => undefined)` for body methods, so malformed JSON also fails validation instead of throwing.
-2. Validates it with `safeParse`. On failure, answers 400 with the issues, through one shared helper:
+1. Reads its input: `Object.fromEntries(new URL(request.url).searchParams)` for query methods, `await readJson(request)` for body methods.
+2. Validates it with `safeParse`. On failure, answers 400 with the issues.
 
-   ```ts
-   function invalid(error: z.ZodError) {
-     return Response.json(
-       { error: "Invalid request", issues: error.issues },
-       { status: 400 },
-     );
-   }
-   ```
+Both failures go through shared helpers, so every 400 has the same shape, `{ error, issues }`. Malformed JSON is rejected before validation, so a schema that accepts `undefined` can't let it through:
+
+```ts
+function invalid(issues: z.core.$ZodIssue[]) {
+  return Response.json({ error: "Invalid request", issues }, { status: 400 });
+}
+
+async function readJson(
+  request: Request,
+): Promise<{ ok: true; body: unknown } | { ok: false; response: Response }> {
+  try {
+    return { ok: true, body: await request.json() };
+  } catch {
+    return {
+      ok: false,
+      response: invalid([
+        {
+          code: "custom",
+          path: [],
+          message: "Body must be valid JSON",
+          input: undefined,
+        },
+      ]),
+    };
+  }
+}
+
+export async function POST(request: Request) {
+  const json = await readJson(request);
+  if (!json.ok) return json.response;
+  const parsed = PostEchoRequest.safeParse(json.body);
+  if (!parsed.success) return invalid(parsed.error.issues);
+  // ...
+}
+```
 
 3. Answers with `Response.json({ ... } satisfies <Method><Name>Response)`, so TypeScript checks the response against its schema.
 
@@ -69,6 +96,16 @@ Import the handlers from `./route` and the response schemas from `./types`, and 
 
 - One test per method: send valid input, expect status 200, and check the body with `<Method><Name>Response.parse(await response.json())` plus `toEqual` on the expected values.
 - One test with invalid input (on a body method if there is one): expect status 400, `error` to be `"Invalid request"`, and the issue paths to name the bad fields.
+- If there is a body method, one more test sends malformed JSON (`body: "{"`) and expects status 400.
+
+If a handler calls `connection()`, calling it directly throws "called outside a request scope", because only a running Next.js server sets that scope. Mock it at the top of the test file:
+
+```ts
+vi.mock("next/server", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("next/server")>()),
+  connection: vi.fn(async () => {}),
+}));
+```
 
 ## 6. Verify
 
