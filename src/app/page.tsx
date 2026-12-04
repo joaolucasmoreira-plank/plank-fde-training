@@ -12,17 +12,23 @@ import { config } from "@/lib/config";
 const live = [
   {
     href: "/settings",
+    isPage: true,
     title: "Settings",
     description:
       "See which deployment you're on: environment, URL, branch and commit.",
   },
   {
     href: "/api/health",
+    // An API route, not a page: use a plain <a> so Next.js doesn't prefetch it.
+    isPage: false,
     title: "Health check",
     description:
       "A JSON endpoint that answers on every request, so monitors can tell the app is up.",
   },
 ];
+
+const cardLink =
+  "rounded-xl transition-colors outline-none hover:bg-muted/50 focus-visible:ring-3 focus-visible:ring-ring/50";
 
 export default function Home() {
   const commit = config.deployment.commitSha?.slice(0, 7);
@@ -62,7 +68,7 @@ export default function Home() {
             >
               View deployment
             </Link>
-            <Link
+            <a
               href="/api/health"
               className={buttonVariants({
                 size: "lg",
@@ -71,27 +77,32 @@ export default function Home() {
               })}
             >
               Health check
-            </Link>
+            </a>
           </div>
         </section>
 
         <section className="flex flex-col gap-6">
           <h2 className="text-xl font-semibold tracking-tight">Live now</h2>
           <div className="grid gap-4 sm:grid-cols-2">
-            {live.map(({ href, title, description }) => (
-              <Link
-                key={href}
-                href={href}
-                className="rounded-xl transition-colors outline-none hover:bg-muted/50 focus-visible:ring-3 focus-visible:ring-ring/50"
-              >
+            {live.map(({ href, isPage, title, description }) => {
+              const card = (
                 <Card className="h-full bg-transparent">
                   <CardHeader>
                     <CardTitle>{title}</CardTitle>
                     <CardDescription>{description}</CardDescription>
                   </CardHeader>
                 </Card>
-              </Link>
-            ))}
+              );
+              return isPage ? (
+                <Link key={href} href={href} className={cardLink}>
+                  {card}
+                </Link>
+              ) : (
+                <a key={href} href={href} className={cardLink}>
+                  {card}
+                </a>
+              );
+            })}
           </div>
         </section>
       </main>
