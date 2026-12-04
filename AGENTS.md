@@ -15,3 +15,39 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 Upgrade reminders emitted by this project's installed Next.js CLI during `next dev` or `next build` are part of the `experimental.agentUpgrade` workflow. Follow these reminders' instructions while respecting user instructions declining upgrades.
 
 <!-- END:nextjs-agent-upgrade -->
+
+## Project
+
+Plank's AI FDE training repo. Over 40 days we build and ship one production AI product, WorkBot, an enterprise workflow platform, working with coding agents throughout. Next.js (App Router), TypeScript, Tailwind v4, shadcn/ui.
+
+## Commands
+
+Use pnpm only, never npm or yarn.
+
+- `pnpm dev`: start the development server.
+- `pnpm build`: create a production build.
+- `pnpm start`: serve the last production build (run `pnpm build` first).
+- `pnpm lint`: run ESLint.
+- `pnpm typecheck`: run `tsc --noEmit`.
+- `pnpm format`: format all files with Prettier.
+- `pnpm format:check`: check formatting without changing files.
+- `pnpm check`: lint, format check, typecheck and build. Must pass before every commit; CI runs it on pushes to `main` and on pull requests.
+
+## Conventions
+
+Every change must follow these rules.
+
+### Where files go
+
+- `src/app/`: routes only (`page.tsx`, `layout.tsx`, `route.ts`, and so on).
+- `src/components/`: shared components.
+- `src/components/ui/`: shadcn/ui components. Add them with the shadcn CLI, don't write them by hand.
+- `src/lib/`: shared non-UI code (helpers, clients, config).
+
+### Server Components by default
+
+A Server Component renders on the server and sends no JavaScript to the browser. Every component is a Server Component unless it needs state, effects, event handlers or browser APIs. Only then add `"use client"`, and put it on the smallest component that needs it, not on a page or layout.
+
+### One module reads `process.env`
+
+Only one module may read `process.env`; everything else imports from it. It doesn't exist yet: create it in `src/lib/` when the first environment variable is added, and name it here.
