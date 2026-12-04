@@ -8,7 +8,7 @@ Review `$ARGUMENTS`.
 
 ## 1. Pick the diff
 
-- If a pull request number was given, the diff command is `gh pr diff <n>`. Run `gh pr view <n> --json number,title,state,headRefOid` to check the PR exists and to get its head commit.
+- If a pull request number was given, the diff command is `gh pr diff <n>`. Run `gh pr view <n> --json number,title,state,headRefOid` to check the PR exists and to get its head commit. Make sure that commit is in the local repository, so reviewers can read files with `git show`: if `git cat-file -e <head-commit>` fails, run `git fetch origin pull/<n>/head`, and stop if the commit is still missing.
 - If nothing was given, the diff command is `git diff main...HEAD`, the current branch's changes since it left `main`. If it prints nothing, say there is nothing to review and stop.
 - If the argument isn't a number, ask for a PR number and stop.
 
@@ -23,6 +23,8 @@ Start `bug-hunter`, `performance-reviewer` and `security-reviewer` together, in 
 - To answer in its own format: findings only, most severe first, each with a file, a line and a one-line fix, or `No findings.`
 
 ## 3. Check and merge the findings
+
+Every reviewer must finish before you write a verdict. A reviewer has finished when it answers with findings or with `No findings.`. An error, a reply saying it couldn't run the diff command, or no reply doesn't count. Start a reviewer that hasn't finished once more with the same brief. If it still doesn't finish, the review is incomplete: say which reviewer is missing and why, and use the **Incomplete** verdict.
 
 1. **Check:** open the line each finding cites (at the PR's head commit for a PR) and drop any finding the code doesn't support. Count what you drop.
 2. **Merge duplicates:** findings about the same problem at the same place become one, keeping the clearest wording and the higher severity, and listing every reviewer that raised it.
@@ -41,13 +43,14 @@ Answer with this and nothing else:
 ### Medium
 ...
 
-<n> findings from 3 reviewers; <n> duplicates merged; <n> dropped after checking the code.
+<n> findings from <n> of 3 reviewers; <n> duplicates merged; <n> dropped after checking the code.
 
 **Verdict: <verdict>**
 ```
 
 The verdict is:
 
+- **Incomplete** if any reviewer didn't finish, whatever the others found. Name the missing reviewers.
 - **Request changes** if there is any Critical or High finding.
 - **Approve with comments** if there are only Medium or Low findings.
 - **Approve** if there are no findings.
