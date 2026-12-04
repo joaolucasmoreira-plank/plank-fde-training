@@ -10,3 +10,11 @@ coverage/
 *.log
 .vercel/
 .turbo/
+
+# next.js
+/out/
+*.tsbuildinfo
+next-env.d.ts
+*.pem
+.pnp
+.pnp.*
