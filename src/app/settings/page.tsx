@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 
+import { Badge } from "@/components/ui/badge";
 import {
   Card,
   CardContent,
@@ -7,16 +8,17 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { config } from "@/lib/config";
+import { config, type Environment } from "@/lib/config";
 
 export const metadata: Metadata = {
   title: `Settings · ${config.name}`,
 };
 
-const rows: { label: string; value: string }[] = [
-  { label: "Environment", value: config.environment },
-  { label: "Commit", value: config.commit },
-];
+const badgeVariant = {
+  production: "default",
+  preview: "secondary",
+  development: "outline",
+} as const satisfies Record<Environment, string>;
 
 export default function SettingsPage() {
   return (
@@ -31,13 +33,15 @@ export default function SettingsPage() {
           </CardDescription>
         </CardHeader>
         <CardContent>
-          <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-3">
-            {rows.map(({ label, value }) => (
-              <div key={label} className="contents">
-                <dt className="text-muted-foreground">{label}</dt>
-                <dd className="font-mono break-all">{value}</dd>
-              </div>
-            ))}
+          <dl className="grid grid-cols-[auto_1fr] items-center gap-x-6 gap-y-3">
+            <dt className="text-muted-foreground">Environment</dt>
+            <dd>
+              <Badge variant={badgeVariant[config.environment]}>
+                {config.environment}
+              </Badge>
+            </dd>
+            <dt className="text-muted-foreground">Commit</dt>
+            <dd className="font-mono">{config.commit}</dd>
           </dl>
         </CardContent>
       </Card>
