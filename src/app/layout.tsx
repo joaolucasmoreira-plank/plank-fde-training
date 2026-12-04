@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
+import { config } from "@/lib/config";
+
 import "./globals.css";
 
 const geistSans = Geist({
@@ -13,8 +15,8 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "WorkBot",
-  description: "WorkBot, an enterprise workflow platform.",
+  title: config.name,
+  description: `${config.name}, an enterprise workflow platform.`,
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
