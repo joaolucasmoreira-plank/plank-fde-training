@@ -50,4 +50,4 @@ A Server Component renders on the server and sends no JavaScript to the browser.
 
 ### One module reads `process.env`
 
-Only one module may read `process.env`; everything else imports from it. It doesn't exist yet: create it in `src/lib/` when the first environment variable is added, and name it here.
+`src/lib/config.ts` is the only module that reads `process.env`. It validates each value and exports a typed `config` object; everything else imports `config` from `@/lib/config`. Add new settings there, never read `process.env` anywhere else. It imports `server-only`, so it can't be used from Client Components.
