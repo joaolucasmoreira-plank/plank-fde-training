@@ -13,7 +13,7 @@ The loop: create a branch, make the change, run `pnpm check`, open a pull reques
 | [#10](https://github.com/joaolucasmoreira-plank/plank-fde-training/pull/10) Footer                           | **3m 06s**  | 0m 16s                | 0m 07s                | 0m 15s       | 0m 35s              | 2m 08s                |
 | [#11](https://github.com/joaolucasmoreira-plank/plank-fde-training/pull/11) Shared header (after the change) | **4m 20s**  | 0m 15s                | 0m 08s                | 0m 09s       | 0m 41s              | 3m 16s                |
 
-The five changes before the fix took 26m 29s together: 5m 18s each on average, about 11 an hour. Codex runs alongside CI, so its time doesn't add to the total.
+The five pull requests before the change took 26m 29s together: 5m 18s each on average, about 11 an hour. Codex runs alongside CI, so its time doesn't add to the total.
 
 ## Slowest step
 
