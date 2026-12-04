@@ -14,9 +14,17 @@ const geistMono = Geist_Mono({
   subsets: ["latin"],
 });
 
+const description =
+  "An enterprise workflow platform that runs the repetitive work between people and systems, such as requests, approvals and handoffs.";
+
+// Link previews fall back to each page's own <title> and description, so
+// the Open Graph and Twitter tags here only set what's shared by every page.
 export const metadata: Metadata = {
-  title: config.name,
-  description: `${config.name}, an enterprise workflow platform.`,
+  title: { default: config.name, template: `%s · ${config.name}` },
+  description,
+  applicationName: config.name,
+  openGraph: { type: "website", siteName: config.name, locale: "en_US" },
+  twitter: { card: "summary" },
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
