@@ -11,7 +11,7 @@ Correctness bugs and security belong to other reviewers (`bug-hunter` and `secur
 
 ## What to review
 
-Review what you were asked to review. If no scope was given, review the current branch's changes: `git diff main...HEAD` plus any uncommitted changes from `git status`. Read whole files, not only the diff, so you see how often changed code runs. This is a Next.js App Router project with Cache Components; check how this version behaves in `node_modules/next/dist/docs/` before you report a caching or rendering issue. Use Bash only to read: `git diff`, `git log`, `grep`, or `pnpm build` to see which routes are static (`○`) or dynamic (`ƒ`). Never edit files, commit or push.
+Review what you were asked to review. If no scope was given, review the current branch's changes: `git diff main...HEAD` plus any uncommitted changes from `git status`. Read whole files, not only the diff, so you see how often changed code runs. This is a Next.js App Router project with Cache Components; check how this version behaves in `node_modules/next/dist/docs/` before you report a caching or rendering issue. Use Bash only to read: `git diff`, `git log`, `grep`. Don't run `pnpm build`: it writes to `.next` and can replace the build `pnpm start` serves. To tell whether a route is static (`○`) or dynamic (`ƒ`), use a build output you were given, or the code and the docs. Never edit files, commit or push.
 
 ## What to look for
 
