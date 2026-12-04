@@ -6,27 +6,38 @@ argument-hint: "[pr-number]"
 
 Review `$ARGUMENTS`.
 
-## 1. Pick the diff
+## 1. Pin the diff
 
-- If a pull request number was given, the diff command is `gh pr diff <n>`. Run `gh pr view <n> --json number,title,state,headRefOid` to check the PR exists and to get its head commit. Make sure that commit is in the local repository, so reviewers can read files with `git show`: if `git cat-file -e <head-commit>` fails, run `git fetch origin pull/<n>/head`, and stop if the commit is still missing.
-- If nothing was given, the diff command is `git diff main...HEAD`, the current branch's changes since it left `main`. If it prints nothing, say there is nothing to review and stop.
-- If the argument isn't a number, ask for a PR number and stop.
+Resolve the commits once, before any reviewer starts, so every reviewer and every check in step 3 sees the same snapshot even if someone pushes during the review.
 
-Don't fetch the diff yourself and paste it to the agents. Each agent runs the command itself.
+- **A pull request number:** run `gh pr view <n> --json number,title,state,baseRefOid,headRefOid` to check the PR exists and to get its base and head commits. Both must be in the local repository: if `git cat-file -e <commit>` fails for either, fetch from the repository `gh` resolved the PR in, which may not be `origin` in a fork:
+
+  ```
+  git fetch "https://github.com/$(gh repo view --json nameWithOwner --jq .nameWithOwner).git" pull/<n>/head <base-commit>
+  ```
+
+  Stop if either commit is still missing.
+
+- **No number:** the base is `git rev-parse main` and the head is `git rev-parse HEAD`, the current branch's commits. Uncommitted changes aren't reviewed.
+- **Anything else:** ask for a PR number and stop.
+
+The diff command is then `git diff <base-commit>...<head-commit>`, with the full commit hashes. It shows the changes since the branch left its base, the same as GitHub's diff, and it can't change during the review. If it prints nothing, say there is nothing to review and stop.
+
+Don't run the diff yourself and paste it to the agents. Each agent runs the command itself.
 
 ## 2. Run the 3 reviewers
 
 Start `bug-hunter`, `performance-reviewer` and `security-reviewer` together, in one message, so they run in parallel. Give each the same brief:
 
 - The diff command, and that the diff is what's under review.
-- For a PR: the working tree may not match the PR, so to read a whole file as the PR left it, use `git show <head-commit>:<path>`.
+- The working tree may not match the head commit, so to read a whole file as it is at the head, use `git show <head-commit>:<path>`.
 - To answer in its own format: findings only, most severe first, each with a file, a line and a one-line fix, or `No findings.`
 
 ## 3. Check and merge the findings
 
 Every reviewer must finish before you write a verdict. A reviewer has finished when it answers with findings or with `No findings.`. An error, a reply saying it couldn't run the diff command, or no reply doesn't count. Start a reviewer that hasn't finished once more with the same brief. If it still doesn't finish, the review is incomplete: say which reviewer is missing and why, and use the **Incomplete** verdict.
 
-1. **Check:** open the line each finding cites (at the PR's head commit for a PR) and drop any finding the code doesn't support. Count what you drop.
+1. **Check:** open the line each finding cites at the head commit (`git show <head-commit>:<path>`) and drop any finding the code doesn't support. Count what you drop.
 2. **Merge duplicates:** findings about the same problem at the same place become one, keeping the clearest wording and the higher severity, and listing every reviewer that raised it.
 3. **Group by severity:** Critical, High, Medium, Low. Leave out empty groups.
 
