@@ -1,0 +1,35 @@
+---
+name: pre-deploy
+description: Check that the project is ready to deploy (types, tests, no console.log in src/, required environment variables set) and report a pass or fail table with a verdict. Use when the user runs /pre-deploy.
+disable-model-invocation: true
+allowed-tools: Bash(pnpm typecheck) Bash(pnpm test) Bash(grep *) Bash(node *) Bash(echo *)
+---
+
+These checks ran before you read this. Each one ends with its own result, and none of them stopped the skill when it failed.
+
+## Type check
+
+!`pnpm typecheck 2>&1 && echo "RESULT: PASS" || echo "RESULT: FAIL"`
+
+## Tests
+
+!`pnpm test 2>&1 && echo "RESULT: PASS" || echo "RESULT: FAIL"`
+
+## console.log under src/
+
+!`grep -rn "console\.log" src || echo "RESULT: none found"`
+
+## Environment variables
+
+!`node --env-file-if-exists=.env.local -e 'const fs=require("fs");if(!fs.existsSync(".env.example")){console.log("RESULT: FAIL, no .env.example");process.exit(0)}const names=fs.readFileSync(".env.example","utf8").split("\n").map(l=>l.trim()).filter(l=>l&&!l.startsWith("#")).map(l=>l.replace(/^export\s+/,"").split("=")[0].trim());const missing=names.filter(n=>!process.env[n]);console.log(missing.length?"RESULT: FAIL, missing "+missing.join(", "):"RESULT: PASS, all "+names.length+" set")'`
+
+## Your answer
+
+Reply with exactly two things and nothing else: no introduction, no advice, no offer to fix anything.
+
+1. A table with the columns Check, Result and Details, one row per check above, in this order:
+   - **Type check**: PASS if its output ends with `RESULT: PASS`, otherwise FAIL. On FAIL, name the first error with its file and line.
+   - **Tests**: PASS if its output ends with `RESULT: PASS`, otherwise FAIL. On FAIL, name the failing tests.
+   - **No console.log in src/**: PASS if the output is `RESULT: none found`, otherwise FAIL. On FAIL, list each `file:line`.
+   - **Environment variables**: PASS if the output contains `RESULT: PASS`, otherwise FAIL. Give the missing names, or the number checked.
+2. One line under the table: **Verdict: ready to deploy** if every check passed, otherwise **Verdict: not ready**, followed by the failing checks.
