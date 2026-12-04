@@ -31,8 +31,6 @@ const cardLink =
   "rounded-xl transition-colors outline-none hover:bg-muted/50 focus-visible:ring-3 focus-visible:ring-ring/50";
 
 export default function Home() {
-  const commit = config.deployment.commitSha?.slice(0, 7);
-
   return (
     <div className="flex flex-1 flex-col">
       <header className="mx-auto flex w-full max-w-5xl items-center justify-between px-6 py-6">
@@ -108,8 +106,7 @@ export default function Home() {
       </main>
 
       <footer className="mx-auto w-full max-w-5xl px-6 py-8 text-sm text-muted-foreground">
-        {config.name} · {config.environment}
-        {commit && <> · {commit}</>}
+        {config.name} · {config.environment}· {config.commit}
       </footer>
     </div>
   );

@@ -13,14 +13,9 @@ export const metadata: Metadata = {
   title: `Settings · ${config.name}`,
 };
 
-const { deployment } = config;
-
-const rows: { label: string; value: string | null }[] = [
+const rows: { label: string; value: string }[] = [
   { label: "Environment", value: config.environment },
-  { label: "URL", value: deployment.url && `https://${deployment.url}` },
-  { label: "Branch", value: deployment.branch },
-  { label: "Commit", value: deployment.commitSha?.slice(0, 7) ?? null },
-  { label: "Commit message", value: deployment.commitMessage },
+  { label: "Commit", value: config.commit },
 ];
 
 export default function SettingsPage() {
@@ -40,11 +35,7 @@ export default function SettingsPage() {
             {rows.map(({ label, value }) => (
               <div key={label} className="contents">
                 <dt className="text-muted-foreground">{label}</dt>
-                <dd className="font-mono break-all">
-                  {value ?? (
-                    <span className="text-muted-foreground">Not set</span>
-                  )}
-                </dd>
+                <dd className="font-mono break-all">{value}</dd>
               </div>
             ))}
           </dl>

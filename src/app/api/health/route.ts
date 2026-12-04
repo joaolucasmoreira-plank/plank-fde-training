@@ -8,11 +8,7 @@ export async function GET() {
   await connection();
 
   return Response.json(
-    {
-      status: "ok",
-      name: config.name,
-      environment: config.environment,
-    },
+    { status: "ok", commit: config.commit },
     { headers: { "Cache-Control": "no-store" } },
   );
 }

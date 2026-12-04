@@ -1,15 +1,16 @@
 import "server-only";
 
 // The only module that reads process.env. Everything else imports `config`.
+// Vercel sets these variables on every deployment; on your machine they're
+// unset, so each value has a local fallback.
 
 const environments = ["development", "preview", "production"] as const;
 
 export type Environment = (typeof environments)[number];
 
 function readEnvironment(): Environment {
-  // Vercel sets VERCEL_ENV on every deployment; anywhere else is local development.
   const value = process.env.VERCEL_ENV;
-  if (value === undefined) return "development";
+  if (value === undefined || value === "") return "development";
   if ((environments as readonly string[]).includes(value)) {
     return value as Environment;
   }
@@ -18,42 +19,22 @@ function readEnvironment(): Environment {
   );
 }
 
-// Optional values are null when unset (for example, in local development).
-// When set, a value must match `format`, so the app never shows a malformed one.
-function readOptional(
-  name: string,
-  format?: { pattern: RegExp; description: string },
-): string | null {
-  const value = process.env[name];
-  if (value === undefined || value === "") return null;
-  if (format && !format.pattern.test(value)) {
+function readCommit(): string {
+  const value = process.env.VERCEL_GIT_COMMIT_SHA;
+  if (value === undefined || value === "") return "local";
+  if (!/^[0-9a-f]{40}$/i.test(value)) {
     throw new Error(
-      `Invalid ${name} "${value}". Expected ${format.description}.`,
+      `Invalid VERCEL_GIT_COMMIT_SHA "${value}". Expected a 40-character hexadecimal Git commit SHA.`,
     );
   }
-  return value;
+  return value.slice(0, 7);
 }
-
-const hostname = {
-  pattern: /^[a-z0-9-]+(\.[a-z0-9-]+)+$/i,
-  description: "a hostname without a scheme, such as app.vercel.app",
-};
-
-const commitSha = {
-  pattern: /^[0-9a-f]{40}$/i,
-  description: "a 40-character hexadecimal Git commit SHA",
-};
 
 export const config = {
   name: "WorkBot",
   environment: readEnvironment(),
-  // Set by Vercel on every deployment.
-  deployment: {
-    url: readOptional("VERCEL_URL", hostname),
-    branch: readOptional("VERCEL_GIT_COMMIT_REF"),
-    commitSha: readOptional("VERCEL_GIT_COMMIT_SHA", commitSha),
-    commitMessage: readOptional("VERCEL_GIT_COMMIT_MESSAGE"),
-  },
+  // The first 7 characters of the deployed commit, or "local".
+  commit: readCommit(),
 } as const;
 
 export type Config = typeof config;
