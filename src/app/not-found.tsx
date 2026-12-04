@@ -5,7 +5,7 @@ import { buttonVariants } from "@/components/ui/button";
 import { config } from "@/lib/config";
 
 export const metadata: Metadata = {
-  title: `Page not found · ${config.name}`,
+  title: "Page not found",
 };
 
 export default function NotFound() {

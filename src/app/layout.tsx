@@ -14,9 +14,21 @@ const geistMono = Geist_Mono({
   subsets: ["latin"],
 });
 
+const description =
+  "An enterprise workflow platform that runs the repetitive work between people and systems, such as requests, approvals and handoffs.";
+
 export const metadata: Metadata = {
-  title: config.name,
-  description: `${config.name}, an enterprise workflow platform.`,
+  title: { default: config.name, template: `%s · ${config.name}` },
+  description,
+  applicationName: config.name,
+  openGraph: {
+    type: "website",
+    siteName: config.name,
+    title: config.name,
+    description,
+    locale: "en_US",
+  },
+  twitter: { card: "summary", title: config.name, description },
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

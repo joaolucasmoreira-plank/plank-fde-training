@@ -11,7 +11,8 @@ import {
 import { config, type Environment } from "@/lib/config";
 
 export const metadata: Metadata = {
-  title: `Settings · ${config.name}`,
+  title: "Settings",
+  description: "The environment and commit this deployment runs.",
 };
 
 const badgeVariant = {
