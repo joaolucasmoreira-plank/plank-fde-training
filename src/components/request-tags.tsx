@@ -1,5 +1,8 @@
 import { cn } from "cn";
 import {
+  CircleCheck,
+  CircleDashed,
+  CircleDot,
   Code,
   Monitor,
   SignalHigh,
@@ -13,7 +16,7 @@ import {
 } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
-import type { Priority, Team } from "@/lib/requests/schema";
+import type { Priority, Status, Team } from "@/lib/requests/schema";
 
 type Display = { label: string; icon: LucideIcon };
 
@@ -57,6 +60,27 @@ export const priorityDisplay: Record<
     iconClass: "text-red-600 dark:text-red-400",
     badgeClass:
       "border-red-600/20 bg-red-500/10 text-red-700 dark:text-red-400",
+  },
+};
+
+/** Open is dark so new work stands out; in progress is blue, done green. */
+export const statusDisplay: Record<Status, Display & { badgeClass: string }> = {
+  open: {
+    label: "Open",
+    icon: CircleDot,
+    badgeClass: "border-transparent bg-primary text-primary-foreground",
+  },
+  in_progress: {
+    label: "In progress",
+    icon: CircleDashed,
+    badgeClass:
+      "border-blue-600/20 bg-blue-500/10 text-blue-700 dark:text-blue-400",
+  },
+  done: {
+    label: "Done",
+    icon: CircleCheck,
+    badgeClass:
+      "border-green-600/20 bg-green-500/10 text-green-700 dark:text-green-400",
   },
 };
 
@@ -104,6 +128,22 @@ export function PriorityBadge({
   className?: string;
 }) {
   const { label, icon: Icon, badgeClass } = priorityDisplay[priority];
+  return (
+    <Badge variant="outline" className={cn(badgeClass, className)}>
+      <Icon aria-hidden />
+      {label}
+    </Badge>
+  );
+}
+
+export function StatusBadge({
+  status,
+  className,
+}: {
+  status: Status;
+  className?: string;
+}) {
+  const { label, icon: Icon, badgeClass } = statusDisplay[status];
   return (
     <Badge variant="outline" className={cn(badgeClass, className)}>
       <Icon aria-hidden />

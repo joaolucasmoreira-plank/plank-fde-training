@@ -3,11 +3,13 @@ import { describe, expect, it } from "vitest";
 
 import {
   PriorityBadge,
+  StatusBadge,
   TeamBadge,
   priorityDisplay,
+  statusDisplay,
   teamDisplay,
 } from "@/components/request-tags";
-import { priorities, teams } from "@/lib/requests/options";
+import { priorities, statuses, teams } from "@/lib/requests/options";
 
 describe("TeamBadge", () => {
   it("shows the capitalized team name with an icon", () => {
@@ -40,5 +42,23 @@ describe("PriorityBadge", () => {
 
   it("has a display entry for every priority", () => {
     expect(Object.keys(priorityDisplay)).toEqual([...priorities]);
+  });
+});
+
+describe("StatusBadge", () => {
+  it.each([
+    ["open", "Open", "bg-primary"],
+    ["in_progress", "In progress", "text-blue-700"],
+    ["done", "Done", "text-green-700"],
+  ] as const)("shows %s as %s", (status, label, colour) => {
+    const markup = renderToStaticMarkup(<StatusBadge status={status} />);
+
+    expect(markup).toMatch(/<svg[^>]*aria-hidden="true"/);
+    expect(markup).toContain(`</svg>${label}</span>`);
+    expect(markup).toContain(colour);
+  });
+
+  it("has a display entry for every status", () => {
+    expect(Object.keys(statusDisplay)).toEqual([...statuses]);
   });
 });
