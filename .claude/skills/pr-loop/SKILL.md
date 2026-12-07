@@ -19,6 +19,8 @@ The user approves every commit, push and pull request, and merges every PR. Neve
 4. Name the branch in snake_case after the change, the way this repo does (`health_endpoint`, `site_header`, `format_hook`). Run `git switch -c <name>`, and tell the user the name.
 5. Move the ticket to **In Progress** in Linear.
 
+Without a ticket, skip every Linear action in this loop: the In Progress move, the spec in Agent notes, the ticket ID in the PR and the Done move. Work from the description, and use it as the source of the acceptance criteria in the spec.
+
 ## 2. Read the design
 
 Skip this step if the ticket has no screen (an API, a data model, config).
@@ -99,4 +101,4 @@ Merging to `main` deploys to production on Vercel. When the user says the PR is 
 1. Run `git switch main && git pull`.
 2. Wait for the production deploy: `https://plank-fde-training-fawn.vercel.app/api/health` returns the merge commit's short SHA (`git rev-parse --short=7 HEAD`). Check every 15 seconds, for up to 5 minutes.
 3. Check each acceptance criterion on production, where it can be checked from outside.
-4. Move the ticket to **Done** in Linear, and tell the user the deploy is live, or what failed.
+4. If the deploy is live and every criterion passes, move the ticket to **Done** in Linear and tell the user. Otherwise leave it **In Progress**, and tell the user what failed: a deploy that didn't show up within 5 minutes, or the criteria that failed.
