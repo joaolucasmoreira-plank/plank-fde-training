@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { submitRequest } from "./actions";
-import { listRequests } from "./store";
+import { changeStatus, submitRequest } from "./actions";
+import type { Status } from "./schema";
+import { createRequest, getRequest, listRequests } from "./store";
 
 const redirect = vi.hoisted(() =>
   vi.fn((url: string) => {
@@ -9,6 +10,9 @@ const redirect = vi.hoisted(() =>
   }),
 );
 vi.mock("next/navigation", () => ({ redirect }));
+
+const refresh = vi.hoisted(() => vi.fn());
+vi.mock("next/cache", () => ({ refresh }));
 
 function form(fields: Record<string, string>) {
   const data = new FormData();
@@ -26,6 +30,7 @@ const valid = {
 beforeEach(() => {
   delete (globalThis as { workbotRequests?: unknown }).workbotRequests;
   redirect.mockClear();
+  refresh.mockClear();
 });
 
 describe("submitRequest", () => {
@@ -88,5 +93,53 @@ describe("submitRequest", () => {
 
     expect(listRequests()[0]).toMatchObject({ status: "open" });
     expect(listRequests()[0].id).not.toBe("forged");
+  });
+});
+
+describe("changeStatus", () => {
+  it("moves the request to the new status and refreshes the page", async () => {
+    const request = createRequest(valid);
+
+    await changeStatus(request.id, "in_progress");
+
+    expect(getRequest(request.id)?.status).toBe("in_progress");
+    expect(refresh).toHaveBeenCalledOnce();
+  });
+
+  it("can move a request back to open", async () => {
+    const request = createRequest(valid);
+    await changeStatus(request.id, "done");
+
+    await changeStatus(request.id, "open");
+
+    expect(getRequest(request.id)?.status).toBe("open");
+  });
+
+  it("refreshes without changing anything for an unknown id", async () => {
+    const request = createRequest(valid);
+
+    await changeStatus(crypto.randomUUID(), "done");
+
+    expect(listRequests()).toEqual([request]);
+    expect(refresh).toHaveBeenCalledOnce();
+  });
+
+  it("rejects an unknown status and changes nothing", async () => {
+    const request = createRequest(valid);
+
+    await expect(changeStatus(request.id, "closed" as Status)).rejects.toThrow(
+      "Invalid status change.",
+    );
+
+    expect(getRequest(request.id)?.status).toBe("open");
+    expect(refresh).not.toHaveBeenCalled();
+  });
+
+  it("rejects an id that isn't a UUID", async () => {
+    await expect(changeStatus("not-a-uuid", "done")).rejects.toThrow(
+      "Invalid status change.",
+    );
+
+    expect(refresh).not.toHaveBeenCalled();
   });
 });
