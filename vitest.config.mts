@@ -6,6 +6,10 @@ const fromRoot = (path: string) =>
   fileURLToPath(new URL(path, import.meta.url));
 
 export default defineConfig({
+  test: {
+    // The public site runs its own tests.
+    exclude: ["**/node_modules/**", "site/**"],
+  },
   resolve: {
     alias: {
       "@/": fromRoot("./src/"),

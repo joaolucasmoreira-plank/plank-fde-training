@@ -14,6 +14,8 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // The public site is its own app, linted by its own config.
+    "site/**",
   ]),
 ]);
 
