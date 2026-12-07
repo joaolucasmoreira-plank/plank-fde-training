@@ -209,12 +209,6 @@ importers:
       server-only:
         specifier: ^0.0.1
         version: 0.0.1
-      shadcn:
-        specifier: ^4.24.1
-        version: 4.24.1
-      tw-animate-css:
-        specifier: ^1.4.0
-        version: 1.4.0
     devDependencies:
       '@tailwindcss/turbopack':
         specifier: 4.3.3
@@ -240,9 +234,15 @@ importers:
       prettier:
         specifier: ^3.10.2
         version: 3.10.2
+      shadcn:
+        specifier: ^4.24.1
+        version: 4.24.1
       tailwindcss:
         specifier: 4.3.3
         version: 4.3.3
+      tw-animate-css:
+        specifier: ^1.4.0
+        version: 1.4.0
       typescript:
         specifier: ^5
         version: 5.9.3
@@ -2970,8 +2970,8 @@ packages:
     resolution: {integrity: sha512-ot0WnXS9fgdkgIcePe6RHNk1WA8+muPa6cSjeR3V8K27q9BB1rTE3R1p7Hv0z1ZyAc8s6Vvv8DIyWf681MAt0w==}
     engines: {node: '>= 0.4'}
 
-  systeminformation@5.33.31:
-    resolution: {integrity: sha512-TZS9xN3eil3Et4jPOk7Sn7/d1oMoH7yV2Zz6pT7qhyhfTu6CdGNOl9QY6JtXoZGxyH/M2Y7OpbnHaMSxy9v8jA==}
+  systeminformation@5.33.32:
+    resolution: {integrity: sha512-TNTTTJ7tXTdxtXxmOieiZgQ7wzrSkgBLNNWhVcckNSQ3wqKP58Nq7xBAi3LBAXkonYkY/av8690i8QVO7GYWcw==}
     engines: {node: '>=10.0.0'}
     os: [darwin, linux, win32, freebsd, openbsd, netbsd, sunos, android]
     hasBin: true
@@ -3067,8 +3067,8 @@ packages:
   undici-types@8.9.0:
     resolution: {integrity: sha512-KTDyRTYX8sWmKXAikPHHSyc63CRPETMctyjKFupcC6OBLXT3xsN0e9aF7m+mIXutFWpUXuedtowG7iLOzp0kQg==}
 
-  undici@7.30.3:
-    resolution: {integrity: sha512-Zlb+QdzEW3+j3Yt5GyAycC7nFHhrGQaZhK0C65WWslTvEh11sN3G5EkBkboFt+dcNZEGSFuK3XoDSq6YqmXo5Q==}
+  undici@7.30.5:
+    resolution: {integrity: sha512-i3Q7zyqV+qOwVSWUtILr0mXTQt0oUevFobbyCKiQ2MZKgYufbel4+RtdTcfvFt89g0kIaLkTzuYsNZNrUNnwHA==}
     engines: {node: '>=20.18.1'}
 
   unicorn-magic@0.3.0:
@@ -3492,8 +3492,8 @@ snapshots:
       object-treeify: 1.1.33
       open: 8.4.2
       picomatch: 4.0.7
-      systeminformation: 5.33.31
-      undici: 7.30.3
+      systeminformation: 5.33.32
+      undici: 7.30.5
       which: 4.0.0
       yocto-spinner: 1.2.2
 
@@ -3892,7 +3892,7 @@ snapshots:
       stringify-object: 5.0.0
       tsconfig-paths: 4.2.0
       type-fest: 4.41.0
-      undici: 7.30.3
+      undici: 7.30.5
       zod: 4.6.7
     transitivePeerDependencies:
       - supports-color
@@ -5856,7 +5856,7 @@ snapshots:
       stringify-object: 5.0.0
       ts-morph: 28.0.0
       tsconfig-paths: 4.2.0
-      undici: 7.30.3
+      undici: 7.30.5
       validate-npm-package-name: 7.0.2
       zod: 4.6.7
     transitivePeerDependencies:
@@ -6045,7 +6045,7 @@ snapshots:
 
   supports-preserve-symlinks-flag@1.0.0: {}
 
-  systeminformation@5.33.31: {}
+  systeminformation@5.33.32: {}
 
   tailwindcss@4.3.3: {}
 
@@ -6153,7 +6153,7 @@ snapshots:
 
   undici-types@8.9.0: {}
 
-  undici@7.30.3: {}
+  undici@7.30.5: {}
 
   unicorn-magic@0.3.0: {}
 
