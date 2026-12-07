@@ -29,3 +29,7 @@ export const InvalidRequestResponse = z.object({
   ),
 });
 export type InvalidRequestResponse = z.infer<typeof InvalidRequestResponse>;
+
+/** A body refused before it is read: wrong content type (415) or too large (413). */
+export const RejectedRequestResponse = z.object({ error: z.string() });
+export type RejectedRequestResponse = z.infer<typeof RejectedRequestResponse>;

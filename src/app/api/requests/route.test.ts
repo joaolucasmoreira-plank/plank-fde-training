@@ -5,6 +5,7 @@ import {
   GetRequestsResponse,
   InvalidRequestResponse,
   PostRequestsResponse,
+  RejectedRequestResponse,
 } from "./types";
 
 vi.mock("next/server", async (importOriginal) => ({
@@ -130,7 +131,7 @@ describe("/api/requests", () => {
     const response = await post(valid, { "Content-Type": "text/plain" });
 
     expect(response.status).toBe(415);
-    expect(await response.json()).toEqual({
+    expect(RejectedRequestResponse.parse(await response.json())).toEqual({
       error: "Content-Type must be application/json",
     });
   });
@@ -147,6 +148,8 @@ describe("/api/requests", () => {
     const response = await post({ ...valid, details: "a".repeat(17_000) });
 
     expect(response.status).toBe(413);
-    expect(await response.json()).toEqual({ error: "Body is too large" });
+    expect(RejectedRequestResponse.parse(await response.json())).toEqual({
+      error: "Body is too large",
+    });
   });
 });

@@ -9,6 +9,7 @@ import {
   type GetRequestsResponse,
   type InvalidRequestResponse,
   type PostRequestsResponse,
+  type RejectedRequestResponse,
 } from "./types";
 
 /** A valid request body is under 3 KB; anything past this is refused unread. */
@@ -33,7 +34,10 @@ function invalid(
 }
 
 function refuse(status: 413 | 415, error: string) {
-  return Response.json({ error }, { status, headers: noStore });
+  return Response.json({ error } satisfies RejectedRequestResponse, {
+    status,
+    headers: noStore,
+  });
 }
 
 /** Reads at most `limit` bytes of the body, or null if it is longer. */
