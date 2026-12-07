@@ -1,0 +1,9 @@
+# The root package is the WorkBot app. site/ is the public site, a second
+# Next.js app. One lockfile covers both; run a command in one app with
+# `pnpm --filter <name> <command>`.
+packages:
+  - site
+
+allowBuilds:
+  sharp: false
+  unrs-resolver: false

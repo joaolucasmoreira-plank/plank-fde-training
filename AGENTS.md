@@ -20,12 +20,15 @@ Upgrade reminders emitted by this project's installed Next.js CLI during `next d
 
 Plank's AI FDE training repo. Over 40 days we build and ship one production AI product, WorkBot, an enterprise workflow platform, working with coding agents throughout. Next.js (App Router), TypeScript, Tailwind v4, shadcn/ui.
 
+The repository is a pnpm workspace (`pnpm-workspace.yaml`) with one lockfile and two Next.js apps that share nothing yet: the WorkBot app at the root (`workbot`) and the public site in `site/` (`workbot-site`). Everything below is about the WorkBot app, unless it names the site.
+
 Claude Code tooling lives in `.claude/`: the skills `/component`, `/api-route`, `/pre-deploy`, `/pr-review` and `/pr-loop`; the reviewer agents `bug-hunter`, `performance-reviewer` and `security-reviewer`, which `/pr-review` runs together; and a `PostToolUse` hook in `settings.json` that runs Prettier on every file Claude edits or writes.
 
 Some folders have their own `CLAUDE.md` with the rules for working there. Read it before changing anything in that folder:
 
 - `src/app/api/CLAUDE.md`: how an API route is laid out, its schemas, status codes, and what a handler may do.
 - `content/policies/CLAUDE.md`: one policy per file, the front matter each needs, and how to write one.
+- `site/AGENTS.md`: what the public site is and what it is not.
 
 ## Commands
 
@@ -39,7 +42,8 @@ Use pnpm only, never npm or yarn.
 - `pnpm test`: run the Vitest tests once (`vitest run`). Tests sit next to the code they cover, as `*.test.ts(x)`.
 - `pnpm format`: format all files with Prettier.
 - `pnpm format:check`: check formatting without changing files.
-- `pnpm check`: lint, format check, typecheck, tests and build. Must pass before every commit; CI runs it on pushes to `main` and on pull requests.
+- `pnpm check`: lint, format check, typecheck, tests and build, then `pnpm --filter workbot-site check` for the site. Must pass before every commit; CI runs it on pushes to `main` and on pull requests.
+- `pnpm --filter workbot-site <script>`: run one of the site's scripts, such as `dev` (http://localhost:3001).
 
 ## Conventions
 
