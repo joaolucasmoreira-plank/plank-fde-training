@@ -55,9 +55,9 @@ describe("AdminOverview", () => {
     for (let i = 1; i <= 6; i++) submit(`Request ${i}`);
 
     const markup = await render();
-    const titles = [...markup.matchAll(/whitespace-normal">([^<]+)</g)].map(
-      (match) => match[1],
-    );
+    const titles = [
+      ...markup.matchAll(/whitespace-normal"><a[^>]*>([^<]+)</g),
+    ].map((match) => match[1]);
 
     expect(titles).toEqual([
       "Request 6",
