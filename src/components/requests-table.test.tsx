@@ -72,6 +72,17 @@ describe("RequestsTable", () => {
     expect(markup).toContain('href="?sort=title&amp;dir=asc"');
   });
 
+  it("has plain headings when it isn't sortable", () => {
+    const markup = renderToStaticMarkup(
+      <RequestsTable requests={[request({})]} sortable={false} />,
+    );
+
+    for (const heading of ["Request", "Team", "Priority", "Status"]) {
+      expect(markup).toMatch(new RegExp(`<th[^>]*>${heading}</th>`));
+    }
+    expect(markup).not.toContain("?sort=");
+  });
+
   it("escapes what people typed", () => {
     const markup = renderToStaticMarkup(
       <RequestsTable requests={[request({ title: "<script>x</script>" })]} />,

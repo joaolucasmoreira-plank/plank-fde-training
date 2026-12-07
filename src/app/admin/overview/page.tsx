@@ -1,4 +1,7 @@
 import type { Metadata } from "next";
+import { Suspense } from "react";
+
+import { AdminOverview } from "@/components/admin-overview";
 
 export const metadata: Metadata = {
   title: "Overview",
@@ -6,5 +9,12 @@ export const metadata: Metadata = {
 };
 
 export default function AdminOverviewPage() {
-  return <h1 className="text-2xl font-semibold tracking-tight">Overview</h1>;
+  return (
+    <>
+      <h1 className="text-2xl font-semibold tracking-tight">Overview</h1>
+      <Suspense fallback={<p className="text-muted-foreground">Loading…</p>}>
+        <AdminOverview />
+      </Suspense>
+    </>
+  );
 }
