@@ -65,10 +65,13 @@ function SortableHead({
 export function RequestsTable({
   requests,
   sort = null,
+  sortable = true,
 }: {
   requests: Request[];
   /** The active sort, already applied to `requests`. Null is newest first. */
   sort?: Sort | null;
+  /** Whether the headings link to sort by their column. */
+  sortable?: boolean;
 }) {
   if (requests.length === 0) {
     return (
@@ -93,9 +96,13 @@ export function RequestsTable({
     <Table>
       <TableHeader>
         <TableRow>
-          {columns.map((column) => (
-            <SortableHead key={column.key} column={column} sort={sort} />
-          ))}
+          {columns.map((column) =>
+            sortable ? (
+              <SortableHead key={column.key} column={column} sort={sort} />
+            ) : (
+              <TableHead key={column.key}>{column.label}</TableHead>
+            ),
+          )}
         </TableRow>
       </TableHeader>
       <TableBody>
