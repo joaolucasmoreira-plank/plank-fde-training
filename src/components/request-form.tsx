@@ -1,0 +1,168 @@
+"use client";
+
+import { useActionState } from "react";
+
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import {
+  PriorityLabel,
+  TeamLabel,
+  priorityDisplay,
+  teamDisplay,
+} from "@/components/request-tags";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { Textarea } from "@/components/ui/textarea";
+import { submitRequest, type SubmitRequestState } from "@/lib/requests/actions";
+import { priorities, teams } from "@/lib/requests/options";
+
+const emptyState: SubmitRequestState = {};
+
+/** What each select shows for its chosen value. */
+const teamItems = Object.fromEntries(
+  teams.map((team) => [team, <TeamLabel key={team} team={team} />]),
+);
+const priorityItems = Object.fromEntries(
+  priorities.map((priority) => [
+    priority,
+    <PriorityLabel key={priority} priority={priority} />,
+  ]),
+);
+
+/** The submitted value if it is one of the options, otherwise the default. */
+function pick<T extends string>(
+  options: readonly T[],
+  value: string | undefined,
+  fallback: T,
+) {
+  return options.find((option) => option === value) ?? fallback;
+}
+
+function FieldError({ id, message }: { id: string; message?: string }) {
+  if (!message) return null;
+  return (
+    <p id={id} className="text-sm text-destructive">
+      {message}
+    </p>
+  );
+}
+
+export function RequestForm({
+  initialState = emptyState,
+}: {
+  /** Errors and values to start with. Only tests pass one. */
+  initialState?: SubmitRequestState;
+}) {
+  const [state, formAction, pending] = useActionState(
+    submitRequest,
+    initialState,
+  );
+  const { errors = {}, values = {} } = state;
+  const team = pick(teams, values.team, "operations");
+  const priority = pick(priorities, values.priority, "normal");
+
+  type Field = keyof NonNullable<SubmitRequestState["errors"]>;
+
+  /** Id and error wiring for the element the label points at. */
+  const trigger = (name: Field) => ({
+    id: name,
+    "aria-invalid": errors[name] ? true : undefined,
+    "aria-describedby": errors[name] ? `${name}-error` : undefined,
+  });
+
+  const field = (name: Field) => ({ ...trigger(name), name });
+
+  return (
+    <form action={formAction} className="flex flex-col gap-5" noValidate>
+      <div className="flex flex-col gap-2">
+        <Label htmlFor="title">Title</Label>
+        <Input
+          {...field("title")}
+          defaultValue={values.title}
+          maxLength={120}
+          required
+        />
+        <FieldError id="title-error" message={errors.title} />
+      </div>
+
+      <div className="flex flex-col gap-2">
+        <Label htmlFor="details">Details</Label>
+        <Textarea
+          {...field("details")}
+          defaultValue={values.details}
+          maxLength={2000}
+          required
+        />
+        <FieldError id="details-error" message={errors.details} />
+      </div>
+
+      <div className="grid gap-5 sm:grid-cols-2">
+        <div className="flex flex-col gap-2">
+          <Label htmlFor="team">Team</Label>
+          <Select
+            // Keyed so a new submitted value remounts the select with it as
+            // the default, whatever happens when React resets the form.
+            key={team}
+            name="team"
+            defaultValue={team}
+            items={teamItems}
+          >
+            <SelectTrigger {...trigger("team")} className="w-full">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {teams.map((option) => (
+                <SelectItem
+                  key={option}
+                  value={option}
+                  label={teamDisplay[option].label}
+                >
+                  <TeamLabel team={option} />
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <FieldError id="team-error" message={errors.team} />
+        </div>
+
+        <div className="flex flex-col gap-2">
+          <Label htmlFor="priority">Priority</Label>
+          <Select
+            key={priority}
+            name="priority"
+            defaultValue={priority}
+            items={priorityItems}
+          >
+            <SelectTrigger {...trigger("priority")} className="w-full">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {priorities.map((option) => (
+                <SelectItem
+                  key={option}
+                  value={option}
+                  label={priorityDisplay[option].label}
+                >
+                  <PriorityLabel priority={option} />
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <FieldError id="priority-error" message={errors.priority} />
+        </div>
+      </div>
+
+      <div>
+        <Button type="submit" disabled={pending}>
+          {pending ? "Submitting…" : "Submit request"}
+        </Button>
+      </div>
+    </form>
+  );
+}
