@@ -1,0 +1,46 @@
+# API routes
+
+Rules for every route under `src/app/api/`. Scaffold new routes with `/api-route <name> [methods]`, which writes the files below.
+
+## A route is a folder with three files
+
+`src/app/api/<name>/`, with `<name>` in kebab-case:
+
+- `route.ts`: one exported `async function` per HTTP method, named exactly as the method (`GET`, `POST`, ...). Next.js only allows method handlers and route config as exports here, so nothing else is exported.
+- `types.ts`: the Zod schemas, a request and a response schema per method, named `<Method><Name>Request` and `<Method><Name>Response` in PascalCase. Each is exported as a schema plus its inferred type under the same name. Error bodies get a schema here too.
+- `route.test.ts`: Vitest tests that call the handlers directly with a `new Request("http://localhost/api/<name>...")`.
+
+`health` is the one exception: it takes no input and returns a fixed shape, so it has only `route.ts`.
+
+## The schemas are the contract
+
+`types.ts` is the route's public contract. Clients and tests rely on it, so change it on purpose, never as a side effect.
+
+- Every input is parsed with `safeParse` before it is used. Query methods (`GET`, `DELETE`) parse `Object.fromEntries(new URL(request.url).searchParams)`, where every value is a string, so use `z.coerce` for numbers. Body methods (`POST`, `PUT`, `PATCH`) parse a JSON body.
+- Every response is written as `Response.json({ ... } satisfies <Method><Name>Response)`, so TypeScript checks it against its schema.
+- When a schema already exists in `src/lib` (as `requestInputSchema` does for the intake form), reuse it, so the API and the UI accept the same input.
+- Tests check each success body with `<Method><Name>Response.parse(...)`, and each error body with its error schema.
+
+## Status codes
+
+| Code | When                                                                                   | Body                                                                       |
+| ---- | -------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| 200  | A read, or any other success that doesn't create something.                            | The method's response schema.                                              |
+| 201  | A `POST` that created something.                                                       | The method's response schema, holding what was created.                    |
+| 400  | Input failed validation, or the body isn't valid JSON.                                 | `{ error: "Invalid request", issues: [{ path, message }] }`, nothing else. |
+| 413  | The body is over the route's size limit. Refused before it is read.                    | `{ error }`                                                                |
+| 415  | A body method was sent without `Content-Type: application/json`.                       | `{ error }`                                                                |
+| 404  | The route doesn't exist, or a route with a dynamic segment doesn't find what it names. | `{ error }` for a route's own 404.                                         |
+| 405  | A method the route doesn't export. Next.js answers this itself.                        | None.                                                                      |
+
+Every 400 has the same shape, so clients handle all of them one way. Its issues keep only `path` and `message`: Zod issues can carry the input back, and the client doesn't need it. Malformed JSON is a 400 with an issue at path `[]`, rejected before validation.
+
+Answers that depend on stored data send `Cache-Control: no-store`.
+
+## Handlers hold no logic of their own
+
+A handler does HTTP and nothing else: read the input, validate it, call `src/lib`, answer. What a request means (saving, listing, counting, deciding) lives in `src/lib`, so pages, Server Actions and routes share one implementation and it is tested once, without HTTP.
+
+- Read and write data through `src/lib` (`createRequest`, `listRequests`, ...), never inside the handler.
+- Read settings from `config` (`@/lib/config`), never from `process.env`.
+- A `GET` that reads no request data is prerendered at build time. If it must run on every request, call `await connection()` from `next/server` first; tests then mock `connection`.

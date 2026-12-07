@@ -11,7 +11,8 @@ The first word is the route's name. The HTTP methods follow it (`GET`, `POST`, `
 
 ## 1. Read the context
 
-- `src/app/api/health/route.ts`: the existing route handler, for style.
+- `src/app/api/CLAUDE.md`: the rules every route follows. What you write must match it.
+- `src/app/api/requests/`: a full route with all three files, for style.
 - `src/lib/config.ts`: if the route needs a setting, read it from `config`, never from `process.env`.
 - `node_modules/next/dist/docs/app/getting-started/route-handlers.md`: this Next.js version runs with Cache Components, which changes when a `GET` handler is prerendered.
 
@@ -50,29 +51,43 @@ Export one `async function` per method, named exactly as the method. Each one:
 1. Reads its input: `Object.fromEntries(new URL(request.url).searchParams)` for query methods, `await readJson(request)` for body methods.
 2. Validates it with `safeParse`. On failure, answers 400 with the issues.
 
-Both failures go through shared helpers, so every 400 has the same shape, `{ error, issues }`. Malformed JSON is rejected before validation, so a schema that accepts `undefined` can't let it through:
+Both failures go through shared helpers, so every 400 has the same shape, `{ error, issues }`, and each issue keeps only `path` and `message` (a Zod issue can carry the input back). A body without a JSON content type is refused with 415 before it is read. Malformed JSON is rejected before validation, so a schema that accepts `undefined` can't let it through:
 
 ```ts
-function invalid(issues: z.core.$ZodIssue[]) {
-  return Response.json({ error: "Invalid request", issues }, { status: 400 });
+type Issue = { path: PropertyKey[]; message: string };
+
+function invalid(issues: Issue[]) {
+  return Response.json(
+    {
+      error: "Invalid request",
+      issues: issues.map(({ path, message }) => ({
+        path: path.map((key) => (typeof key === "symbol" ? String(key) : key)),
+        message,
+      })),
+    },
+    { status: 400 },
+  );
 }
 
 async function readJson(
   request: Request,
 ): Promise<{ ok: true; body: unknown } | { ok: false; response: Response }> {
+  const type = request.headers.get("content-type") ?? "";
+  if (type.split(";")[0].trim().toLowerCase() !== "application/json") {
+    return {
+      ok: false,
+      response: Response.json(
+        { error: "Content-Type must be application/json" },
+        { status: 415 },
+      ),
+    };
+  }
   try {
     return { ok: true, body: await request.json() };
   } catch {
     return {
       ok: false,
-      response: invalid([
-        {
-          code: "custom",
-          path: [],
-          message: "Body must be valid JSON",
-          input: undefined,
-        },
-      ]),
+      response: invalid([{ path: [], message: "Body must be valid JSON" }]),
     };
   }
 }
@@ -96,7 +111,7 @@ Import the handlers from `./route` and the response schemas from `./types`, and 
 
 - One test per method: send valid input, expect status 200, and check the body with `<Method><Name>Response.parse(await response.json())` plus `toEqual` on the expected values.
 - One test with invalid input (on a body method if there is one): expect status 400, `error` to be `"Invalid request"`, and the issue paths to name the bad fields.
-- If there is a body method, one more test sends malformed JSON (`body: "{"`) and expects status 400.
+- If there is a body method, one more test sends malformed JSON (`body: "{"`) and expects status 400, and one sends no `Content-Type` and expects 415.
 
 If a handler calls `connection()`, calling it directly throws "called outside a request scope", because only a running Next.js server sets that scope. Mock it at the top of the test file:
 
