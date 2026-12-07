@@ -6,14 +6,34 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
-  NativeSelect,
-  NativeSelectOption,
-} from "@/components/ui/native-select";
+  PriorityLabel,
+  TeamLabel,
+  priorityDisplay,
+  teamDisplay,
+} from "@/components/request-tags";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { submitRequest, type SubmitRequestState } from "@/lib/requests/actions";
 import { priorities, teams } from "@/lib/requests/options";
 
 const emptyState: SubmitRequestState = {};
+
+/** What each select shows for its chosen value. */
+const teamItems = Object.fromEntries(
+  teams.map((team) => [team, <TeamLabel key={team} team={team} />]),
+);
+const priorityItems = Object.fromEntries(
+  priorities.map((priority) => [
+    priority,
+    <PriorityLabel key={priority} priority={priority} />,
+  ]),
+);
 
 /** The submitted value if it is one of the options, otherwise the default. */
 function pick<T extends string>(
@@ -47,12 +67,16 @@ export function RequestForm({
   const team = pick(teams, values.team, "operations");
   const priority = pick(priorities, values.priority, "normal");
 
-  const field = (name: keyof NonNullable<SubmitRequestState["errors"]>) => ({
+  type Field = keyof NonNullable<SubmitRequestState["errors"]>;
+
+  /** Id and error wiring for the element the label points at. */
+  const trigger = (name: Field) => ({
     id: name,
-    name,
     "aria-invalid": errors[name] ? true : undefined,
     "aria-describedby": errors[name] ? `${name}-error` : undefined,
   });
+
+  const field = (name: Field) => ({ ...trigger(name), name });
 
   return (
     <form action={formAction} className="flex flex-col gap-5" noValidate>
@@ -81,39 +105,55 @@ export function RequestForm({
       <div className="grid gap-5 sm:grid-cols-2">
         <div className="flex flex-col gap-2">
           <Label htmlFor="team">Team</Label>
-          <NativeSelect
-            {...field("team")}
-            // React resets the form after the action, and a mounted select
-            // keeps the default it first rendered with. Keying on the value
-            // remounts it, so the reset keeps what was submitted.
+          <Select
+            // Keyed so a new submitted value remounts the select with it as
+            // the default, whatever happens when React resets the form.
             key={team}
-            className="w-full"
+            name="team"
             defaultValue={team}
+            items={teamItems}
           >
-            {teams.map((team) => (
-              <NativeSelectOption key={team} value={team}>
-                {team}
-              </NativeSelectOption>
-            ))}
-          </NativeSelect>
+            <SelectTrigger {...trigger("team")} className="w-full">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {teams.map((option) => (
+                <SelectItem
+                  key={option}
+                  value={option}
+                  label={teamDisplay[option].label}
+                >
+                  <TeamLabel team={option} />
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
           <FieldError id="team-error" message={errors.team} />
         </div>
 
         <div className="flex flex-col gap-2">
           <Label htmlFor="priority">Priority</Label>
-          <NativeSelect
-            {...field("priority")}
-            // Keyed for the same reason as the team select.
+          <Select
             key={priority}
-            className="w-full"
+            name="priority"
             defaultValue={priority}
+            items={priorityItems}
           >
-            {priorities.map((priority) => (
-              <NativeSelectOption key={priority} value={priority}>
-                {priority}
-              </NativeSelectOption>
-            ))}
-          </NativeSelect>
+            <SelectTrigger {...trigger("priority")} className="w-full">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {priorities.map((option) => (
+                <SelectItem
+                  key={option}
+                  value={option}
+                  label={priorityDisplay[option].label}
+                >
+                  <PriorityLabel priority={option} />
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
           <FieldError id="priority-error" message={errors.priority} />
         </div>
       </div>
