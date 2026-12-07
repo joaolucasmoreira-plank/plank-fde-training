@@ -40,6 +40,7 @@ export type PostEchoResponse = z.infer<typeof PostEchoResponse>;
 ```
 
 - Name them `<Method><Name>Request` and `<Method><Name>Response`, in PascalCase.
+- Error answers get schemas here too: `Invalid<Name>Response` for the 400 (`{ error: "Invalid request", issues: [{ path, message }] }`) and, if there is a body method, `Rejected<Name>Response` for the 415 (`{ error }`). `route.ts` writes them with `satisfies`, and the tests parse error bodies with them.
 - `GET` and `DELETE` take input from the query string, so every field arrives as a string: use `z.string()`, or `z.coerce.number()` and similar for other types.
 - `POST`, `PUT` and `PATCH` take a JSON body.
 - Schemas live here, not in `route.ts`: Next.js only allows HTTP method handlers and route config as exports from `route.ts`.
