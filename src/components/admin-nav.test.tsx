@@ -1,0 +1,44 @@
+import { renderToStaticMarkup } from "react-dom/server";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import { AdminNav } from "@/components/admin-nav";
+
+const usePathname = vi.hoisted(() => vi.fn(() => "/admin/overview"));
+vi.mock("next/navigation", () => ({ usePathname }));
+
+beforeEach(() => usePathname.mockReturnValue("/admin/overview"));
+
+/** The link to `href`, marked as the current page, whatever the attribute order. */
+const currentLink = (href: string) =>
+  new RegExp(`<a(?=[^>]*aria-current="page")[^>]*href="${href}"`);
+
+describe("AdminNav", () => {
+  it("links to every section, in order", () => {
+    const markup = renderToStaticMarkup(<AdminNav />);
+
+    expect(markup).toMatch(/href="\/admin\/overview"[^>]*>Overview</);
+    expect(markup).toMatch(/href="\/settings"[^>]*>Settings</);
+    expect(markup.indexOf("Overview")).toBeLessThan(markup.indexOf("Settings"));
+  });
+
+  it("marks only the section being viewed as current", () => {
+    const markup = renderToStaticMarkup(<AdminNav />);
+
+    expect(markup).toMatch(currentLink("/admin/overview"));
+    expect(markup.match(/aria-current/g)).toHaveLength(1);
+  });
+
+  it("keeps a section current on the pages below it", () => {
+    usePathname.mockReturnValue("/admin/overview/anything");
+
+    expect(renderToStaticMarkup(<AdminNav />)).toMatch(
+      currentLink("/admin/overview"),
+    );
+  });
+
+  it("marks nothing on a path that only shares a prefix", () => {
+    usePathname.mockReturnValue("/admin/overviews");
+
+    expect(renderToStaticMarkup(<AdminNav />)).not.toContain("aria-current");
+  });
+});
