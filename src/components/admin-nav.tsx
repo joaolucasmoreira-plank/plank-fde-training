@@ -1,0 +1,42 @@
+"use client";
+
+import { cn } from "cn";
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+
+import { buttonVariants } from "@/components/ui/button";
+
+/** The admin sections, in the order the side navigation lists them. */
+export const adminSections = [
+  { href: "/admin/overview", label: "Overview" },
+  // Moves to /admin/settings in WB-11.
+  { href: "/settings", label: "Settings" },
+] as const;
+
+/** Links to each admin section, highlighting the one being viewed. */
+export function AdminNav() {
+  const pathname = usePathname();
+
+  return (
+    <ul className="flex gap-1 md:flex-col">
+      {adminSections.map(({ href, label }) => {
+        const current = pathname === href || pathname.startsWith(`${href}/`);
+        return (
+          <li key={href}>
+            <Link
+              href={href}
+              aria-current={current ? "page" : undefined}
+              className={cn(
+                buttonVariants({ variant: "ghost" }),
+                "w-full justify-start",
+                current && "bg-muted",
+              )}
+            >
+              {label}
+            </Link>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
