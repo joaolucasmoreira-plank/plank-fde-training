@@ -6,6 +6,7 @@ import {
   StatusBadge,
   TeamBadge,
 } from "@/components/request-tags";
+import { RequestStatusActions } from "@/components/request-status-actions";
 import type { Request } from "@/lib/requests/schema";
 
 /** A fixed locale and time zone, so the server and every reader see the same date. */
@@ -46,6 +47,8 @@ export function RequestDetail({ request }: { request: Request }) {
       </header>
 
       <p className="break-words whitespace-pre-line">{request.details}</p>
+
+      <RequestStatusActions id={request.id} status={request.status} />
     </article>
   );
 }

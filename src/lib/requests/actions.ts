@@ -1,10 +1,11 @@
 "use server";
 
+import { refresh } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 
-import { requestInputSchema } from "./schema";
-import { createRequest } from "./store";
+import { requestInputSchema, statuses, type Status } from "./schema";
+import { createRequest, updateRequestStatus } from "./store";
 
 const fields = ["title", "details", "team", "priority"] as const;
 
@@ -42,4 +43,23 @@ export async function submitRequest(
 
   createRequest(parsed.data);
   redirect("/requests");
+}
+
+const statusChangeSchema = z.object({
+  id: z.uuid(),
+  status: z.enum(statuses),
+});
+
+/**
+ * Moves a request to another status, then re-renders the current page so it
+ * shows the change. Meant to be bound to an id and a status for a form.
+ */
+export async function changeStatus(id: string, status: Status): Promise<void> {
+  // Bound arguments still come from the browser, so check them.
+  const parsed = statusChangeSchema.safeParse({ id, status });
+  if (!parsed.success) throw new Error("Invalid status change.");
+
+  // A request that no longer exists re-renders as the not-found page.
+  updateRequestStatus(parsed.data.id, parsed.data.status);
+  refresh();
 }

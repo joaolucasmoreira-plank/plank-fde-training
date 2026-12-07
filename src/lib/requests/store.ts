@@ -1,6 +1,6 @@
 import "server-only";
 
-import { requestInputSchema, type Request } from "./schema";
+import { requestInputSchema, type Request, type Status } from "./schema";
 
 /** Oldest requests are dropped past this many, so memory stays bounded. */
 export const MAX_REQUESTS = 500;
@@ -35,6 +35,20 @@ export function createRequest(input: unknown): Request {
 export function getRequest(id: string): Request | undefined {
   const request = requests().find((candidate) => candidate.id === id);
   return request && { ...request };
+}
+
+/**
+ * Sets the status of the request with this id and returns a copy of it,
+ * or undefined if there is none.
+ */
+export function updateRequestStatus(
+  id: string,
+  status: Status,
+): Request | undefined {
+  const request = requests().find((candidate) => candidate.id === id);
+  if (!request) return undefined;
+  request.status = status;
+  return { ...request };
 }
 
 /** Every request, newest first. */

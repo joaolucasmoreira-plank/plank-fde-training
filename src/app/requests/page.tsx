@@ -3,8 +3,10 @@ import Link from "next/link";
 import { connection } from "next/server";
 import { Suspense } from "react";
 
+import { RequestFilters } from "@/components/request-filters";
 import { RequestsTable } from "@/components/requests-table";
 import { buttonVariants } from "@/components/ui/button";
+import { filterRequests, parseFilters } from "@/lib/requests/filter";
 import { parseSort, sortRequests } from "@/lib/requests/sort";
 import { listRequests } from "@/lib/requests/store";
 
@@ -20,9 +22,15 @@ async function RequestsList({
   searchParams: PageProps<"/requests">["searchParams"];
 }) {
   await connection();
-  const sort = parseSort(await searchParams);
+  const params = await searchParams;
+  const sort = parseSort(params);
+  const filters = parseFilters(params);
+  const requests = sortRequests(filterRequests(listRequests(), filters), sort);
   return (
-    <RequestsTable requests={sortRequests(listRequests(), sort)} sort={sort} />
+    <div className="flex flex-col gap-6">
+      <RequestFilters filters={filters} sort={sort} />
+      <RequestsTable requests={requests} sort={sort} filters={filters} />
+    </div>
   );
 }
 
