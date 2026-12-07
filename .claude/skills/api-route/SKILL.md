@@ -101,7 +101,7 @@ export async function POST(request: Request) {
 }
 ```
 
-3. Answers with `Response.json({ ... } satisfies <Method><Name>Response)`, so TypeScript checks the response against its schema.
+3. Answers with `Response.json({ ... } satisfies <Method><Name>Response)`, so TypeScript checks the response against its schema. A `POST` that creates something answers 201 (`{ status: 201 }`); every other success answers 200.
 
 Reading `request.url` or the body keeps a `GET` handler dynamic. A `GET` that reads no request data is prerendered at build time; if it must run on every request, call `await connection()` from `next/server` first, as the health route does.
 
@@ -109,9 +109,9 @@ Reading `request.url` or the body keeps a `GET` handler dynamic. A `GET` that re
 
 Import the handlers from `./route` and the response schemas from `./types`, and call the handlers directly with a `new Request("http://localhost/api/<name>...")`. Group the tests in one `describe("/api/<name>", ...)`:
 
-- One test per method: send valid input, expect status 200, and check the body with `<Method><Name>Response.parse(await response.json())` plus `toEqual` on the expected values.
+- One test per method: send valid input, expect status 201 for a `POST` that creates something and 200 otherwise, and check the body with `<Method><Name>Response.parse(await response.json())` plus `toEqual` on the expected values.
 - One test with invalid input (on a body method if there is one): expect status 400, `error` to be `"Invalid request"`, and the issue paths to name the bad fields.
-- If there is a body method, one more test sends malformed JSON (`body: "{"`) and expects status 400, and one sends no `Content-Type` and expects 415.
+- If there is a body method, one more test sends malformed JSON (`body: "{"`) with `Content-Type: application/json` and expects status 400, and one sends a valid body with no `Content-Type` and expects 415.
 
 If a handler calls `connection()`, calling it directly throws "called outside a request scope", because only a running Next.js server sets that scope. Mock it at the top of the test file:
 
