@@ -31,6 +31,12 @@ export function createRequest(input: unknown): Request {
   return { ...request };
 }
 
+/** A copy of the request with this id, or undefined if there is none. */
+export function getRequest(id: string): Request | undefined {
+  const request = requests().find((candidate) => candidate.id === id);
+  return request && { ...request };
+}
+
 /** Every request, newest first. */
 export function listRequests(): Request[] {
   return requests()

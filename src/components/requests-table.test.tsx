@@ -83,6 +83,20 @@ describe("RequestsTable", () => {
     expect(markup).not.toContain("?sort=");
   });
 
+  it("links each title to its request's page", () => {
+    const first = request({ title: "Refund for order 4411" });
+    const second = request({ title: "Guest wifi password rotation" });
+    const markup = renderToStaticMarkup(
+      <RequestsTable requests={[first, second]} />,
+    );
+
+    for (const { id, title } of [first, second]) {
+      expect(markup).toMatch(
+        new RegExp(`<a[^>]*href="/requests/${id}"[^>]*>${title}</a>`),
+      );
+    }
+  });
+
   it("escapes what people typed", () => {
     const markup = renderToStaticMarkup(
       <RequestsTable requests={[request({ title: "<script>x</script>" })]} />,

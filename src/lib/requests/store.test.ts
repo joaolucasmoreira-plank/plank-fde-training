@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ZodError } from "zod";
 
 import { requestSchema } from "./schema";
-import { MAX_REQUESTS, createRequest, listRequests } from "./store";
+import { MAX_REQUESTS, createRequest, getRequest, listRequests } from "./store";
 
 const valid = {
   title: "Badge printer out of labels",
@@ -135,5 +135,30 @@ describe("listRequests", () => {
     const reloaded = await import("./store");
 
     expect(reloaded.listRequests()).toEqual([request]);
+  });
+});
+
+describe("getRequest", () => {
+  it("returns the request with the given id", () => {
+    createRequest({ ...valid, title: "Other" });
+    const request = createRequest(valid);
+
+    expect(getRequest(request.id)).toEqual(request);
+  });
+
+  it("returns undefined for an unknown id", () => {
+    createRequest(valid);
+
+    expect(getRequest(crypto.randomUUID())).toBeUndefined();
+    expect(getRequest("not-a-uuid")).toBeUndefined();
+  });
+
+  it("returns a copy, so callers can't change the store", () => {
+    const request = createRequest(valid);
+
+    const found = getRequest(request.id);
+    if (found) found.title = "Changed";
+
+    expect(getRequest(request.id)?.title).toBe(valid.title);
   });
 });
