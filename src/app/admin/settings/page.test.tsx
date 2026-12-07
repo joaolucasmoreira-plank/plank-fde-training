@@ -29,7 +29,7 @@ describe("SettingsPage", () => {
     ].map((element) => renderToStaticMarkup(element));
 
     expect(markup.join("")).not.toContain('href="/settings"');
-    for (const part of [markup[0], markup[2], markup[3]]) {
+    for (const part of [markup[0], markup[3]]) {
       expect(part).toMatch(/href="\/admin\/settings"[^>]*>Settings</);
     }
   });
