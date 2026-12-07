@@ -125,6 +125,12 @@ describe("sortHref", () => {
     );
   });
 
+  it("keeps the filters after the sort", () => {
+    expect(sortHref("team", null, { team: "it", status: "done" })).toBe(
+      "?sort=team&dir=asc&team=it&status=done",
+    );
+  });
+
   it("reverses the active column", () => {
     expect(sortHref("title", { key: "title", dir: "asc" })).toBe(
       "?sort=title&dir=desc",

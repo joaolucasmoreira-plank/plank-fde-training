@@ -92,6 +92,30 @@ describe("RequestsTable", () => {
     expect(markup).toContain("&lt;script&gt;");
   });
 
+  it("keeps the filters in each sort link", () => {
+    const markup = renderToStaticMarkup(
+      <RequestsTable
+        requests={[request({})]}
+        filters={{ team: "operations", status: "open" }}
+      />,
+    );
+
+    expect(markup).toContain(
+      'href="?sort=title&amp;dir=asc&amp;team=operations&amp;status=open"',
+    );
+  });
+
+  it("offers to clear the filters when none match", () => {
+    const markup = renderToStaticMarkup(
+      <RequestsTable requests={[]} filters={{ status: "done" }} />,
+    );
+
+    expect(markup).toContain("No matching requests");
+    expect(markup).toMatch(/<a[^>]*href="\/requests"[^>]*>Clear filters<\/a>/);
+    expect(markup).not.toContain("No requests yet");
+    expect(markup).not.toContain("<table");
+  });
+
   it("offers a new request instead of an empty table", () => {
     const markup = renderToStaticMarkup(<RequestsTable requests={[]} />);
 

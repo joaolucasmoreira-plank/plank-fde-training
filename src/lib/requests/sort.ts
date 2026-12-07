@@ -1,3 +1,4 @@
+import { filterParams, type Filters } from "./filter";
 import { priorities, statuses } from "./options";
 import type { Request } from "./schema";
 
@@ -57,13 +58,20 @@ export function sortRequests(requests: Request[], sort: Sort | null) {
   return requests.toSorted((a, b) => sign * compare[sort.key](a, b));
 }
 
-/** The link a column heading points at: reverses the active column, else starts it. */
-export function sortHref(key: SortKey, current: Sort | null) {
+/**
+ * The link a column heading points at: reverses the active column, else
+ * starts it. Keeps any filters set.
+ */
+export function sortHref(
+  key: SortKey,
+  current: Sort | null,
+  filters: Filters = {},
+) {
   const dir =
     current?.key === key
       ? current.dir === "asc"
         ? "desc"
         : "asc"
       : firstDirection[key];
-  return `?${new URLSearchParams({ sort: key, dir })}`;
+  return `?${new URLSearchParams([["sort", key], ["dir", dir], ...filterParams(filters)])}`;
 }

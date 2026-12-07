@@ -15,6 +15,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { isFiltered, type Filters } from "@/lib/requests/filter";
 import type { Request } from "@/lib/requests/schema";
 import { sortHref, type Sort, type SortKey } from "@/lib/requests/sort";
 
@@ -29,9 +30,11 @@ const columns: { key: SortKey; label: string }[] = [
 function SortableHead({
   column,
   sort,
+  filters,
 }: {
   column: (typeof columns)[number];
   sort: Sort | null;
+  filters: Filters;
 }) {
   const active = sort?.key === column.key ? sort.dir : null;
   const Icon =
@@ -47,7 +50,7 @@ function SortableHead({
       }
     >
       <Link
-        href={sortHref(column.key, sort)}
+        href={sortHref(column.key, sort, filters)}
         scroll={false}
         className="-ml-2 inline-flex h-8 items-center gap-1.5 rounded-md px-2 transition-colors hover:bg-muted focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
       >
@@ -66,13 +69,35 @@ export function RequestsTable({
   requests,
   sort = null,
   sortable = true,
+  filters = {},
 }: {
   requests: Request[];
   /** The active sort, already applied to `requests`. Null is newest first. */
   sort?: Sort | null;
   /** Whether the headings link to sort by their column. */
   sortable?: boolean;
+  /** The filters already applied to `requests`. Sort links keep them. */
+  filters?: Filters;
 }) {
+  if (requests.length === 0 && isFiltered(filters)) {
+    return (
+      <div className="flex flex-col items-center gap-4 rounded-lg border border-dashed px-6 py-12 text-center">
+        <div className="flex flex-col gap-1">
+          <p className="font-medium">No matching requests</p>
+          <p className="text-sm text-muted-foreground">
+            No request matches these filters.
+          </p>
+        </div>
+        <Link
+          href="/requests"
+          className={buttonVariants({ variant: "outline" })}
+        >
+          Clear filters
+        </Link>
+      </div>
+    );
+  }
+
   if (requests.length === 0) {
     return (
       <div className="flex flex-col items-center gap-4 rounded-lg border border-dashed px-6 py-12 text-center">
@@ -98,7 +123,12 @@ export function RequestsTable({
         <TableRow>
           {columns.map((column) =>
             sortable ? (
-              <SortableHead key={column.key} column={column} sort={sort} />
+              <SortableHead
+                key={column.key}
+                column={column}
+                sort={sort}
+                filters={filters}
+              />
             ) : (
               <TableHead key={column.key}>{column.label}</TableHead>
             ),
