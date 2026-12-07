@@ -1,60 +1,89 @@
 ---
 name: pr-loop
-description: Ship one feature through the project's PR loop. Branch off main, build the feature, run pnpm check, open a pull request with gh pr create --fill, and review it with Codex. Use when the user runs /pr-loop <feature description>.
-argument-hint: "<feature description>"
+description: Ship one Linear ticket through the full AI SDLC loop. Read the ticket and its design, write the spec, build it, review it, run pnpm check, open a pull request with gh pr create --fill, review it with Codex, and check the deploy. Use when the user runs /pr-loop <ticket ID or feature description>.
+argument-hint: "<ticket ID, like WB-5, or feature description>"
 disable-model-invocation: true
 ---
 
-Ship this feature: `$ARGUMENTS`
+Ship this: `$ARGUMENTS`
 
-If no description was given, ask for one and stop.
+If nothing was given, ask for a ticket ID or a description and stop.
 
 The user approves every commit, push and pull request, and merges every PR. Never add yourself as a commit author or co-author, and never add a `Co-Authored-By` trailer or Claude attribution to a commit or PR.
 
-## 1. Create a branch
+## 1. Pick the Linear ticket
 
-1. Run `git status --porcelain`. If it prints anything, stop and ask the user what to do with those changes.
-2. Run `git switch main && git pull`.
-3. Name the branch in snake_case after the change, the way this repo does (`health_endpoint`, `site_header`, `format_hook`). Run `git switch -c <name>`, and tell the user the name.
+1. If the argument is a ticket ID (`WB-5`), read it with the Linear MCP server: `get_issue` for the title, description, acceptance criteria, attachments and links, and `list_comments` for the discussion. If the argument is a description, search for a matching ticket with `list_issues`. If none exists, work from the description and say there is no ticket.
+2. Run `git status --porcelain`. If it prints anything, stop and ask the user what to do with those changes, unless they already said to bring them into this PR.
+3. Run `git switch main && git pull`.
+4. Name the branch in snake_case after the change, the way this repo does (`health_endpoint`, `site_header`, `format_hook`). Run `git switch -c <name>`, and tell the user the name.
+5. Move the ticket to **In Progress** in Linear.
 
-## 2. Build the feature
+## 2. Read the design
 
-Build what the description asks for, and nothing more.
+Skip this step if the ticket has no screen (an API, a data model, config).
+
+Look for the design in this order, and use the first one you find:
+
+1. **Figma.** A Figma link in the ticket's description, links or attachments. Load the `/figma-design-to-code` skill, then read the frame through the Figma MCP server: `create_session`, then `get_design_context` and `get_screenshot` on the frame's node.
+2. **Linear.** An image in the ticket's description or comments. View it with `extract_images`.
+3. **Your own.** If neither has a design, design the screen yourself from the current patterns: read the existing pages and the shadcn/ui components in `src/components/ui/`, and match their layout, spacing, type and components. Say in the spec that the design is yours.
+
+The design is a reference, not code to paste. Build it with the project's own components and Tailwind tokens.
+
+## 3. Write the spec
+
+Write a short spec and show it to the user:
+
+- **What gets built**, in one or two sentences.
+- **Acceptance criteria**: the ticket's, refined into checks a reviewer can run. Fix anything wrong in the ticket (a wrong path, a missing case) and say what you changed.
+- **Design**: where it came from (Figma, Linear or your own), and any part of it you won't build in this ticket, such as links to features that don't exist yet.
+- **Files** you'll add or change, and the **tests** you'll write.
+- **Open decisions**: anything the ticket leaves open that changes what gets built. Ask about each one.
+
+Ask the user, as a question on its own line, to approve the spec. Stop until they answer. Once approved, add the spec to the ticket's description in a collapsible "Agent notes" section (`>>> Agent notes` … `>>>`), leaving the rest of the description as it is.
+
+## 4. Build it
+
+Build what the spec says, and nothing more.
 
 - Follow `AGENTS.md`: where files go, Server Components by default, and `src/lib/config.ts` as the only module that reads `process.env`. Read the relevant guide in `node_modules/next/dist/docs/` before using a Next.js API.
-- For a new component, follow `.claude/skills/component/SKILL.md`. For a new route handler, follow `.claude/skills/api-route/SKILL.md`.
-- Add or update the `*.test.ts(x)` file next to any code you change, so the test covers what the feature adds.
-- If the description leaves a decision open that changes what gets built, ask before building it.
+- For a new component, follow `.claude/skills/component/SKILL.md`. For a new route handler, follow `.claude/skills/api-route/SKILL.md`. Add shadcn/ui components with the shadcn CLI.
+- Add or update the `*.test.ts(x)` file next to any code you change, so the tests cover every acceptance criterion they can.
 
-## 3. Run pnpm check
+## 5. Review and iterate
+
+1. Run `bug-hunter`, `performance-reviewer` and `security-reviewer` together on the uncommitted change (`git diff main` plus any new files), the way `/pr-review` does. Check each finding against the code. Fix the real ones that are in scope; list the rest for the user with a reason.
+2. Go through the acceptance criteria one by one and check that each holds. For a screen, compare what you built against the design.
+3. If anything fails, fix it and repeat this step.
+
+## 6. Run the tests
 
 1. Delete the build caches so the run matches CI: `rm -rf .next next-env.d.ts tsconfig.tsbuildinfo`.
 2. Run `pnpm check`. If it fails, fix the cause and run it again until it passes. Don't skip or weaken a lint rule or a test to make it pass.
 3. Show the user `git status --short` and `git diff --stat`, plus a one-line commit message in the imperative ("Add …", "Fix …") that says what the change does.
 4. Ask the user, as a question on its own line, to approve committing, pushing the branch and opening the PR. Stop until they answer.
 
-## 4. Open a pull request
+## 7. Open a pull request
 
 After the user approves:
 
 1. Commit with `git add` and `git commit`, using the approved message and adding nothing else.
 2. Run `git push -u origin <branch>`.
 3. Run `gh pr create --fill`. Its title and description come from the commit.
-4. Add a **How to check** section to the description with `gh pr edit <n> --body-file <file>`, keeping what `--fill` wrote. Write the file in a `mktemp` file. The section lists the direct preview links, built as `https://plank-fde-training-git-<branch without underscores>-plank-fde-training.vercel.app/<path>`, and says what to see at desktop and phone widths. Leave it out if the change has nothing visible to check.
-
-## 5. Review it with Codex
-
-1. Run the Codex plugin's review of the current branch against `main`. It's the same review as `/codex:review`:
+4. Edit the description with `gh pr edit <n> --body-file <file>`, keeping what `--fill` wrote, and write the file in a `mktemp` file. Add:
+   - The ticket ID (`WB-5`) on its own line, so Linear links the PR to the ticket.
+   - A **How to check** section with the direct preview links, built as `https://plank-fde-training-git-<branch without underscores>-plank-fde-training.vercel.app/<path>`, saying what to see at desktop and phone widths. Leave it out if the change has nothing visible to check.
+5. Run the Codex plugin's review of the branch against `main`. It's the same review as `/codex:review`:
 
    ```
    node "$(ls -d "$HOME"/.claude/plugins/cache/openai-codex/codex/*/scripts/codex-companion.mjs | sort -V | tail -1)" review ""
    ```
 
-   If no `codex-companion.mjs` is found, tell the user to run `/codex:setup` and stop.
+   If no `codex-companion.mjs` is found, tell the user to run `/codex:setup` and carry on without it.
 
-2. Wait for the PR's checks with `gh pr checks <n> --watch --interval 10`.
-
-3. Report back:
+6. Wait for the PR's checks with `gh pr checks <n> --watch --interval 10`.
+7. Report back:
    - The PR link, and whether CI and the Vercel preview passed.
    - The Codex review, as Codex wrote it.
    - For each Codex finding, whether you agree and the fix you propose. Don't change any code until the user decides.
@@ -62,3 +91,12 @@ After the user approves:
 Don't merge the PR. The user checks the preview and merges.
 
 Before pushing a fix to the PR later, run `gh pr view <n> --json state` and make sure it is still `OPEN`. If it has been merged, the fix goes on a new branch.
+
+## 8. Deploy
+
+Merging to `main` deploys to production on Vercel. When the user says the PR is merged:
+
+1. Run `git switch main && git pull`.
+2. Wait for the production deploy: `https://plank-fde-training-fawn.vercel.app/api/health` returns the merge commit's short SHA (`git rev-parse --short=7 HEAD`). Check every 15 seconds, for up to 5 minutes.
+3. Check each acceptance criterion on production, where it can be checked from outside.
+4. Move the ticket to **Done** in Linear, and tell the user the deploy is live, or what failed.
