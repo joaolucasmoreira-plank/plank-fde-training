@@ -44,6 +44,8 @@ export function RequestForm({
     initialState,
   );
   const { errors = {}, values = {} } = state;
+  const team = pick(teams, values.team, "operations");
+  const priority = pick(priorities, values.priority, "normal");
 
   const field = (name: keyof NonNullable<SubmitRequestState["errors"]>) => ({
     id: name,
@@ -81,8 +83,12 @@ export function RequestForm({
           <Label htmlFor="team">Team</Label>
           <NativeSelect
             {...field("team")}
+            // React resets the form after the action, and a mounted select
+            // keeps the default it first rendered with. Keying on the value
+            // remounts it, so the reset keeps what was submitted.
+            key={team}
             className="w-full"
-            defaultValue={pick(teams, values.team, "operations")}
+            defaultValue={team}
           >
             {teams.map((team) => (
               <NativeSelectOption key={team} value={team}>
@@ -97,8 +103,10 @@ export function RequestForm({
           <Label htmlFor="priority">Priority</Label>
           <NativeSelect
             {...field("priority")}
+            // Keyed for the same reason as the team select.
+            key={priority}
             className="w-full"
-            defaultValue={pick(priorities, values.priority, "normal")}
+            defaultValue={priority}
           >
             {priorities.map((priority) => (
               <NativeSelectOption key={priority} value={priority}>
