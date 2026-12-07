@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import PolicyPage, { generateStaticParams } from "./[slug]/page";
 import PoliciesPage from "./page";
 import { listPolicies } from "@/lib/policies";
+import { policySlugs } from "@/lib/policy-slugs";
 
 const notFound = vi.hoisted(() =>
   vi.fn(() => {
@@ -33,8 +34,8 @@ describe("/policies", () => {
 });
 
 describe("/policies/[slug]", () => {
-  it("prerenders a page for each of the 8 policies", () => {
-    expect(generateStaticParams()).toHaveLength(8);
+  it("prerenders a page for each policy", () => {
+    expect(generateStaticParams()).toHaveLength(policySlugs.length);
   });
 
   it("renders the policy", async () => {

@@ -25,6 +25,7 @@ Claude Code tooling lives in `.claude/`: the skills `/component`, `/api-route`, 
 Some folders have their own `CLAUDE.md` with the rules for working there. Read it before changing anything in that folder:
 
 - `src/app/api/CLAUDE.md`: how an API route is laid out, its schemas, status codes, and what a handler may do.
+- `content/policies/CLAUDE.md`: one policy per file, the front matter each needs, and how to write one.
 
 ## Commands
 
