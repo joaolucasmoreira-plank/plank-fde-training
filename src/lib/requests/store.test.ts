@@ -2,7 +2,13 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ZodError } from "zod";
 
 import { requestSchema } from "./schema";
-import { MAX_REQUESTS, createRequest, getRequest, listRequests } from "./store";
+import {
+  MAX_REQUESTS,
+  createRequest,
+  getRequest,
+  listRequests,
+  updateRequestStatus,
+} from "./store";
 
 const valid = {
   title: "Badge printer out of labels",
@@ -160,5 +166,34 @@ describe("getRequest", () => {
     if (found) found.title = "Changed";
 
     expect(getRequest(request.id)?.title).toBe(valid.title);
+  });
+});
+
+describe("updateRequestStatus", () => {
+  it("sets the status and returns the updated request", () => {
+    const other = createRequest({ ...valid, title: "Other" });
+    const request = createRequest(valid);
+
+    const updated = updateRequestStatus(request.id, "in_progress");
+
+    expect(updated).toEqual({ ...request, status: "in_progress" });
+    expect(getRequest(request.id)?.status).toBe("in_progress");
+    expect(getRequest(other.id)?.status).toBe("open");
+  });
+
+  it("returns undefined and changes nothing for an unknown id", () => {
+    const request = createRequest(valid);
+
+    expect(updateRequestStatus(crypto.randomUUID(), "done")).toBeUndefined();
+    expect(listRequests()).toEqual([request]);
+  });
+
+  it("returns a copy, so callers can't change the store", () => {
+    const request = createRequest(valid);
+
+    const updated = updateRequestStatus(request.id, "done");
+    if (updated) updated.status = "open";
+
+    expect(getRequest(request.id)?.status).toBe("done");
   });
 });

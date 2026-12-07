@@ -41,6 +41,13 @@ describe("RequestDetail", () => {
     );
   });
 
+  it("offers buttons to move the request to the other statuses", () => {
+    const markup = renderToStaticMarkup(<RequestDetail request={request} />);
+
+    expect(markup).toMatch(/<button[^>]*>Mark in progress<\/button>/);
+    expect(markup).toMatch(/<button[^>]*>Mark done<\/button>/);
+  });
+
   it("links back to the list of requests", () => {
     const markup = renderToStaticMarkup(<RequestDetail request={request} />);
 
