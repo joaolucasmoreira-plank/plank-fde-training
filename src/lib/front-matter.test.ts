@@ -18,6 +18,13 @@ describe("splitFrontMatter", () => {
     expect(data).toEqual({ a: "quoted", b: "single", c: '"a" and "b"' });
   });
 
+  it("accepts a file that ends right after the closing ---", () => {
+    expect(splitFrontMatter("---\ntitle: Travel\n---")).toEqual({
+      data: { title: "Travel" },
+      body: "",
+    });
+  });
+
   it("keeps colons inside values", () => {
     const { data } = splitFrontMatter("---\nsummary: Rule: be kind\n---\n");
     expect(data.summary).toBe("Rule: be kind");
@@ -27,6 +34,9 @@ describe("splitFrontMatter", () => {
     expect(() => splitFrontMatter("# No front matter")).toThrow(
       "Missing front matter",
     );
+    expect(() =>
+      splitFrontMatter("---\ntitle: Travel\n---extra\nBody"),
+    ).toThrow("Missing front matter");
     expect(() => splitFrontMatter("---\nnot a pair\n---\n")).toThrow(
       'Invalid front matter line: "not a pair"',
     );

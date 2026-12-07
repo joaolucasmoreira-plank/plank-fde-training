@@ -3,7 +3,9 @@
 
 export type FrontMatter = Record<string, string>;
 
-const FRONT_MATTER = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?/;
+// The closing --- must be a line of its own: followed by a line break or the
+// end of the file, so `---extra` isn't taken as the end of the front matter.
+const FRONT_MATTER = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/;
 
 /**
  * Splits a file into its front matter and the Markdown body after it.
