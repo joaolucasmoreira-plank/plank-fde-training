@@ -23,7 +23,7 @@ const badgeVariant = {
 
 export default function SettingsPage() {
   return (
-    <main className="mx-auto flex w-full max-w-2xl flex-col gap-6 px-6 py-16">
+    <>
       <h1 className="text-2xl font-semibold tracking-tight">Settings</h1>
 
       <Card>
@@ -46,6 +46,6 @@ export default function SettingsPage() {
           </dl>
         </CardContent>
       </Card>
-    </main>
+    </>
   );
 }

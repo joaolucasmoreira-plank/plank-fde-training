@@ -3,14 +3,15 @@ import { expect, test } from "vitest";
 
 import { SiteHeader } from "@/components/site-header";
 
-test("SiteHeader links home, to requests and to settings", () => {
+test("SiteHeader links home, to requests and to the admin area", () => {
   const markup = renderToStaticMarkup(<SiteHeader />);
 
   expect(markup).toContain("WorkBot");
   expect(markup).toContain('href="/"');
-  expect(markup).toContain('href="/requests"');
-  expect(markup).toContain('href="/settings"');
+  expect(markup).toMatch(/href="\/requests"[^>]*>Requests</);
+  expect(markup).toMatch(/href="\/admin"[^>]*>Admin</);
   expect(markup.indexOf('href="/requests"')).toBeLessThan(
-    markup.indexOf('href="/settings"'),
+    markup.indexOf('href="/admin"'),
   );
+  expect(markup).not.toContain("Settings");
 });
