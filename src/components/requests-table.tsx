@@ -1,3 +1,4 @@
+import { ArrowDown, ArrowUp, ArrowUpDown } from "lucide-react";
 import Link from "next/link";
 
 import {
@@ -15,9 +16,60 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import type { Request } from "@/lib/requests/schema";
+import { sortHref, type Sort, type SortKey } from "@/lib/requests/sort";
+
+const columns: { key: SortKey; label: string }[] = [
+  { key: "title", label: "Request" },
+  { key: "team", label: "Team" },
+  { key: "priority", label: "Priority" },
+  { key: "status", label: "Status" },
+];
+
+/** A heading that sorts by its column, and reverses it when already active. */
+function SortableHead({
+  column,
+  sort,
+}: {
+  column: (typeof columns)[number];
+  sort: Sort | null;
+}) {
+  const active = sort?.key === column.key ? sort.dir : null;
+  const Icon =
+    active === "asc" ? ArrowUp : active === "desc" ? ArrowDown : ArrowUpDown;
+  return (
+    <TableHead
+      aria-sort={
+        active === "asc"
+          ? "ascending"
+          : active === "desc"
+            ? "descending"
+            : undefined
+      }
+    >
+      <Link
+        href={sortHref(column.key, sort)}
+        scroll={false}
+        className="-ml-2 inline-flex h-8 items-center gap-1.5 rounded-md px-2 transition-colors hover:bg-muted focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
+      >
+        {column.label}
+        <Icon
+          aria-hidden
+          className={active ? "size-3.5" : "size-3.5 text-muted-foreground/60"}
+        />
+      </Link>
+    </TableHead>
+  );
+}
 
 /** Every request in a table, or a prompt to submit the first one. */
-export function RequestsTable({ requests }: { requests: Request[] }) {
+export function RequestsTable({
+  requests,
+  sort = null,
+}: {
+  requests: Request[];
+  /** The active sort, already applied to `requests`. Null is newest first. */
+  sort?: Sort | null;
+}) {
   if (requests.length === 0) {
     return (
       <div className="flex flex-col items-center gap-4 rounded-lg border border-dashed px-6 py-12 text-center">
@@ -41,10 +93,9 @@ export function RequestsTable({ requests }: { requests: Request[] }) {
     <Table>
       <TableHeader>
         <TableRow>
-          <TableHead>Request</TableHead>
-          <TableHead>Team</TableHead>
-          <TableHead>Priority</TableHead>
-          <TableHead>Status</TableHead>
+          {columns.map((column) => (
+            <SortableHead key={column.key} column={column} sort={sort} />
+          ))}
         </TableRow>
       </TableHeader>
       <TableBody>

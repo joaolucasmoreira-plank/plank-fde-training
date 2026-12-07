@@ -32,7 +32,7 @@ describe("RequestsTable", () => {
     );
 
     for (const heading of ["Request", "Team", "Priority", "Status"]) {
-      expect(markup).toContain(`>${heading}</th>`);
+      expect(markup).toMatch(new RegExp(`<th[^>]*><a[^>]*>${heading}<svg`));
     }
     expect(markup.match(/<tr/g)).toHaveLength(3);
     expect(markup.indexOf("Refund for order 4411")).toBeLessThan(
@@ -43,6 +43,33 @@ describe("RequestsTable", () => {
     }
     expect(markup).toContain("</svg>In progress</span>");
     expect(markup).not.toContain("No requests yet");
+  });
+
+  it("links each heading to sort by its column, in its first direction", () => {
+    const markup = renderToStaticMarkup(
+      <RequestsTable requests={[request({})]} />,
+    );
+
+    expect(markup).toContain('href="?sort=title&amp;dir=asc"');
+    expect(markup).toContain('href="?sort=team&amp;dir=asc"');
+    expect(markup).toContain('href="?sort=priority&amp;dir=desc"');
+    expect(markup).toContain('href="?sort=status&amp;dir=asc"');
+    expect(markup).not.toContain("aria-sort");
+  });
+
+  it("marks the active column and links it to the reverse order", () => {
+    const markup = renderToStaticMarkup(
+      <RequestsTable
+        requests={[request({})]}
+        sort={{ key: "priority", dir: "desc" }}
+      />,
+    );
+
+    expect(markup).toMatch(
+      /<th[^>]*aria-sort="descending"[^>]*><a[^>]*href="\?sort=priority&amp;dir=asc"/,
+    );
+    expect(markup.match(/aria-sort/g)).toHaveLength(1);
+    expect(markup).toContain('href="?sort=title&amp;dir=asc"');
   });
 
   it("escapes what people typed", () => {

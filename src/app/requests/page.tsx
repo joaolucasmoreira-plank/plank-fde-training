@@ -5,6 +5,7 @@ import { Suspense } from "react";
 
 import { RequestsTable } from "@/components/requests-table";
 import { buttonVariants } from "@/components/ui/button";
+import { parseSort, sortRequests } from "@/lib/requests/sort";
 import { listRequests } from "@/lib/requests/store";
 
 export const metadata: Metadata = {
@@ -13,12 +14,19 @@ export const metadata: Metadata = {
 };
 
 /** Reads the store on every visit, so new requests show up straight away. */
-async function RequestsList() {
+async function RequestsList({
+  searchParams,
+}: {
+  searchParams: PageProps<"/requests">["searchParams"];
+}) {
   await connection();
-  return <RequestsTable requests={listRequests()} />;
+  const sort = parseSort(await searchParams);
+  return (
+    <RequestsTable requests={sortRequests(listRequests(), sort)} sort={sort} />
+  );
 }
 
-export default function RequestsPage() {
+export default function RequestsPage({ searchParams }: PageProps<"/requests">) {
   return (
     <main className="mx-auto flex w-full max-w-3xl flex-col gap-8 px-6 py-16">
       <div className="flex items-center justify-between gap-4">
@@ -31,7 +39,7 @@ export default function RequestsPage() {
       <Suspense
         fallback={<p className="text-sm text-muted-foreground">Loading…</p>}
       >
-        <RequestsList />
+        <RequestsList searchParams={searchParams} />
       </Suspense>
     </main>
   );
