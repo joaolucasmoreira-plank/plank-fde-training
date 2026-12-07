@@ -1,31 +1,25 @@
 import { z } from "zod";
 
-export const teams = [
-  "operations",
-  "engineering",
-  "finance",
-  "people",
-  "it",
-] as const;
+import { priorities, statuses, teams } from "./options";
 
-export const priorities = ["low", "normal", "high", "urgent"] as const;
-
-export const statuses = ["open", "in_progress", "done"] as const;
+export { priorities, statuses, teams };
 
 /** What someone submits when they file a request. */
 export const requestInputSchema = z.object({
   title: z
-    .string()
+    .string({ error: "Enter a title." })
     .trim()
     .min(1, "Enter a title.")
-    .max(120, "Keep the title under 120 characters."),
+    .max(120, "Keep the title to 120 characters or fewer."),
   details: z
-    .string()
+    .string({ error: "Describe what you need." })
     .trim()
     .min(1, "Describe what you need.")
-    .max(2000, "Keep the details under 2,000 characters."),
-  team: z.enum(teams).default("operations"),
-  priority: z.enum(priorities).default("normal"),
+    .max(2000, "Keep the details to 2,000 characters or fewer."),
+  team: z.enum(teams, { error: "Choose a team." }).default("operations"),
+  priority: z
+    .enum(priorities, { error: "Choose a priority." })
+    .default("normal"),
 });
 
 /** A request as WorkBot stores it. */

@@ -1,0 +1,92 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import { submitRequest } from "./actions";
+import { listRequests } from "./store";
+
+const redirect = vi.hoisted(() =>
+  vi.fn((url: string) => {
+    throw new Error(`NEXT_REDIRECT ${url}`);
+  }),
+);
+vi.mock("next/navigation", () => ({ redirect }));
+
+function form(fields: Record<string, string>) {
+  const data = new FormData();
+  for (const [name, value] of Object.entries(fields)) data.set(name, value);
+  return data;
+}
+
+const valid = {
+  title: " Badge printer out of labels ",
+  details: "The printer at reception reports a feed error.",
+  team: "it",
+  priority: "high",
+};
+
+beforeEach(() => {
+  delete (globalThis as { workbotRequests?: unknown }).workbotRequests;
+  redirect.mockClear();
+});
+
+describe("submitRequest", () => {
+  it("saves a valid request and redirects to the list", async () => {
+    await expect(submitRequest({}, form(valid))).rejects.toThrow(
+      "NEXT_REDIRECT /requests",
+    );
+
+    expect(redirect).toHaveBeenCalledWith("/requests");
+    expect(listRequests()).toMatchObject([
+      { title: "Badge printer out of labels", team: "it", priority: "high" },
+    ]);
+  });
+
+  it("returns a message per invalid field, keeps the values and saves nothing", async () => {
+    const values = {
+      title: "  ",
+      details: "",
+      team: "marketing",
+      priority: "high",
+    };
+
+    const state = await submitRequest({}, form(values));
+
+    expect(state).toEqual({
+      errors: {
+        title: "Enter a title.",
+        details: "Describe what you need.",
+        team: "Choose a team.",
+      },
+      values,
+    });
+    expect(redirect).not.toHaveBeenCalled();
+    expect(listRequests()).toEqual([]);
+  });
+
+  it("asks for a title and details when they are missing", async () => {
+    const state = await submitRequest({}, form({}));
+
+    expect(state.errors).toEqual({
+      title: "Enter a title.",
+      details: "Describe what you need.",
+    });
+  });
+
+  it("counts a CRLF line break as one character", async () => {
+    const details = `${"a".repeat(1000)}\r\n${"b".repeat(999)}`;
+
+    await expect(
+      submitRequest({}, form({ ...valid, details })),
+    ).rejects.toThrow("NEXT_REDIRECT");
+
+    expect(listRequests()[0].details).toHaveLength(2000);
+  });
+
+  it("ignores fields the form doesn't have", async () => {
+    const data = form({ ...valid, status: "done", id: "forged" });
+
+    await expect(submitRequest({}, data)).rejects.toThrow("NEXT_REDIRECT");
+
+    expect(listRequests()[0]).toMatchObject({ status: "open" });
+    expect(listRequests()[0].id).not.toBe("forged");
+  });
+});
