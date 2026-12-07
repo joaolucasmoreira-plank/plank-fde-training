@@ -1,0 +1,120 @@
+import "server-only";
+
+import { readdirSync, readFileSync } from "node:fs";
+import path from "node:path";
+
+import { z } from "zod";
+
+import { splitFrontMatter } from "@/lib/front-matter";
+import { policySlugs } from "@/lib/policy-slugs";
+
+// The only module that reads the policy files in content/policies. Each file
+// is one policy: front matter on top, Markdown below. The file name, without
+// .md, is the policy's slug and its URL at /policies/<slug>.
+
+export const policyOwners = [
+  "Engineering",
+  "Finance",
+  "IT",
+  "Operations",
+  "People",
+  "Support",
+] as const;
+
+const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+
+/** What every policy's front matter must hold. */
+export const policyFrontMatterSchema = z.strictObject({
+  title: z.string().trim().min(1).max(80),
+  owner: z.enum(policyOwners),
+  updated: z.iso.date(),
+  summary: z.string().trim().min(1).max(200),
+});
+
+export type PolicyOwner = (typeof policyOwners)[number];
+export type PolicySummary = z.infer<typeof policyFrontMatterSchema> & {
+  slug: string;
+};
+/** A policy with its body, as Markdown. */
+export type Policy = PolicySummary & { body: string };
+
+/** Parses and validates one policy file. Throws, naming the file, if it's invalid. */
+export function parsePolicy(slug: string, source: string): Policy {
+  try {
+    if (!SLUG.test(slug)) {
+      throw new Error("File name must be lowercase words joined by hyphens.");
+    }
+    const { data, body } = splitFrontMatter(source);
+    if (body.trim() === "") throw new Error("The policy has no body.");
+    return { slug, ...policyFrontMatterSchema.parse(data), body: body.trim() };
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    throw new Error(`Invalid policy "${slug}.md": ${reason}`, {
+      cause: error,
+    });
+  }
+}
+
+/**
+ * Validates a set of policy files and sorts them by title. Their slugs must
+ * be exactly `expectedSlugs`, the list Proxy uses to 404 unknown policies.
+ */
+export function validatePolicies(
+  files: { slug: string; source: string }[],
+  expectedSlugs: readonly string[] = policySlugs,
+): Policy[] {
+  const slugs = files.map(({ slug }) => slug).sort();
+  const expected = [...expectedSlugs].sort();
+  if (slugs.join() !== expected.join()) {
+    throw new Error(
+      `The policy files (${slugs.join(", ")}) don't match src/lib/policy-slugs.ts (${expected.join(", ")}).`,
+    );
+  }
+
+  const policies = files.map(({ slug, source }) => parsePolicy(slug, source));
+
+  const titles = new Set<string>();
+  for (const { title, slug } of policies) {
+    if (titles.has(title)) {
+      throw new Error(
+        `Invalid policy "${slug}.md": duplicate title "${title}".`,
+      );
+    }
+    titles.add(title);
+  }
+  return policies.sort((a, b) => a.title.localeCompare(b.title));
+}
+
+/** Reads and validates every policy in content/policies. */
+export function loadPolicies(): Policy[] {
+  // The path stays scoped to content/policies so the build only traces it.
+  const files = readdirSync(path.join(process.cwd(), "content", "policies"))
+    .filter((file) => file.endsWith(".md"))
+    .map((file) => ({
+      slug: file.slice(0, -".md".length),
+      source: readFileSync(
+        path.join(process.cwd(), "content", "policies", file),
+        "utf8",
+      ),
+    }));
+  return validatePolicies(files);
+}
+
+// Both pages are prerendered at build, so these reads rarely run at request
+// time. Reading the folder each time keeps edits visible in `pnpm dev`.
+
+/** Every policy's front matter and slug, sorted by title. */
+export function listPolicies(): PolicySummary[] {
+  return loadPolicies().map(({ slug, title, owner, updated, summary }) => ({
+    slug,
+    title,
+    owner,
+    updated,
+    summary,
+  }));
+}
+
+/** The policy with this slug, or null if there's none. */
+export function getPolicy(slug: string): Policy | null {
+  return loadPolicies().find((policy) => policy.slug === slug) ?? null;
+}
