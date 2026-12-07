@@ -116,6 +116,20 @@ describe("RequestsTable", () => {
     expect(markup).not.toContain("<table");
   });
 
+  it("keeps the sort when clearing the filters", () => {
+    const markup = renderToStaticMarkup(
+      <RequestsTable
+        requests={[]}
+        filters={{ team: "it", status: "done" }}
+        sort={{ key: "title", dir: "asc" }}
+      />,
+    );
+
+    expect(markup).toMatch(
+      /<a[^>]*href="\?sort=title&amp;dir=asc"[^>]*>Clear filters<\/a>/,
+    );
+  });
+
   it("offers a new request instead of an empty table", () => {
     const markup = renderToStaticMarkup(<RequestsTable requests={[]} />);
 

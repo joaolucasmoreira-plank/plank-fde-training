@@ -15,7 +15,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { isFiltered, type Filters } from "@/lib/requests/filter";
+import { filterHref, isFiltered, type Filters } from "@/lib/requests/filter";
 import type { Request } from "@/lib/requests/schema";
 import { sortHref, type Sort, type SortKey } from "@/lib/requests/sort";
 
@@ -89,7 +89,11 @@ export function RequestsTable({
           </p>
         </div>
         <Link
-          href="/requests"
+          href={filterHref(
+            { team: undefined, status: undefined },
+            filters,
+            sort,
+          )}
           className={buttonVariants({ variant: "outline" })}
         >
           Clear filters
