@@ -20,7 +20,7 @@ Upgrade reminders emitted by this project's installed Next.js CLI during `next d
 
 Plank's AI FDE training repo. Over 40 days we build and ship one production AI product, WorkBot, an enterprise workflow platform, working with coding agents throughout. Next.js (App Router), TypeScript, Tailwind v4, shadcn/ui.
 
-Claude Code tooling lives in `.claude/`: the skills `/component`, `/api-route`, `/pre-deploy` and `/pr-review`; the reviewer agents `bug-hunter`, `performance-reviewer` and `security-reviewer`, which `/pr-review` runs together; and a `PostToolUse` hook in `settings.json` that runs Prettier on every file Claude edits or writes.
+Claude Code tooling lives in `.claude/`: the skills `/component`, `/api-route`, `/pre-deploy`, `/pr-review` and `/pr-loop`; the reviewer agents `bug-hunter`, `performance-reviewer` and `security-reviewer`, which `/pr-review` runs together; and a `PostToolUse` hook in `settings.json` that runs Prettier on every file Claude edits or writes.
 
 ## Commands
 
