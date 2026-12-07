@@ -6,7 +6,7 @@ import { config } from "@/lib/config";
 export function SiteHeader() {
   return (
     <header className="border-b">
-      <div className="mx-auto flex w-full max-w-3xl items-center justify-between px-6 py-4">
+      <div className="mx-auto flex w-full max-w-5xl items-center justify-between px-6 py-4">
         <Link href="/" className="text-lg font-semibold tracking-tight">
           {config.name}
         </Link>
@@ -17,11 +17,8 @@ export function SiteHeader() {
           >
             Requests
           </Link>
-          <Link
-            href="/settings"
-            className={buttonVariants({ variant: "ghost" })}
-          >
-            Settings
+          <Link href="/admin" className={buttonVariants({ variant: "ghost" })}>
+            Admin
           </Link>
         </nav>
       </div>

@@ -17,7 +17,7 @@ describe("AdminNav", () => {
     const markup = renderToStaticMarkup(<AdminNav />);
 
     expect(markup).toMatch(/href="\/admin\/overview"[^>]*>Overview</);
-    expect(markup).toMatch(/href="\/settings"[^>]*>Settings</);
+    expect(markup).toMatch(/href="\/admin\/settings"[^>]*>Settings</);
     expect(markup.indexOf("Overview")).toBeLessThan(markup.indexOf("Settings"));
   });
 

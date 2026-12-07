@@ -16,7 +16,7 @@ export default function Home() {
         </p>
         <div className="flex flex-wrap gap-3">
           <Link
-            href="/settings"
+            href="/admin/settings"
             className={buttonVariants({ size: "lg", className: "px-4" })}
           >
             Settings
