@@ -89,7 +89,8 @@ export function validatePolicies(
 export function loadPolicies(): Policy[] {
   // The path stays scoped to content/policies so the build only traces it.
   const files = readdirSync(path.join(process.cwd(), "content", "policies"))
-    .filter((file) => file.endsWith(".md"))
+    // CLAUDE.md holds the rules for writing policies; it isn't one.
+    .filter((file) => file.endsWith(".md") && file !== "CLAUDE.md")
     .map((file) => ({
       slug: file.slice(0, -".md".length),
       source: readFileSync(

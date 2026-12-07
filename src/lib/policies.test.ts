@@ -8,6 +8,7 @@ import {
   policyOwners,
   validatePolicies,
 } from "./policies";
+import { policySlugs } from "./policy-slugs";
 
 const valid = `---
 title: Travel booking
@@ -20,9 +21,10 @@ Book through the portal.
 `;
 
 describe("the company policies", () => {
-  it("are 8 valid policies, sorted by title", () => {
+  it("are one valid policy per slug, sorted by title", () => {
     const policies = loadPolicies();
-    expect(policies).toHaveLength(8);
+    expect(policies).toHaveLength(policySlugs.length);
+    expect(policies.length).toBeGreaterThanOrEqual(8);
     const titles = policies.map((policy) => policy.title);
     expect(titles).toEqual([...titles].sort((a, b) => a.localeCompare(b)));
     for (const policy of policies) {
