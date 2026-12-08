@@ -2,7 +2,12 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { query } from "@/lib/db";
 
-import { changeStatus, editRequest, submitRequest } from "./actions";
+import {
+  changeStatus,
+  deleteRequest,
+  editRequest,
+  submitRequest,
+} from "./actions";
 import type { Status } from "./model";
 import { createRequest, getRequest, listRequests } from "./store";
 
@@ -235,5 +240,36 @@ describe("editRequest", () => {
     );
 
     expect(redirect).not.toHaveBeenCalled();
+  });
+});
+
+describe("deleteRequest", () => {
+  it("deletes the request and redirects to the list", async () => {
+    const doomed = await createRequest(valid);
+    const kept = await createRequest({ ...valid, title: "Keep me" });
+
+    await expect(deleteRequest(doomed.id)).rejects.toThrow(
+      "NEXT_REDIRECT /requests",
+    );
+
+    expect(await getRequest(doomed.id)).toBeUndefined();
+    expect(await listRequests()).toEqual([kept]);
+  });
+
+  it("still redirects to the list when the request is already gone", async () => {
+    await expect(deleteRequest(crypto.randomUUID())).rejects.toThrow(
+      "NEXT_REDIRECT /requests",
+    );
+  });
+
+  it("rejects an id that isn't a UUID and deletes nothing", async () => {
+    await createRequest(valid);
+
+    await expect(deleteRequest("1 or 1=1")).rejects.toThrow(
+      "Invalid request id.",
+    );
+
+    expect(redirect).not.toHaveBeenCalled();
+    expect(await listRequests()).toHaveLength(1);
   });
 });

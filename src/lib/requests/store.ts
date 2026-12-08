@@ -93,3 +93,14 @@ export async function listRequests(): Promise<WorkRequest[]> {
   );
   return rows.map(toRequest);
 }
+
+/**
+ * Deletes the request with this id for good. Returns whether there was one.
+ */
+export async function deleteRequest(id: string): Promise<boolean> {
+  if (!isId(id)) return false;
+  const rows = await query("delete from requests where id = $1 returning id", [
+    id,
+  ]);
+  return rows.length > 0;
+}

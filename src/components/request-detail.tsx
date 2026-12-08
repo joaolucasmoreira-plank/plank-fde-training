@@ -1,6 +1,7 @@
 import { ArrowLeft, Pencil } from "lucide-react";
 import Link from "next/link";
 
+import { DeleteRequest } from "@/components/delete-request";
 import {
   PriorityBadge,
   StatusBadge,
@@ -30,13 +31,13 @@ export function RequestDetail({ request }: { request: WorkRequest }) {
           <ArrowLeft aria-hidden className="size-4" />
           Requests
         </Link>
-        <Link
-          href={`/requests/${request.id}/edit`}
-          className={`-mr-1 ${quietLink}`}
-        >
-          <Pencil aria-hidden className="size-4 text-foreground" />
-          Edit
-        </Link>
+        <div className="flex items-center gap-6">
+          <Link href={`/requests/${request.id}/edit`} className={quietLink}>
+            <Pencil aria-hidden className="size-4 text-foreground" />
+            Edit
+          </Link>
+          <DeleteRequest id={request.id} title={request.title} />
+        </div>
       </div>
 
       <header className="flex flex-col gap-3">

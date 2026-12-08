@@ -7,7 +7,12 @@ import { z } from "zod";
 import { track } from "@/lib/analytics";
 
 import { requestInputSchema, statuses, type Status } from "./model";
-import { createRequest, updateRequest, updateRequestStatus } from "./store";
+import {
+  createRequest,
+  deleteRequest as removeRequest,
+  updateRequest,
+  updateRequestStatus,
+} from "./store";
 
 const fields = ["title", "details", "team", "priority"] as const;
 
@@ -107,4 +112,17 @@ export async function changeStatus(id: string, status: Status): Promise<void> {
     });
   }
   refresh();
+}
+
+/**
+ * Deletes a request for good, then opens the list. Meant to be bound to the
+ * request's id for a form. A request that's already gone leads to the list
+ * too.
+ */
+export async function deleteRequest(id: string): Promise<void> {
+  // The bound id still comes from the browser, so check it.
+  if (!z.uuid().safeParse(id).success) throw new Error("Invalid request id.");
+
+  await removeRequest(id);
+  redirect("/requests");
 }
