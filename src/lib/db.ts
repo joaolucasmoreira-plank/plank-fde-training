@@ -96,12 +96,24 @@ function reasonOf(error: unknown): string {
   return String(error);
 }
 
+// The `select 1` a health check is waiting on, if any.
+let pendingPing: Promise<void> | undefined;
+
 /**
  * Whether the database answers `select 1` within `timeoutMs`. It never
  * throws: the reason it didn't answer goes to the server log, and the result
  * is false.
+ *
+ * A timeout doesn't stop the query, so while one is still waiting, later
+ * checks wait on it instead of sending another. A database that stops
+ * answering then holds at most one connection for health checks.
  */
 export async function databaseReachable(timeoutMs = 3_000): Promise<boolean> {
+  pendingPing ??= query("select 1")
+    .then(() => {})
+    .finally(() => {
+      pendingPing = undefined;
+    });
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<never>((_, reject) => {
     timer = setTimeout(
@@ -110,7 +122,7 @@ export async function databaseReachable(timeoutMs = 3_000): Promise<boolean> {
     );
   });
   try {
-    await Promise.race([query("select 1"), timeout]);
+    await Promise.race([pendingPing, timeout]);
     return true;
   } catch (error) {
     console.error(`The database didn't answer select 1: ${reasonOf(error)}`);
