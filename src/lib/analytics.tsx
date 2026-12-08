@@ -5,7 +5,7 @@ import { after, connection } from "next/server";
 import { Suspense } from "react";
 
 import { config, type PostHog } from "@/lib/config";
-import type { Priority, Status, Team } from "@/lib/requests/model";
+import type { Priority, Status, Team, WorkRequest } from "@/lib/requests/model";
 import { isVisitorId, VISITOR_COOKIE } from "@/lib/visitor";
 
 /**
@@ -15,12 +15,35 @@ import { isVisitorId, VISITOR_COOKIE } from "@/lib/visitor";
  */
 export type Events = {
   request_form_viewed: Record<string, never>;
-  request_submitted: { requestId: string; team: Team; priority: Priority };
-  request_viewed: { requestId: string; team: Team; status: Status };
-  request_status_changed: { requestId: string; team: Team; status: Status };
-  /** The status is the one the request had when it was deleted. */
-  request_deleted: { requestId: string; team: Team; status: Status };
+  request_submitted: RequestProperties;
+  request_viewed: RequestProperties;
+  /** Title, details, team or priority saved from the edit form. */
+  request_edited: RequestProperties;
+  request_status_changed: RequestProperties;
+  /** As the request was when it was deleted. */
+  request_deleted: RequestProperties;
 };
+
+/**
+ * What every event about one request carries, so each funnel step can be
+ * broken down the same way.
+ */
+export type RequestProperties = {
+  requestId: string;
+  team: Team;
+  priority: Priority;
+  status: Status;
+};
+
+/** A request's event properties: its id and fixed choices, never its text. */
+export function requestProperties(request: WorkRequest): RequestProperties {
+  return {
+    requestId: request.id,
+    team: request.team,
+    priority: request.priority,
+    status: request.status,
+  };
+}
 
 export type EventName = keyof Events;
 

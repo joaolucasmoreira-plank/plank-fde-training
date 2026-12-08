@@ -22,7 +22,10 @@ const refresh = vi.hoisted(() => vi.fn());
 vi.mock("next/cache", () => ({ refresh }));
 
 const track = vi.hoisted(() => vi.fn(async () => {}));
-vi.mock("@/lib/analytics", () => ({ track }));
+vi.mock("@/lib/analytics", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/analytics")>()),
+  track,
+}));
 
 function form(fields: Record<string, string>) {
   const data = new FormData();
@@ -65,7 +68,12 @@ describe("submitRequest", () => {
     expect(track.mock.calls).toEqual([
       [
         "request_submitted",
-        { requestId: request.id, team: "it", priority: "high" },
+        {
+          requestId: request.id,
+          team: "it",
+          priority: "high",
+          status: "open",
+        },
       ],
     ]);
   });
@@ -138,7 +146,12 @@ describe("changeStatus", () => {
     expect(track.mock.calls).toEqual([
       [
         "request_status_changed",
-        { requestId: request.id, team: "it", status: "in_progress" },
+        {
+          requestId: request.id,
+          team: "it",
+          priority: "high",
+          status: "in_progress",
+        },
       ],
     ]);
   });
@@ -206,6 +219,36 @@ describe("editRequest", () => {
     });
   });
 
+  it("tracks the edited request by its id and its new choices, never its text", async () => {
+    const request = await createRequest(valid);
+    await changeStatus(request.id, "done");
+    track.mockClear();
+
+    await expect(editRequest(request.id, {}, form(edited))).rejects.toThrow(
+      "NEXT_REDIRECT",
+    );
+
+    expect(track.mock.calls).toEqual([
+      [
+        "request_edited",
+        {
+          requestId: request.id,
+          team: "operations",
+          priority: "urgent",
+          status: "done",
+        },
+      ],
+    ]);
+  });
+
+  it("tracks nothing for a request that's gone", async () => {
+    await expect(
+      editRequest(crypto.randomUUID(), {}, form(edited)),
+    ).rejects.toThrow("NEXT_REDIRECT");
+
+    expect(track).not.toHaveBeenCalled();
+  });
+
   it("returns a message per invalid field and changes nothing", async () => {
     const request = await createRequest(valid);
     const values = { ...edited, details: " " };
@@ -217,6 +260,7 @@ describe("editRequest", () => {
       values,
     });
     expect(redirect).not.toHaveBeenCalled();
+    expect(track).not.toHaveBeenCalled();
     expect(await getRequest(request.id)).toEqual(request);
   });
 
@@ -266,7 +310,12 @@ describe("deleteRequest", () => {
     expect(track.mock.calls).toEqual([
       [
         "request_deleted",
-        { requestId: request.id, team: "it", status: "in_progress" },
+        {
+          requestId: request.id,
+          team: "it",
+          priority: "high",
+          status: "in_progress",
+        },
       ],
     ]);
   });

@@ -4,7 +4,7 @@ import { refresh } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 
-import { track } from "@/lib/analytics";
+import { requestProperties, track } from "@/lib/analytics";
 
 import { requestInputSchema, statuses, type Status } from "./model";
 import {
@@ -59,11 +59,7 @@ export async function submitRequest(
   if (!form.ok) return form.state;
 
   const request = await createRequest(form.input);
-  await track("request_submitted", {
-    requestId: request.id,
-    team: request.team,
-    priority: request.priority,
-  });
+  await track("request_submitted", requestProperties(request));
   redirect("/requests");
 }
 
@@ -84,7 +80,8 @@ export async function editRequest(
   if (!form.ok) return form.state;
 
   // A request that no longer exists opens as the not-found page.
-  await updateRequest(id, form.input);
+  const request = await updateRequest(id, form.input);
+  if (request) await track("request_edited", requestProperties(request));
   redirect(`/requests/${id}`);
 }
 
@@ -105,11 +102,7 @@ export async function changeStatus(id: string, status: Status): Promise<void> {
   // A request that no longer exists re-renders as the not-found page.
   const request = await updateRequestStatus(parsed.data.id, parsed.data.status);
   if (request) {
-    await track("request_status_changed", {
-      requestId: request.id,
-      team: request.team,
-      status: request.status,
-    });
+    await track("request_status_changed", requestProperties(request));
   }
   refresh();
 }
@@ -125,11 +118,7 @@ export async function deleteRequest(id: string): Promise<void> {
 
   const request = await removeRequest(id);
   if (request) {
-    await track("request_deleted", {
-      requestId: request.id,
-      team: request.team,
-      status: request.status,
-    });
+    await track("request_deleted", requestProperties(request));
   }
   redirect("/requests");
 }

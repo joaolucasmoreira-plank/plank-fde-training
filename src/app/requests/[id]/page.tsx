@@ -4,7 +4,7 @@ import { connection } from "next/server";
 import { Suspense } from "react";
 
 import { RequestDetail } from "@/components/request-detail";
-import { Track } from "@/lib/analytics";
+import { requestProperties, Track } from "@/lib/analytics";
 import { getRequest } from "@/lib/requests/store";
 
 export async function generateMetadata({
@@ -32,14 +32,7 @@ async function RequestContent({
   return (
     <>
       <RequestDetail request={request} />
-      <Track
-        event="request_viewed"
-        properties={{
-          requestId: request.id,
-          team: request.team,
-          status: request.status,
-        }}
-      />
+      <Track event="request_viewed" properties={requestProperties(request)} />
     </>
   );
 }

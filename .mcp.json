@@ -6,6 +6,13 @@
         "--disable-warning=MODULE_TYPELESS_PACKAGE_JSON",
         "mcp/database.ts"
       ]
+    },
+    "posthog": {
+      "command": "node",
+      "args": [
+        "--disable-warning=MODULE_TYPELESS_PACKAGE_JSON",
+        "mcp/posthog.ts"
+      ]
     }
   }
 }
