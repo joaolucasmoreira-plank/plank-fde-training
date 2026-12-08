@@ -26,4 +26,6 @@ it("closes the database when the schema fails, then opens it again on the next q
   schema.splice(0, schema.length, "create table if not exists fixed (n int)");
   expect(await query("select 1 as ok")).toEqual([{ ok: 1 }]);
   expect(ranOn.get("select 1 as ok")?.closed).toBe(false);
-});
+  // It boots the embedded database twice, which can pass 5 seconds when every
+  // test file runs at once.
+}, 15_000);

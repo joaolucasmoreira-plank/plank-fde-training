@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { query } from "./db";
+import { databaseReachable, query } from "./db";
 import { schema } from "./schema";
 
 describe("query", () => {
@@ -61,5 +61,11 @@ describe("query", () => {
     expect(
       await reloaded.query("select count(*)::int as n from reload_check"),
     ).toEqual([{ n: 0 }]);
+  });
+});
+
+describe("databaseReachable", () => {
+  it("is true when the database answers select 1", async () => {
+    expect(await databaseReachable()).toBe(true);
   });
 });
