@@ -5,7 +5,6 @@ import { query } from "@/lib/db";
 
 import { workRequestSchema } from "./model";
 import {
-  MAX_LISTED,
   createRequest,
   getRequest,
   listRequests,
@@ -148,18 +147,18 @@ describe("listRequests", () => {
     ]);
   });
 
-  it(`returns only the newest ${MAX_LISTED}`, async () => {
+  it("returns every request, however many there are", async () => {
     await query(
       `insert into requests (title, details, team, priority, created_at)
        select 'Request ' || n, 'Details', 'it', 'high',
-         now() - make_interval(secs => ${MAX_LISTED + 2} - n)
-       from generate_series(1, ${MAX_LISTED + 2}) as n`,
+         now() - make_interval(secs => 1000 - n)
+       from generate_series(1, 1000) as n`,
     );
 
     const listed = await listRequests();
-    expect(listed).toHaveLength(MAX_LISTED);
-    expect(listed[0].title).toBe(`Request ${MAX_LISTED + 2}`);
-    expect(listed.at(-1)?.title).toBe("Request 3");
+    expect(listed).toHaveLength(1000);
+    expect(listed[0].title).toBe("Request 1000");
+    expect(listed.at(-1)?.title).toBe("Request 1");
   });
 
   it("keeps one database across module reloads", async () => {

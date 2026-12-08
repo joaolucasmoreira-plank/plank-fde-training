@@ -11,6 +11,9 @@ export type Row = Record<string, unknown>;
 
 type Run = (text: string, params: readonly unknown[]) => Promise<Row[]>;
 
+/** An open database: how to run a statement, and how to close it. */
+type Connection = { run: Run; close: () => Promise<void> };
+
 // Kept on globalThis so `pnpm dev` keeps one database, and one connection
 // pool, across module reloads.
 const cache = globalThis as typeof globalThis & {
@@ -25,13 +28,16 @@ function embeddedDataDir(): string {
   return path.join(process.cwd(), ".data", "pg");
 }
 
-async function connect(url: string | undefined): Promise<Run> {
+async function connect(url: string | undefined): Promise<Connection> {
   if (url?.startsWith("postgres://") || url?.startsWith("postgresql://")) {
     const { default: postgres } = await import("postgres");
     // `create ... if not exists` reports a notice when the object exists.
     const sql = postgres(url, { onnotice: () => {} });
-    return async (text, params) =>
-      Array.from(await sql.unsafe(text, params as never[]));
+    return {
+      run: async (text, params) =>
+        Array.from(await sql.unsafe(text, params as never[])),
+      close: () => sql.end(),
+    };
   }
 
   const { PGlite } = await import("@electric-sql/pglite");
@@ -41,12 +47,21 @@ async function connect(url: string | undefined): Promise<Run> {
     await mkdir(path.dirname(dataDir), { recursive: true });
   }
   const db = await PGlite.create(dataDir);
-  return async (text, params) => (await db.query<Row>(text, [...params])).rows;
+  return {
+    run: async (text, params) => (await db.query<Row>(text, [...params])).rows,
+    close: () => db.close(),
+  };
 }
 
 async function open(): Promise<Run> {
-  const run = await connect(config.databaseUrl);
-  for (const statement of schema) await run(statement, []);
+  const { run, close } = await connect(config.databaseUrl);
+  try {
+    for (const statement of schema) await run(statement, []);
+  } catch (error) {
+    // The next query opens a new connection, so don't leave this one open.
+    await close().catch(() => {});
+    throw error;
+  }
   return run;
 }
 

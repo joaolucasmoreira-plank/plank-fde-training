@@ -32,17 +32,21 @@ function readCommit(): string {
 
 // postgres:// or postgresql:// connects to a Postgres server. memory:// keeps
 // an embedded database in memory (tests). Unset, an embedded database lives in
-// .data/pg on this machine.
-const databaseSchemes = ["postgres:", "postgresql:", "memory:"];
+// .data/pg on this machine. Lowercase only: src/lib/db.ts picks the driver
+// by these exact prefixes.
+export const databaseUrlPrefixes = [
+  "postgres://",
+  "postgresql://",
+  "memory://",
+] as const;
 
 function readDatabaseUrl(): string | undefined {
   const value = process.env.DATABASE_URL;
   if (value === undefined || value === "") return undefined;
-  const scheme = /^[a-z]+:/i.exec(value)?.[0].toLowerCase();
-  if (scheme === undefined || !databaseSchemes.includes(scheme)) {
+  if (!databaseUrlPrefixes.some((prefix) => value.startsWith(prefix))) {
     // Never echo the value: it may hold a password.
     throw new Error(
-      `Invalid DATABASE_URL. Expected a URL starting with ${databaseSchemes.map((s) => `${s}//`).join(", ")}.`,
+      `Invalid DATABASE_URL. Expected a URL starting with ${databaseUrlPrefixes.join(", ")}.`,
     );
   }
   return value;

@@ -11,9 +11,6 @@ import {
   type WorkRequest,
 } from "./model";
 
-/** The most requests `listRequests` returns, newest first. */
-export const MAX_LISTED = 500;
-
 // Every query selects these, so each row has the shape of a WorkRequest.
 // The time is formatted in SQL as an ISO string in UTC, as
 // Date.prototype.toISOString writes it, so it reads the same from every driver.
@@ -88,12 +85,11 @@ export async function updateRequest(
   return row && toRequest(row);
 }
 
-/** The newest requests, newest first, up to MAX_LISTED. */
+/** Every request, newest first. */
 export async function listRequests(): Promise<WorkRequest[]> {
   const rows = await query(
     `select ${columns} from requests
-     order by created_at desc, seq desc
-     limit ${MAX_LISTED}`,
+     order by created_at desc, seq desc`,
   );
   return rows.map(toRequest);
 }
