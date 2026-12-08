@@ -1,10 +1,17 @@
+import { PGlite } from "@electric-sql/pglite";
 import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { query } from "@/lib/db";
 import { createRequest } from "@/lib/requests/store";
 
-import { databaseServer, MAX_ROWS, SAMPLE_ROWS } from "./database";
+import {
+  databaseServer,
+  MAX_ROWS,
+  type Query,
+  SAMPLE_ROWS,
+  writeAccess,
+} from "./database";
 
 let client: Client;
 
@@ -76,7 +83,6 @@ describe("the database MCP server", () => {
           sql: "select team, count(*)::int as count from requests group by team order by team",
         }),
       ).toEqual({
-        rowCount: 2,
         rows: [
           { team: "finance", count: 2 },
           { team: "it", count: 1 },
@@ -90,9 +96,28 @@ describe("the database MCP server", () => {
         sql: `select n from generate_series(1, ${MAX_ROWS + 50}) as n`,
       });
 
-      expect(answer.rowCount).toBe(MAX_ROWS + 50);
       expect(answer.rows).toHaveLength(MAX_ROWS);
+      expect(answer.rows.at(-1)).toEqual({ n: MAX_ROWS });
       expect(answer.truncated).toBe(true);
+    });
+
+    it(`asks for one row past ${MAX_ROWS}, so no more are fetched`, async () => {
+      const spy = vi.fn<Query>(async () => []);
+      const [clientTransport, serverTransport] =
+        InMemoryTransport.createLinkedPair();
+      await databaseServer(spy).connect(serverTransport);
+      const spyClient = new Client({ name: "test", version: "1.0.0" });
+      await spyClient.connect(clientTransport);
+
+      await spyClient.callTool({
+        name: "query",
+        arguments: { sql: "select 1" },
+      });
+      await spyClient.close();
+
+      expect(spy).toHaveBeenCalledWith("select 1", [], {
+        maxRows: MAX_ROWS + 1,
+      });
     });
 
     it("reports an invalid query as a tool error", async () => {
@@ -210,6 +235,54 @@ describe("the database MCP server", () => {
       expect("text" in content && JSON.parse(content.text)).toEqual([
         "requests",
       ]);
+    });
+  });
+
+  describe("writeAccess", () => {
+    let db: PGlite;
+    const as =
+      (database: PGlite): Query =>
+      async (text, params) =>
+        (await database.query<Record<string, unknown>>(text, params as never[]))
+          .rows;
+
+    beforeEach(async () => {
+      db = new PGlite();
+      await db.exec(`
+        create table notes (id serial primary key, body text);
+        create role reader;
+        grant usage on schema public to reader;
+        grant select on all tables in schema public to reader;
+      `);
+    });
+
+    afterEach(async () => {
+      await db.close();
+    });
+
+    it("finds nothing for a role that can only read", async () => {
+      await db.exec("set role reader");
+
+      expect(await writeAccess(as(db))).toEqual([]);
+    });
+
+    it("lists what a role could change", async () => {
+      await db.exec(`
+        grant insert on notes to reader;
+        grant update on sequence notes_id_seq to reader;
+        grant create on schema public to reader;
+        set role reader;
+      `);
+
+      expect(await writeAccess(as(db))).toEqual([
+        "It can change the sequence public.notes_id_seq.",
+        "It can change the table public.notes.",
+        "It can create objects in the schema public.",
+      ]);
+    });
+
+    it("refuses a superuser, such as the app's own login", async () => {
+      expect(await writeAccess(as(db))).toContain("It is a superuser.");
     });
   });
 });

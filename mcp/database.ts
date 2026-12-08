@@ -7,13 +7,22 @@
 // (package.json doesn't declare ES modules, so Node detects them in these
 // files and would warn about it on every start.)
 //
-// It needs DATABASE_URL, a postgres:// URL, from the environment or from
-// .env.local. Everything it runs is read-only.
+// It needs MCP_DATABASE_URL, a postgres:// URL that logs in as a role that can
+// only read, from the environment or from .env.local. mcp/database-role.sql
+// creates one. It never falls back to the app's DATABASE_URL, which can write,
+// and it refuses to start if the role can change anything.
 
 import { StdioServerTransport } from "@modelcontextprotocol/server/stdio";
 import postgres from "postgres";
 
-import { databaseServer } from "../src/mcp/database.ts";
+import { databaseServer, writeAccess } from "../src/mcp/database.ts";
+
+// stdout carries the protocol, so messages go to stderr. Never print the URL:
+// it may hold a password.
+function fail(message: string): never {
+  console.error(message);
+  process.exit(1);
+}
 
 try {
   // Variables already set in the environment win over the file.
@@ -22,14 +31,11 @@ try {
   if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
 }
 
-const url = process.env.DATABASE_URL;
+const url = process.env.MCP_DATABASE_URL;
 if (!url?.startsWith("postgres://") && !url?.startsWith("postgresql://")) {
-  // stdout carries the protocol, so messages go to stderr. Never print the
-  // URL: it may hold a password.
-  console.error(
-    "The database MCP server needs DATABASE_URL set to a postgres:// or postgresql:// URL, in the environment or in .env.local.",
+  fail(
+    "The database MCP server needs MCP_DATABASE_URL set to a postgres:// or postgresql:// URL for a read-only role, in the environment or in .env.local. mcp/database-role.sql creates the role.",
   );
-  process.exit(1);
 }
 
 const sql = postgres(url, {
@@ -46,11 +52,38 @@ const sql = postgres(url, {
 // changes the session's default can't make the next one writable. The
 // extended protocol (`simple: false`) refuses more than one statement, which
 // the simple protocol, postgres.js's default without parameters, would run.
-async function query(text: string, params: readonly unknown[] = []) {
-  const rows = await sql.begin("read only", (tx) =>
-    tx.unsafe(text, params as never[], { simple: false }),
+// With maxRows, a cursor reads one batch, and the database stops there.
+async function query(
+  text: string,
+  params: readonly unknown[] = [],
+  { maxRows }: { maxRows?: number } = {},
+): Promise<Record<string, unknown>[]> {
+  return sql.begin("read only", async (tx) => {
+    const statement = tx.unsafe(text, params as never[], { simple: false });
+    if (maxRows === undefined) return Array.from(await statement);
+    for await (const rows of statement.cursor(maxRows)) return rows;
+    return [];
+  });
+}
+
+let reasons: string[];
+try {
+  reasons = await writeAccess(query);
+} catch (error) {
+  await sql.end();
+  fail(
+    `The database MCP server couldn't check MCP_DATABASE_URL's role: ${error instanceof Error ? error.message : String(error)}`,
   );
-  return Array.from(rows);
+}
+if (reasons.length > 0) {
+  await sql.end();
+  fail(
+    [
+      "The database MCP server won't start: the role in MCP_DATABASE_URL can change the database, and it must only read.",
+      ...reasons.map((reason) => `- ${reason}`),
+      "mcp/database-role.sql creates a role that can only read.",
+    ].join("\n"),
+  );
 }
 
 await databaseServer(query).connect(new StdioServerTransport());

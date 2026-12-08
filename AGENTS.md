@@ -22,7 +22,7 @@ Plank's AI FDE training repo. Over 40 days we build and ship WorkBot, an AI prod
 
 The repository is a pnpm workspace (`pnpm-workspace.yaml`) with one lockfile and two Next.js apps that share nothing yet: the WorkBot app at the root (`workbot`) and the public site in `site/` (`workbot-site`). Everything below is about the WorkBot app, unless it names the site.
 
-Claude Code tooling lives in `.claude/`: the skills `/component`, `/api-route`, `/pre-deploy`, `/pr-review` and `/pr-loop`; the reviewer agents `bug-hunter`, `performance-reviewer` and `security-reviewer`, which `/pr-review` runs together; and a `PostToolUse` hook in `settings.json` that runs Prettier on every file Claude edits or writes. `.mcp.json` registers the `database` MCP server, which gives Claude Code read-only access to the Postgres database at `DATABASE_URL`.
+Claude Code tooling lives in `.claude/`: the skills `/component`, `/api-route`, `/pre-deploy`, `/pr-review` and `/pr-loop`; the reviewer agents `bug-hunter`, `performance-reviewer` and `security-reviewer`, which `/pr-review` runs together; and a `PostToolUse` hook in `settings.json` that runs Prettier on every file Claude edits or writes. `.mcp.json` registers the `database` MCP server, which gives Claude Code read-only access to Postgres. It logs in with `MCP_DATABASE_URL`, never the app's `DATABASE_URL`, as a role that can only read: `mcp/database-role.sql` creates it, and the server won't start if its role could change anything.
 
 Some folders have their own `CLAUDE.md` with the rules for working there. Read it before changing anything in that folder:
 
@@ -56,7 +56,7 @@ Every change must follow these rules.
 - `src/components/ui/`: shadcn/ui components. Add them with the shadcn CLI, don't write them by hand.
 - `src/lib/`: shared non-UI code (helpers, clients, config).
 - `src/mcp/`: MCP servers, each a function that takes its dependencies (such as a `query` function) and returns the server, so tests can run it in process. Node also runs these files directly, so they import packages and relative paths only, never `@/`.
-- `mcp/`: the entry points `.mcp.json` starts. Each one connects to the real service and serves a server from `src/mcp/` on stdio.
+- `mcp/`: the entry points `.mcp.json` starts. Each one connects to the real service and serves a server from `src/mcp/` on stdio. The SQL that sets up their database roles sits next to them.
 
 ### Server Components by default
 

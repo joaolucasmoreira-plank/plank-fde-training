@@ -4,10 +4,15 @@ import { z } from "zod";
 // This module is also run by Node directly, outside Next.js, from
 // mcp/database.ts: import packages only, never `@/` paths.
 
-/** Runs one SQL statement with `$1` to `$n` parameters and returns its rows. */
+/**
+ * Runs one SQL statement with `$1` to `$n` parameters and returns its rows.
+ * With `maxRows`, it returns at most that many and fetches no more from the
+ * database.
+ */
 export type Query = (
   text: string,
   params?: readonly unknown[],
+  options?: { maxRows?: number },
 ) => Promise<Record<string, unknown>[]>;
 
 /** The most rows the `query` tool returns. */
@@ -46,6 +51,56 @@ function failure(message: string) {
 
 function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
+}
+
+/**
+ * What the role `query` runs as could change in the database: every
+ * privilege beyond reading, as one sentence each. Empty when it can only read.
+ * Schemas Postgres manages itself are left out.
+ */
+export async function writeAccess(query: Query): Promise<string[]> {
+  const [role] = await query(
+    `select rolsuper, rolcreatedb, rolcreaterole, rolreplication, rolbypassrls,
+       pg_has_role(current_user, 'pg_write_all_data', 'usage') as write_all,
+       pg_has_role(current_user, 'pg_write_server_files', 'usage') as write_files,
+       pg_has_role(current_user, 'pg_execute_server_program', 'usage') as programs,
+       has_database_privilege(current_database(), 'create') as create_schemas
+     from pg_roles where rolname = current_user`,
+  );
+  const reasons = [
+    [role.rolsuper, "It is a superuser."],
+    [role.rolcreatedb, "It can create databases."],
+    [role.rolcreaterole, "It can create roles."],
+    [role.rolreplication, "It can start replication."],
+    [role.rolbypassrls, "It bypasses row-level security."],
+    [role.write_all, "It can write every table (pg_write_all_data)."],
+    [role.write_files, "It can write files on the server."],
+    [role.programs, "It can run programs on the server."],
+    [role.create_schemas, "It can create schemas in this database."],
+  ]
+    .filter(([granted]) => granted === true)
+    .map(([, reason]) => String(reason));
+
+  const objects = await query(
+    `select format('It can change %s %I.%I.', case c.relkind
+         when 'S' then 'the sequence' else 'the table' end,
+         n.nspname, c.relname) as reason
+     from pg_class c join pg_namespace n on n.oid = c.relnamespace
+     where n.nspname not in ('pg_catalog', 'information_schema')
+       and n.nspname not like 'pg\\_%'
+       and (c.relkind in ('r', 'p', 'v', 'm', 'f')
+            and has_table_privilege(c.oid,
+              'insert, update, delete, truncate, references, trigger')
+         or c.relkind = 'S' and has_sequence_privilege(c.oid, 'update'))
+     union all
+     select format('It can create objects in the schema %I.', nspname)
+     from pg_namespace
+     where nspname not in ('pg_catalog', 'information_schema')
+       and nspname not like 'pg\\_%'
+       and has_schema_privilege(oid, 'create')
+     order by reason`,
+  );
+  return [...reasons, ...objects.map(({ reason }) => String(reason))];
 }
 
 /** Quotes a name for use as an SQL identifier. */
@@ -92,7 +147,8 @@ async function constraints(query: Query) {
 /**
  * An MCP server that lets an agent read a Postgres database: the tools
  * `query`, `schema` and `describe-table`, and the resource `db://tables`.
- * It runs whatever `query` it's given, so pass one on a read-only connection.
+ * It runs whatever SQL the agent sends through `query`, so pass one that logs
+ * in as a role that can only read: check it first with `writeAccess`.
  */
 export function databaseServer(query: Query): McpServer {
   const server = new McpServer({ name: "workbot-database", version: "1.0.0" });
@@ -102,7 +158,7 @@ export function databaseServer(query: Query): McpServer {
     "query",
     {
       title: "Run a SQL query",
-      description: `Runs one SQL statement on the WorkBot Postgres database and returns up to ${MAX_ROWS} rows as JSON. The connection is read-only. Call \`schema\` first to see the tables and columns.`,
+      description: `Runs one SQL statement on the WorkBot Postgres database and returns up to ${MAX_ROWS} rows as JSON, with \`truncated: true\` when there were more: then aggregate, filter or add a limit. The connection is read-only. Call \`schema\` first to see the tables and columns.`,
       inputSchema: z.object({
         sql: z.string().min(1).describe("One SQL statement, such as a select."),
       }),
@@ -110,9 +166,9 @@ export function databaseServer(query: Query): McpServer {
     },
     async ({ sql }) => {
       try {
-        const rows = await query(sql);
+        // One row past the limit says whether there were more.
+        const rows = await query(sql, [], { maxRows: MAX_ROWS + 1 });
         return result({
-          rowCount: rows.length,
           rows: rows.slice(0, MAX_ROWS),
           truncated: rows.length > MAX_ROWS,
         });
@@ -166,7 +222,7 @@ export function databaseServer(query: Query): McpServer {
           );
         }
         const [{ count }] = await query(
-          `select count(*)::int as count from ${identifier(name)}`,
+          `select count(*)::int as count from public.${identifier(name)}`,
         );
         return result({
           table: name,
@@ -178,7 +234,7 @@ export function databaseServer(query: Query): McpServer {
           })),
           rowCount: count,
           sampleRows: await query(
-            `select * from ${identifier(name)} limit ${SAMPLE_ROWS}`,
+            `select * from public.${identifier(name)} limit ${SAMPLE_ROWS}`,
           ),
         });
       } catch (error) {
