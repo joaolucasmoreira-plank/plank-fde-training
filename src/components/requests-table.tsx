@@ -16,7 +16,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { filterHref, isFiltered, type Filters } from "@/lib/requests/filter";
-import type { Request } from "@/lib/requests/schema";
+import type { WorkRequest } from "@/lib/requests/model";
 import { sortHref, type Sort, type SortKey } from "@/lib/requests/sort";
 
 const columns: { key: SortKey; label: string }[] = [
@@ -71,7 +71,7 @@ export function RequestsTable({
   sortable = true,
   filters = {},
 }: {
-  requests: Request[];
+  requests: WorkRequest[];
   /** The active sort, already applied to `requests`. Null is newest first. */
   sort?: Sort | null;
   /** Whether the headings link to sort by their column. */

@@ -25,7 +25,10 @@ async function RequestsList({
   const params = await searchParams;
   const sort = parseSort(params);
   const filters = parseFilters(params);
-  const requests = sortRequests(filterRequests(listRequests(), filters), sort);
+  const requests = sortRequests(
+    filterRequests(await listRequests(), filters),
+    sort,
+  );
   return (
     <div className="flex flex-col gap-6">
       <RequestFilters filters={filters} sort={sort} />

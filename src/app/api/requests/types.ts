@@ -1,13 +1,13 @@
 import { z } from "zod";
 
-import { requestInputSchema, requestSchema } from "@/lib/requests/schema";
+import { requestInputSchema, workRequestSchema } from "@/lib/requests/model";
 
 /** GET takes no query parameters; unknown ones are ignored. */
 export const GetRequestsRequest = z.object({});
 export type GetRequestsRequest = z.infer<typeof GetRequestsRequest>;
 
 export const GetRequestsResponse = z.object({
-  requests: z.array(requestSchema),
+  requests: z.array(workRequestSchema),
 });
 export type GetRequestsResponse = z.infer<typeof GetRequestsResponse>;
 
@@ -15,7 +15,7 @@ export type GetRequestsResponse = z.infer<typeof GetRequestsResponse>;
 export const PostRequestsRequest = requestInputSchema;
 export type PostRequestsRequest = z.input<typeof PostRequestsRequest>;
 
-export const PostRequestsResponse = z.object({ request: requestSchema });
+export const PostRequestsResponse = z.object({ request: workRequestSchema });
 export type PostRequestsResponse = z.infer<typeof PostRequestsResponse>;
 
 /** Every 400 has this shape: a problem per field, without the input. */

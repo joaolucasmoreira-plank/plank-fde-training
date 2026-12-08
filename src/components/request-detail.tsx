@@ -7,7 +7,7 @@ import {
   TeamBadge,
 } from "@/components/request-tags";
 import { RequestStatusActions } from "@/components/request-status-actions";
-import type { Request } from "@/lib/requests/schema";
+import type { WorkRequest } from "@/lib/requests/model";
 
 /** A fixed locale and time zone, so the server and every reader see the same date. */
 const filedOn = new Intl.DateTimeFormat("en-GB", {
@@ -22,7 +22,7 @@ const quietLink =
   "inline-flex w-fit items-center gap-1.5 rounded-md px-1 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none";
 
 /** One request in full: its badges, title, filing date and details. */
-export function RequestDetail({ request }: { request: Request }) {
+export function RequestDetail({ request }: { request: WorkRequest }) {
   return (
     <article className="flex flex-col gap-6">
       <div className="flex items-center justify-between gap-4">

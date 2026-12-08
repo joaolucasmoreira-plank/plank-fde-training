@@ -2,6 +2,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { AdminOverview } from "@/components/admin-overview";
+import { query } from "@/lib/db";
 import { createRequest } from "@/lib/requests/store";
 
 vi.mock("next/server", () => ({ connection: vi.fn(async () => {}) }));
@@ -16,12 +17,12 @@ const count = (markup: string, status: string) =>
     ),
   )?.[1];
 
-function submit(title: string) {
-  createRequest({ title, details: "Details" });
+async function submit(title: string) {
+  await createRequest({ title, details: "Details" });
 }
 
-beforeEach(() => {
-  delete (globalThis as { workbotRequests?: unknown }).workbotRequests;
+beforeEach(async () => {
+  await query("truncate requests");
 });
 
 describe("AdminOverview", () => {

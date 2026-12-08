@@ -11,6 +11,9 @@ coverage/
 .vercel/
 .turbo/
 
+# The embedded database, when DATABASE_URL is unset
+.data/
+
 # next.js
 /out/
 *.tsbuildinfo

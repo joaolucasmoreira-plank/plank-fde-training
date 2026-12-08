@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import type { Request } from "./schema";
+import type { WorkRequest } from "./model";
 import { parseSort, sortHref, sortRequests } from "./sort";
 
 let n = 0;
-const request = (overrides: Partial<Request>): Request => ({
+const request = (overrides: Partial<WorkRequest>): WorkRequest => ({
   id: crypto.randomUUID(),
   title: `Request ${++n}`,
   details: "Details",
@@ -15,7 +15,7 @@ const request = (overrides: Partial<Request>): Request => ({
   ...overrides,
 });
 
-const titles = (requests: Request[]) => requests.map((r) => r.title);
+const titles = (requests: WorkRequest[]) => requests.map((r) => r.title);
 
 describe("parseSort", () => {
   it("reads a known column and direction", () => {

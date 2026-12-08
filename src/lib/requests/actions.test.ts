@@ -1,7 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { query } from "@/lib/db";
+
 import { changeStatus, editRequest, submitRequest } from "./actions";
-import type { Status } from "./schema";
+import type { Status } from "./model";
 import { createRequest, getRequest, listRequests } from "./store";
 
 const redirect = vi.hoisted(() =>
@@ -27,8 +29,8 @@ const valid = {
   priority: "high",
 };
 
-beforeEach(() => {
-  delete (globalThis as { workbotRequests?: unknown }).workbotRequests;
+beforeEach(async () => {
+  await query("truncate requests");
   redirect.mockClear();
   refresh.mockClear();
 });
@@ -40,7 +42,7 @@ describe("submitRequest", () => {
     );
 
     expect(redirect).toHaveBeenCalledWith("/requests");
-    expect(listRequests()).toMatchObject([
+    expect(await listRequests()).toMatchObject([
       { title: "Badge printer out of labels", team: "it", priority: "high" },
     ]);
   });
@@ -64,7 +66,7 @@ describe("submitRequest", () => {
       values,
     });
     expect(redirect).not.toHaveBeenCalled();
-    expect(listRequests()).toEqual([]);
+    expect(await listRequests()).toEqual([]);
   });
 
   it("asks for a title and details when they are missing", async () => {
@@ -83,7 +85,7 @@ describe("submitRequest", () => {
       submitRequest({}, form({ ...valid, details })),
     ).rejects.toThrow("NEXT_REDIRECT");
 
-    expect(listRequests()[0].details).toHaveLength(2000);
+    expect((await listRequests())[0].details).toHaveLength(2000);
   });
 
   it("ignores fields the form doesn't have", async () => {
@@ -91,47 +93,47 @@ describe("submitRequest", () => {
 
     await expect(submitRequest({}, data)).rejects.toThrow("NEXT_REDIRECT");
 
-    expect(listRequests()[0]).toMatchObject({ status: "open" });
-    expect(listRequests()[0].id).not.toBe("forged");
+    expect((await listRequests())[0]).toMatchObject({ status: "open" });
+    expect((await listRequests())[0].id).not.toBe("forged");
   });
 });
 
 describe("changeStatus", () => {
   it("moves the request to the new status and refreshes the page", async () => {
-    const request = createRequest(valid);
+    const request = await createRequest(valid);
 
     await changeStatus(request.id, "in_progress");
 
-    expect(getRequest(request.id)?.status).toBe("in_progress");
+    expect((await getRequest(request.id))?.status).toBe("in_progress");
     expect(refresh).toHaveBeenCalledOnce();
   });
 
   it("can move a request back to open", async () => {
-    const request = createRequest(valid);
+    const request = await createRequest(valid);
     await changeStatus(request.id, "done");
 
     await changeStatus(request.id, "open");
 
-    expect(getRequest(request.id)?.status).toBe("open");
+    expect((await getRequest(request.id))?.status).toBe("open");
   });
 
   it("refreshes without changing anything for an unknown id", async () => {
-    const request = createRequest(valid);
+    const request = await createRequest(valid);
 
     await changeStatus(crypto.randomUUID(), "done");
 
-    expect(listRequests()).toEqual([request]);
+    expect(await listRequests()).toEqual([request]);
     expect(refresh).toHaveBeenCalledOnce();
   });
 
   it("rejects an unknown status and changes nothing", async () => {
-    const request = createRequest(valid);
+    const request = await createRequest(valid);
 
     await expect(changeStatus(request.id, "closed" as Status)).rejects.toThrow(
       "Invalid status change.",
     );
 
-    expect(getRequest(request.id)?.status).toBe("open");
+    expect((await getRequest(request.id))?.status).toBe("open");
     expect(refresh).not.toHaveBeenCalled();
   });
 
@@ -153,14 +155,14 @@ describe("editRequest", () => {
   };
 
   it("saves the changes and opens the request", async () => {
-    const request = createRequest(valid);
+    const request = await createRequest(valid);
     await changeStatus(request.id, "done");
 
     await expect(editRequest(request.id, {}, form(edited))).rejects.toThrow(
       `NEXT_REDIRECT /requests/${request.id}`,
     );
 
-    expect(getRequest(request.id)).toEqual({
+    expect(await getRequest(request.id)).toEqual({
       ...request,
       ...edited,
       title: "Badge printer still jams",
@@ -169,7 +171,7 @@ describe("editRequest", () => {
   });
 
   it("returns a message per invalid field and changes nothing", async () => {
-    const request = createRequest(valid);
+    const request = await createRequest(valid);
     const values = { ...edited, details: " " };
 
     const state = await editRequest(request.id, {}, form(values));
@@ -179,18 +181,18 @@ describe("editRequest", () => {
       values,
     });
     expect(redirect).not.toHaveBeenCalled();
-    expect(getRequest(request.id)).toEqual(request);
+    expect(await getRequest(request.id)).toEqual(request);
   });
 
   it("ignores fields the form doesn't have", async () => {
-    const request = createRequest(valid);
+    const request = await createRequest(valid);
     const data = form({ ...edited, status: "done", createdAt: "2000-01-01" });
 
     await expect(editRequest(request.id, {}, data)).rejects.toThrow(
       "NEXT_REDIRECT",
     );
 
-    expect(getRequest(request.id)).toMatchObject({
+    expect(await getRequest(request.id)).toMatchObject({
       status: "open",
       createdAt: request.createdAt,
     });

@@ -18,7 +18,7 @@ export const LATEST_COUNT = 5;
  */
 export async function AdminOverview() {
   await connection();
-  const requests = listRequests();
+  const requests = await listRequests();
   const counts = countByStatus(requests);
 
   return (

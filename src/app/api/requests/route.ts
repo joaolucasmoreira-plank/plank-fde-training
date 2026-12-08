@@ -98,7 +98,7 @@ export async function GET(request: Request) {
   if (!parsed.success) return invalid(parsed.error.issues);
 
   return Response.json(
-    { requests: listRequests() } satisfies GetRequestsResponse,
+    { requests: await listRequests() } satisfies GetRequestsResponse,
     { headers: noStore },
   );
 }
@@ -111,7 +111,9 @@ export async function POST(request: Request) {
   if (!parsed.success) return invalid(parsed.error.issues);
 
   return Response.json(
-    { request: createRequest(parsed.data) } satisfies PostRequestsResponse,
+    {
+      request: await createRequest(parsed.data),
+    } satisfies PostRequestsResponse,
     { status: 201, headers: noStore },
   );
 }

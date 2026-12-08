@@ -1,6 +1,6 @@
 import { PendingButton } from "@/components/pending-button";
 import { changeStatus } from "@/lib/requests/actions";
-import { statuses, type Status } from "@/lib/requests/schema";
+import { statuses, type Status } from "@/lib/requests/model";
 
 const actionLabel: Record<Status, string> = {
   open: "Reopen",

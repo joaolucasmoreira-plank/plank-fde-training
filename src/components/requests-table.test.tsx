@@ -2,9 +2,9 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
 import { RequestsTable } from "@/components/requests-table";
-import type { Request } from "@/lib/requests/schema";
+import type { WorkRequest } from "@/lib/requests/model";
 
-const request = (overrides: Partial<Request>): Request => ({
+const request = (overrides: Partial<WorkRequest>): WorkRequest => ({
   id: crypto.randomUUID(),
   title: "Badge printer out of labels",
   details: "The printer at reception reports a feed error.",

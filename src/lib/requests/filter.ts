@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 import { statuses, teams } from "./options";
-import type { Request, Status, Team } from "./schema";
+import type { WorkRequest, Status, Team } from "./model";
 import type { Sort } from "./sort";
 
 export type Filters = { team?: Team; status?: Status };
@@ -33,7 +33,7 @@ export function parseFilters(params: Record<string, unknown>): Filters {
 }
 
 /** The requests that match every filter set, in the order given. */
-export function filterRequests(requests: Request[], filters: Filters) {
+export function filterRequests(requests: WorkRequest[], filters: Filters) {
   if (!filters.team && !filters.status) return requests;
   return requests.filter(
     (request) =>

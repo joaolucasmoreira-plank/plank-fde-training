@@ -9,6 +9,8 @@ export default defineConfig({
   test: {
     // The public site runs its own tests.
     exclude: ["**/node_modules/**", "site/**"],
+    // Each test file gets its own embedded database, held in memory.
+    env: { DATABASE_URL: "memory://" },
   },
   resolve: {
     alias: {
