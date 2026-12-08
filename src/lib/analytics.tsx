@@ -18,6 +18,8 @@ export type Events = {
   request_submitted: { requestId: string; team: Team; priority: Priority };
   request_viewed: { requestId: string; team: Team; status: Status };
   request_status_changed: { requestId: string; team: Team; status: Status };
+  /** The status is the one the request had when it was deleted. */
+  request_deleted: { requestId: string; team: Team; status: Status };
 };
 
 export type EventName = keyof Events;

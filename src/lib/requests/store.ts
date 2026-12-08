@@ -95,12 +95,16 @@ export async function listRequests(): Promise<WorkRequest[]> {
 }
 
 /**
- * Deletes the request with this id for good. Returns whether there was one.
+ * Deletes the request with this id for good and returns it as it was, or
+ * undefined if there is none.
  */
-export async function deleteRequest(id: string): Promise<boolean> {
-  if (!isId(id)) return false;
-  const rows = await query("delete from requests where id = $1 returning id", [
-    id,
-  ]);
-  return rows.length > 0;
+export async function deleteRequest(
+  id: string,
+): Promise<WorkRequest | undefined> {
+  if (!isId(id)) return undefined;
+  const [row] = await query(
+    `delete from requests where id = $1 returning ${columns}`,
+    [id],
+  );
+  return row && toRequest(row);
 }

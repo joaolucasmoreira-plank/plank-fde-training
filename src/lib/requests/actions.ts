@@ -123,6 +123,13 @@ export async function deleteRequest(id: string): Promise<void> {
   // The bound id still comes from the browser, so check it.
   if (!z.uuid().safeParse(id).success) throw new Error("Invalid request id.");
 
-  await removeRequest(id);
+  const request = await removeRequest(id);
+  if (request) {
+    await track("request_deleted", {
+      requestId: request.id,
+      team: request.team,
+      status: request.status,
+    });
+  }
   redirect("/requests");
 }

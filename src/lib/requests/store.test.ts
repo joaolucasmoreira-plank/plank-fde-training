@@ -256,16 +256,16 @@ describe("deleteRequest", () => {
     const doomed = await createRequest(valid);
     const kept = await createRequest({ ...valid, title: "Keep me" });
 
-    expect(await deleteRequest(doomed.id)).toBe(true);
+    expect(await deleteRequest(doomed.id)).toEqual(doomed);
     expect(await getRequest(doomed.id)).toBeUndefined();
     expect(await listRequests()).toEqual([kept]);
   });
 
-  it("returns false for an unknown or invalid id", async () => {
+  it("returns undefined for an unknown or invalid id", async () => {
     await createRequest(valid);
 
-    expect(await deleteRequest(crypto.randomUUID())).toBe(false);
-    expect(await deleteRequest("not-a-uuid")).toBe(false);
+    expect(await deleteRequest(crypto.randomUUID())).toBeUndefined();
+    expect(await deleteRequest("not-a-uuid")).toBeUndefined();
     expect(await listRequests()).toHaveLength(1);
   });
 });

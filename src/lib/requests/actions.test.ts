@@ -256,10 +256,26 @@ describe("deleteRequest", () => {
     expect(await listRequests()).toEqual([kept]);
   });
 
+  it("tracks the deleted request by its id, team and last status", async () => {
+    const request = await createRequest(valid);
+    await changeStatus(request.id, "in_progress");
+    track.mockClear();
+
+    await expect(deleteRequest(request.id)).rejects.toThrow("NEXT_REDIRECT");
+
+    expect(track.mock.calls).toEqual([
+      [
+        "request_deleted",
+        { requestId: request.id, team: "it", status: "in_progress" },
+      ],
+    ]);
+  });
+
   it("still redirects to the list when the request is already gone", async () => {
     await expect(deleteRequest(crypto.randomUUID())).rejects.toThrow(
       "NEXT_REDIRECT /requests",
     );
+    expect(track).not.toHaveBeenCalled();
   });
 
   it("rejects an id that isn't a UUID and deletes nothing", async () => {
