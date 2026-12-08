@@ -67,6 +67,7 @@ const submitted = {
   requestId: "6f1c1f0a-3d0e-4c8e-8f63-3a8b0c1d2e3f",
   team: "it",
   priority: "high",
+  status: "open",
 } as const;
 
 describe("track", () => {
