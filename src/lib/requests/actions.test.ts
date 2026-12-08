@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { changeStatus, submitRequest } from "./actions";
+import { changeStatus, editRequest, submitRequest } from "./actions";
 import type { Status } from "./schema";
 import { createRequest, getRequest, listRequests } from "./store";
 
@@ -141,5 +141,66 @@ describe("changeStatus", () => {
     );
 
     expect(refresh).not.toHaveBeenCalled();
+  });
+});
+
+describe("editRequest", () => {
+  const edited = {
+    title: " Badge printer still jams ",
+    details: "Now on the second label.",
+    team: "operations",
+    priority: "urgent",
+  };
+
+  it("saves the changes and opens the request", async () => {
+    const request = createRequest(valid);
+    await changeStatus(request.id, "done");
+
+    await expect(editRequest(request.id, {}, form(edited))).rejects.toThrow(
+      `NEXT_REDIRECT /requests/${request.id}`,
+    );
+
+    expect(getRequest(request.id)).toEqual({
+      ...request,
+      ...edited,
+      title: "Badge printer still jams",
+      status: "done",
+    });
+  });
+
+  it("returns a message per invalid field and changes nothing", async () => {
+    const request = createRequest(valid);
+    const values = { ...edited, details: " " };
+
+    const state = await editRequest(request.id, {}, form(values));
+
+    expect(state).toEqual({
+      errors: { details: "Describe what you need." },
+      values,
+    });
+    expect(redirect).not.toHaveBeenCalled();
+    expect(getRequest(request.id)).toEqual(request);
+  });
+
+  it("ignores fields the form doesn't have", async () => {
+    const request = createRequest(valid);
+    const data = form({ ...edited, status: "done", createdAt: "2000-01-01" });
+
+    await expect(editRequest(request.id, {}, data)).rejects.toThrow(
+      "NEXT_REDIRECT",
+    );
+
+    expect(getRequest(request.id)).toMatchObject({
+      status: "open",
+      createdAt: request.createdAt,
+    });
+  });
+
+  it("rejects an id that isn't a UUID", async () => {
+    await expect(editRequest("not-a-uuid", {}, form(edited))).rejects.toThrow(
+      "Invalid request id.",
+    );
+
+    expect(redirect).not.toHaveBeenCalled();
   });
 });

@@ -18,7 +18,7 @@ Upgrade reminders emitted by this project's installed Next.js CLI during `next d
 
 ## Project
 
-Plank's AI FDE training repo. Over 40 days we build and ship one production AI product, WorkBot, an enterprise workflow platform, working with coding agents throughout. Next.js (App Router), TypeScript, Tailwind v4, shadcn/ui.
+Plank's AI FDE training repo. Over 40 days we build and ship WorkBot, an AI product intended to build an enterprise workflow platform, working with coding agents throughout. It runs on Next.js (App Router), TypeScript, Tailwind v4, shadcn/ui.
 
 The repository is a pnpm workspace (`pnpm-workspace.yaml`) with one lockfile and two Next.js apps that share nothing yet: the WorkBot app at the root (`workbot`) and the public site in `site/` (`workbot-site`). Everything below is about the WorkBot app, unless it names the site.
 

@@ -53,4 +53,12 @@ describe("RequestDetail", () => {
 
     expect(markup).toMatch(/<a[^>]*href="\/requests"[^>]*>.*Requests<\/a>/);
   });
+
+  it("links to the request's edit page", () => {
+    const markup = renderToStaticMarkup(<RequestDetail request={request} />);
+
+    expect(markup).toMatch(
+      new RegExp(`<a[^>]*href="/requests/${request.id}/edit"[^>]*>.*Edit</a>`),
+    );
+  });
 });
