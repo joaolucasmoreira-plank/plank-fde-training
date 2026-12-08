@@ -87,12 +87,25 @@ describe("track", () => {
           timestamp: expect.any(String),
           properties: {
             ...submitted,
+            environment: "development",
             $process_person_profile: false,
             $geoip_disable: true,
           },
         },
       },
     ]);
+  });
+
+  it("says which environment sent the event", async () => {
+    const { track } = await load({
+      POSTHOG_KEY: "phc_test",
+      VERCEL_ENV: "preview",
+    });
+
+    await track("request_submitted", submitted);
+    await finishResponse();
+
+    expect(sent()[0].body.properties.environment).toBe("preview");
   });
 
   it("sends to POSTHOG_HOST", async () => {

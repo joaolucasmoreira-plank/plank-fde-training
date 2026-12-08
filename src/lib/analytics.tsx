@@ -27,7 +27,9 @@ export type EventName = keyof Events;
 /**
  * Sends an event to PostHog once the response is done, so it never slows a
  * page or action. Does nothing without POSTHOG_KEY, or without a visitor
- * cookie, which src/proxy.ts sets.
+ * cookie, which src/proxy.ts sets. Every event also carries `environment`
+ * (production, preview or development), so PostHog can leave test traffic
+ * out.
  */
 export async function track<E extends EventName>(
   event: E,
@@ -69,6 +71,8 @@ async function send(
         timestamp,
         properties: {
           ...properties,
+          // Previews share production's PostHog project.
+          environment: config.environment,
           // No person profile, and no location from the sender's IP address,
           // which is this server's anyway.
           $process_person_profile: false,
