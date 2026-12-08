@@ -22,7 +22,7 @@ Plank's AI FDE training repo. Over 40 days we build and ship WorkBot, an AI prod
 
 The repository is a pnpm workspace (`pnpm-workspace.yaml`) with one lockfile and two Next.js apps that share nothing yet: the WorkBot app at the root (`workbot`) and the public site in `site/` (`workbot-site`). Everything below is about the WorkBot app, unless it names the site.
 
-Claude Code tooling lives in `.claude/`: the skills `/component`, `/api-route`, `/pre-deploy`, `/pr-review` and `/pr-loop`; the reviewer agents `bug-hunter`, `performance-reviewer` and `security-reviewer`, which `/pr-review` runs together; and a `PostToolUse` hook in `settings.json` that runs Prettier on every file Claude edits or writes.
+Claude Code tooling lives in `.claude/`: the skills `/component`, `/api-route`, `/pre-deploy`, `/pr-review` and `/pr-loop`; the reviewer agents `bug-hunter`, `performance-reviewer` and `security-reviewer`, which `/pr-review` runs together; and a `PostToolUse` hook in `settings.json` that runs Prettier on every file Claude edits or writes. `.mcp.json` registers the `database` MCP server, which gives Claude Code read-only access to the Postgres database at `DATABASE_URL`.
 
 Some folders have their own `CLAUDE.md` with the rules for working there. Read it before changing anything in that folder:
 
@@ -55,6 +55,8 @@ Every change must follow these rules.
 - `src/components/`: shared components.
 - `src/components/ui/`: shadcn/ui components. Add them with the shadcn CLI, don't write them by hand.
 - `src/lib/`: shared non-UI code (helpers, clients, config).
+- `src/mcp/`: MCP servers, each a function that takes its dependencies (such as a `query` function) and returns the server, so tests can run it in process. Node also runs these files directly, so they import packages and relative paths only, never `@/`.
+- `mcp/`: the entry points `.mcp.json` starts. Each one connects to the real service and serves a server from `src/mcp/` on stdio.
 
 ### Server Components by default
 
@@ -63,3 +65,5 @@ A Server Component renders on the server and sends no JavaScript to the browser.
 ### One module reads `process.env`
 
 `src/lib/config.ts` is the only module that reads `process.env`. It validates each value and exports a typed `config` object; everything else imports `config` from `@/lib/config`. Add new settings there, never read `process.env` anywhere else. It imports `server-only`, so it can't be used from Client Components.
+
+The one exception is the entry points in `mcp/`: Node runs them outside Next.js, where `config.ts` can't load, so each reads the variables it needs itself. They write only to stderr, because stdout carries the MCP protocol, and never print a value that may hold a secret.
