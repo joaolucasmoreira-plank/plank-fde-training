@@ -1,9 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ZodError } from "zod";
 
-import { requestSchema } from "./schema";
+import { query } from "@/lib/db";
+
+import { workRequestSchema } from "./model";
 import {
-  MAX_REQUESTS,
+  MAX_LISTED,
   createRequest,
   getRequest,
   listRequests,
@@ -18,21 +20,21 @@ const valid = {
   priority: "high",
 };
 
-beforeEach(() => {
-  delete (globalThis as { workbotRequests?: unknown }).workbotRequests;
+beforeEach(async () => {
+  await query("truncate requests");
 });
 
 describe("createRequest", () => {
-  it("saves a valid request and returns it", () => {
-    const request = createRequest(valid);
+  it("saves a valid request and returns it", async () => {
+    const request = await createRequest(valid);
 
-    expect(requestSchema.parse(request)).toEqual(request);
+    expect(workRequestSchema.parse(request)).toEqual(request);
     expect(request).toMatchObject(valid);
-    expect(listRequests()).toEqual([request]);
+    expect(await listRequests()).toEqual([request]);
   });
 
-  it("trims the title and details", () => {
-    const request = createRequest({
+  it("trims the title and details", async () => {
+    const request = await createRequest({
       ...valid,
       title: "  Badge printer out of labels \n",
       details: "\t The printer reports a feed error.  ",
@@ -42,8 +44,8 @@ describe("createRequest", () => {
     expect(request.details).toBe("The printer reports a feed error.");
   });
 
-  it("defaults the team, priority and status", () => {
-    const request = createRequest({
+  it("defaults the team, priority and status", async () => {
+    const request = await createRequest({
       title: valid.title,
       details: valid.details,
     });
@@ -53,17 +55,17 @@ describe("createRequest", () => {
     expect(request.status).toBe("open");
   });
 
-  it("gives each request its own id and a creation time", () => {
-    vi.useFakeTimers({ now: new Date("2026-10-25T09:30:00.000Z") });
-    try {
-      const first = createRequest(valid);
-      const second = createRequest(valid);
+  it("gives each request its own id and the time it was saved", async () => {
+    const before = Date.now();
+    const first = await createRequest(valid);
+    const second = await createRequest(valid);
+    const after = Date.now();
 
-      expect(first.id).not.toBe(second.id);
-      expect(first.createdAt).toBe("2026-10-25T09:30:00.000Z");
-    } finally {
-      vi.useRealTimers();
-    }
+    expect(first.id).not.toBe(second.id);
+    const saved = Date.parse(first.createdAt);
+    // The database's clock is to the microsecond; ours to the millisecond.
+    expect(saved).toBeGreaterThanOrEqual(before - 1);
+    expect(saved).toBeLessThanOrEqual(after);
   });
 
   it.each([
@@ -76,126 +78,136 @@ describe("createRequest", () => {
     ["details over 2,000 characters", { details: "a".repeat(2001) }],
     ["an unknown team", { team: "marketing" }],
     ["an unknown priority", { priority: "critical" }],
-  ])("rejects %s and stores nothing", (_, change) => {
-    expect(() => createRequest({ ...valid, ...change })).toThrow(ZodError);
-    expect(listRequests()).toEqual([]);
+  ])("rejects %s and stores nothing", async (_, change) => {
+    await expect(createRequest({ ...valid, ...change })).rejects.toThrow(
+      ZodError,
+    );
+    expect(await listRequests()).toEqual([]);
   });
 
-  it("accepts a title of exactly 120 characters once trimmed", () => {
+  it("accepts a title of exactly 120 characters once trimmed", async () => {
     const title = "a".repeat(120);
 
-    expect(createRequest({ ...valid, title: ` ${title} ` }).title).toBe(title);
+    expect((await createRequest({ ...valid, title: ` ${title} ` })).title).toBe(
+      title,
+    );
   });
 
-  it("ignores a status, id or createdAt sent with the input", () => {
-    const request = createRequest({
+  it("keeps details of 2,000 characters, line breaks and quotes intact", async () => {
+    const details = `'; drop table requests; --\n${"é".repeat(1970)}`;
+
+    const request = await createRequest({ ...valid, details });
+
+    expect(request.details).toBe(details);
+    expect((await getRequest(request.id))?.details).toBe(details);
+  });
+
+  it("ignores a status, id or createdAt sent with the input", async () => {
+    const request = await createRequest({
       ...valid,
       status: "done",
-      id: "not-a-uuid",
+      id: "00000000-0000-4000-8000-000000000000",
       createdAt: "1999-01-01T00:00:00.000Z",
     });
 
     expect(request.status).toBe("open");
-    expect(request.id).not.toBe("not-a-uuid");
+    expect(request.id).not.toBe("00000000-0000-4000-8000-000000000000");
     expect(request.createdAt).not.toBe("1999-01-01T00:00:00.000Z");
   });
 });
 
+describe("the requests table", () => {
+  it("refuses values the schema would refuse, even from raw SQL", async () => {
+    await expect(
+      query(
+        "insert into requests (title, details, team, priority) values ($1, $2, $3, $4)",
+        ["Title", "Details", "marketing", "high"],
+      ),
+    ).rejects.toThrow(/check constraint/);
+    await expect(
+      query(
+        "insert into requests (title, details, team, priority) values ($1, $2, $3, $4)",
+        ["", "Details", "it", "high"],
+      ),
+    ).rejects.toThrow(/check constraint/);
+  });
+});
+
 describe("listRequests", () => {
-  it("starts empty", () => {
-    expect(listRequests()).toEqual([]);
+  it("starts empty", async () => {
+    expect(await listRequests()).toEqual([]);
   });
 
-  it("returns requests newest first", () => {
-    const first = createRequest({ ...valid, title: "First" });
-    const second = createRequest({ ...valid, title: "Second" });
+  it("returns requests newest first", async () => {
+    const first = await createRequest({ ...valid, title: "First" });
+    const second = await createRequest({ ...valid, title: "Second" });
 
-    expect(listRequests().map(({ id }) => id)).toEqual([second.id, first.id]);
+    expect((await listRequests()).map(({ id }) => id)).toEqual([
+      second.id,
+      first.id,
+    ]);
   });
 
-  it("returns copies, so callers can't change the store", () => {
-    createRequest(valid);
+  it(`returns only the newest ${MAX_LISTED}`, async () => {
+    await query(
+      `insert into requests (title, details, team, priority, created_at)
+       select 'Request ' || n, 'Details', 'it', 'high',
+         now() - make_interval(secs => ${MAX_LISTED + 2} - n)
+       from generate_series(1, ${MAX_LISTED + 2}) as n`,
+    );
 
-    const listed = listRequests();
-    listed[0].title = "Changed";
-    listed.pop();
-
-    expect(listRequests()).toHaveLength(1);
-    expect(listRequests()[0].title).toBe(valid.title);
-  });
-
-  it(`keeps only the newest ${MAX_REQUESTS} requests`, () => {
-    for (let i = 1; i <= MAX_REQUESTS + 2; i++) {
-      createRequest({ ...valid, title: `Request ${i}` });
-    }
-
-    const listed = listRequests();
-    expect(listed).toHaveLength(MAX_REQUESTS);
-    expect(listed[0].title).toBe(`Request ${MAX_REQUESTS + 2}`);
+    const listed = await listRequests();
+    expect(listed).toHaveLength(MAX_LISTED);
+    expect(listed[0].title).toBe(`Request ${MAX_LISTED + 2}`);
     expect(listed.at(-1)?.title).toBe("Request 3");
   });
 
-  it("shares the list through globalThis across module reloads", async () => {
-    const request = createRequest(valid);
+  it("keeps one database across module reloads", async () => {
+    const request = await createRequest(valid);
 
     vi.resetModules();
     const reloaded = await import("./store");
 
-    expect(reloaded.listRequests()).toEqual([request]);
+    expect(await reloaded.listRequests()).toEqual([request]);
   });
 });
 
 describe("getRequest", () => {
-  it("returns the request with the given id", () => {
-    createRequest({ ...valid, title: "Other" });
-    const request = createRequest(valid);
+  it("returns the request with the given id", async () => {
+    await createRequest({ ...valid, title: "Other" });
+    const request = await createRequest(valid);
 
-    expect(getRequest(request.id)).toEqual(request);
+    expect(await getRequest(request.id)).toEqual(request);
   });
 
-  it("returns undefined for an unknown id", () => {
-    createRequest(valid);
+  it("returns undefined for an unknown id", async () => {
+    await createRequest(valid);
 
-    expect(getRequest(crypto.randomUUID())).toBeUndefined();
-    expect(getRequest("not-a-uuid")).toBeUndefined();
-  });
-
-  it("returns a copy, so callers can't change the store", () => {
-    const request = createRequest(valid);
-
-    const found = getRequest(request.id);
-    if (found) found.title = "Changed";
-
-    expect(getRequest(request.id)?.title).toBe(valid.title);
+    expect(await getRequest(crypto.randomUUID())).toBeUndefined();
+    expect(await getRequest("not-a-uuid")).toBeUndefined();
   });
 });
 
 describe("updateRequestStatus", () => {
-  it("sets the status and returns the updated request", () => {
-    const other = createRequest({ ...valid, title: "Other" });
-    const request = createRequest(valid);
+  it("sets the status and returns the updated request", async () => {
+    const other = await createRequest({ ...valid, title: "Other" });
+    const request = await createRequest(valid);
 
-    const updated = updateRequestStatus(request.id, "in_progress");
+    const updated = await updateRequestStatus(request.id, "in_progress");
 
     expect(updated).toEqual({ ...request, status: "in_progress" });
-    expect(getRequest(request.id)?.status).toBe("in_progress");
-    expect(getRequest(other.id)?.status).toBe("open");
+    expect((await getRequest(request.id))?.status).toBe("in_progress");
+    expect((await getRequest(other.id))?.status).toBe("open");
   });
 
-  it("returns undefined and changes nothing for an unknown id", () => {
-    const request = createRequest(valid);
+  it("returns undefined and changes nothing for an unknown id", async () => {
+    const request = await createRequest(valid);
 
-    expect(updateRequestStatus(crypto.randomUUID(), "done")).toBeUndefined();
-    expect(listRequests()).toEqual([request]);
-  });
-
-  it("returns a copy, so callers can't change the store", () => {
-    const request = createRequest(valid);
-
-    const updated = updateRequestStatus(request.id, "done");
-    if (updated) updated.status = "open";
-
-    expect(getRequest(request.id)?.status).toBe("done");
+    expect(
+      await updateRequestStatus(crypto.randomUUID(), "done"),
+    ).toBeUndefined();
+    expect(await updateRequestStatus("not-a-uuid", "done")).toBeUndefined();
+    expect(await listRequests()).toEqual([request]);
   });
 });
 
@@ -207,11 +219,11 @@ describe("updateRequest", () => {
     priority: "urgent",
   };
 
-  it("replaces the fields and keeps the id, status and creation time", () => {
-    const request = createRequest(valid);
-    updateRequestStatus(request.id, "in_progress");
+  it("replaces the fields and keeps the id, status and creation time", async () => {
+    const request = await createRequest(valid);
+    await updateRequestStatus(request.id, "in_progress");
 
-    const updated = updateRequest(request.id, edited);
+    const updated = await updateRequest(request.id, edited);
 
     expect(updated).toEqual({
       ...request,
@@ -219,21 +231,22 @@ describe("updateRequest", () => {
       title: "Badge printer fixed?",
       status: "in_progress",
     });
-    expect(getRequest(request.id)).toEqual(updated);
+    expect(await getRequest(request.id)).toEqual(updated);
   });
 
-  it("returns undefined for an unknown id", () => {
-    createRequest(valid);
+  it("returns undefined for an unknown id", async () => {
+    await createRequest(valid);
 
-    expect(updateRequest(crypto.randomUUID(), edited)).toBeUndefined();
+    expect(await updateRequest(crypto.randomUUID(), edited)).toBeUndefined();
+    expect(await updateRequest("not-a-uuid", edited)).toBeUndefined();
   });
 
-  it("throws on invalid input and changes nothing", () => {
-    const request = createRequest(valid);
+  it("throws on invalid input and changes nothing", async () => {
+    const request = await createRequest(valid);
 
-    expect(() => updateRequest(request.id, { ...edited, title: "" })).toThrow(
-      ZodError,
-    );
-    expect(getRequest(request.id)).toEqual(request);
+    await expect(
+      updateRequest(request.id, { ...edited, title: "" }),
+    ).rejects.toThrow(ZodError);
+    expect(await getRequest(request.id)).toEqual(request);
   });
 });

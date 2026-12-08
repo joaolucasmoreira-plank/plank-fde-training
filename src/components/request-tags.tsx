@@ -16,7 +16,7 @@ import {
 } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
-import type { Priority, Status, Team } from "@/lib/requests/schema";
+import type { Priority, Status, Team } from "@/lib/requests/model";
 
 type Display = { label: string; icon: LucideIcon };
 

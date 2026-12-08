@@ -30,11 +30,30 @@ function readCommit(): string {
   return value.slice(0, 7);
 }
 
+// postgres:// or postgresql:// connects to a Postgres server. memory:// keeps
+// an embedded database in memory (tests). Unset, an embedded database lives in
+// .data/pg on this machine.
+const databaseSchemes = ["postgres:", "postgresql:", "memory:"];
+
+function readDatabaseUrl(): string | undefined {
+  const value = process.env.DATABASE_URL;
+  if (value === undefined || value === "") return undefined;
+  const scheme = /^[a-z]+:/i.exec(value)?.[0].toLowerCase();
+  if (scheme === undefined || !databaseSchemes.includes(scheme)) {
+    // Never echo the value: it may hold a password.
+    throw new Error(
+      `Invalid DATABASE_URL. Expected a URL starting with ${databaseSchemes.map((s) => `${s}//`).join(", ")}.`,
+    );
+  }
+  return value;
+}
+
 export const config = {
   name: "WorkBot",
   environment: readEnvironment(),
   // The first 7 characters of the deployed commit, or "local".
   commit: readCommit(),
+  databaseUrl: readDatabaseUrl(),
 } as const;
 
 export type Config = typeof config;

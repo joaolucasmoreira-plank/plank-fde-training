@@ -2,9 +2,9 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
 import { RequestDetail } from "@/components/request-detail";
-import type { Request } from "@/lib/requests/schema";
+import type { WorkRequest } from "@/lib/requests/model";
 
-const request: Request = {
+const request: WorkRequest = {
   id: "5b0c3f1e-6a4d-4a8e-9f2b-1c2d3e4f5a6b",
   title: "Badge printer out of labels",
   details:

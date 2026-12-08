@@ -23,7 +23,7 @@ export const requestInputSchema = z.object({
 });
 
 /** A request as WorkBot stores it. */
-export const requestSchema = requestInputSchema.extend({
+export const workRequestSchema = requestInputSchema.extend({
   id: z.uuid(),
   status: z.enum(statuses),
   createdAt: z.iso.datetime(),
@@ -33,4 +33,4 @@ export type Team = (typeof teams)[number];
 export type Priority = (typeof priorities)[number];
 export type Status = (typeof statuses)[number];
 export type RequestInput = z.input<typeof requestInputSchema>;
-export type Request = z.infer<typeof requestSchema>;
+export type WorkRequest = z.infer<typeof workRequestSchema>;

@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { query } from "@/lib/db";
+
 import { GET, POST } from "./route";
 import {
   GetRequestsResponse,
@@ -32,8 +34,8 @@ const valid = {
   priority: "high",
 };
 
-beforeEach(() => {
-  delete (globalThis as { workbotRequests?: unknown }).workbotRequests;
+beforeEach(async () => {
+  await query("truncate requests");
 });
 
 describe("/api/requests", () => {

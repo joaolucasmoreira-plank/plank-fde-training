@@ -7,10 +7,10 @@ import {
   isFiltered,
   parseFilters,
 } from "./filter";
-import type { Request } from "./schema";
+import type { WorkRequest } from "./model";
 
 let n = 0;
-const request = (overrides: Partial<Request>): Request => ({
+const request = (overrides: Partial<WorkRequest>): WorkRequest => ({
   id: crypto.randomUUID(),
   title: `Request ${++n}`,
   details: "Details",
@@ -70,7 +70,7 @@ describe("filterRequests", () => {
     request({ title: "c", team: "it", status: "done" }),
     request({ title: "d", team: "it", status: "open" }),
   ];
-  const titles = (requests: Request[]) => requests.map((r) => r.title);
+  const titles = (requests: WorkRequest[]) => requests.map((r) => r.title);
 
   it("returns the list as is without filters", () => {
     expect(filterRequests(list, {})).toBe(list);

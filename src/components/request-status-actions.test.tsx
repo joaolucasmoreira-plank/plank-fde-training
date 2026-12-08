@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 
 import { RequestStatusActions } from "@/components/request-status-actions";
-import type { Status } from "@/lib/requests/schema";
+import type { Status } from "@/lib/requests/model";
 
 // Each form's action is changeStatus bound to the id and a status.
 const bind = vi.hoisted(() => vi.fn(() => async () => {}));

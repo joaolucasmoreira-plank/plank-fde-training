@@ -1,6 +1,6 @@
 import { filterParams, type Filters } from "./filter";
 import { priorities, statuses } from "./options";
-import type { Request } from "./schema";
+import type { WorkRequest } from "./model";
 
 export const sortKeys = ["title", "team", "priority", "status"] as const;
 export type SortKey = (typeof sortKeys)[number];
@@ -23,7 +23,7 @@ const text = new Intl.Collator("en", { sensitivity: "base", numeric: true })
   .compare;
 
 /** Ascending order for each column. Priority and status go by rank. */
-const compare: Record<SortKey, (a: Request, b: Request) => number> = {
+const compare: Record<SortKey, (a: WorkRequest, b: WorkRequest) => number> = {
   title: (a, b) => text(a.title, b.title),
   team: (a, b) => text(a.team, b.team),
   priority: (a, b) =>
@@ -52,7 +52,7 @@ export function parseSort(params: {
  * The requests in the chosen order. Expects them newest first, and keeps
  * that order between requests that tie, because the sort is stable.
  */
-export function sortRequests(requests: Request[], sort: Sort | null) {
+export function sortRequests(requests: WorkRequest[], sort: Sort | null) {
   if (!sort) return requests;
   const sign = sort.dir === "asc" ? 1 : -1;
   return requests.toSorted((a, b) => sign * compare[sort.key](a, b));

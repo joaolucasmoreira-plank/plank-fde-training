@@ -10,7 +10,7 @@ export async function generateMetadata({
   params,
 }: PageProps<"/requests/[id]">): Promise<Metadata> {
   await connection();
-  const request = getRequest((await params).id);
+  const request = await getRequest((await params).id);
   return request
     ? { title: request.title, description: "A request submitted to WorkBot." }
     : { title: "Request not found" };
@@ -26,7 +26,7 @@ async function RequestContent({
   params: PageProps<"/requests/[id]">["params"];
 }) {
   await connection();
-  const request = getRequest((await params).id);
+  const request = await getRequest((await params).id);
   if (!request) notFound();
   return <RequestDetail request={request} />;
 }

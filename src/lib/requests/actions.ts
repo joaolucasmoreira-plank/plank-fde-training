@@ -4,7 +4,7 @@ import { refresh } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 
-import { requestInputSchema, statuses, type Status } from "./schema";
+import { requestInputSchema, statuses, type Status } from "./model";
 import { createRequest, updateRequest, updateRequestStatus } from "./store";
 
 const fields = ["title", "details", "team", "priority"] as const;
@@ -51,7 +51,7 @@ export async function submitRequest(
   const form = readForm(formData);
   if (!form.ok) return form.state;
 
-  createRequest(form.input);
+  await createRequest(form.input);
   redirect("/requests");
 }
 
@@ -72,7 +72,7 @@ export async function editRequest(
   if (!form.ok) return form.state;
 
   // A request that no longer exists opens as the not-found page.
-  updateRequest(id, form.input);
+  await updateRequest(id, form.input);
   redirect(`/requests/${id}`);
 }
 
@@ -91,6 +91,6 @@ export async function changeStatus(id: string, status: Status): Promise<void> {
   if (!parsed.success) throw new Error("Invalid status change.");
 
   // A request that no longer exists re-renders as the not-found page.
-  updateRequestStatus(parsed.data.id, parsed.data.status);
+  await updateRequestStatus(parsed.data.id, parsed.data.status);
   refresh();
 }

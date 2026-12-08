@@ -1,72 +1,99 @@
 import "server-only";
 
-import { requestInputSchema, type Request, type Status } from "./schema";
+import { z } from "zod";
 
-/** Oldest requests are dropped past this many, so memory stays bounded. */
-export const MAX_REQUESTS = 500;
+import { query } from "@/lib/db";
 
-// Kept on globalThis so the list survives module reloads in `pnpm dev`.
-// It lives in server memory: it empties on restart, and each server
-// instance keeps its own list.
-const store = globalThis as typeof globalThis & {
-  workbotRequests?: Request[];
-};
+import {
+  requestInputSchema,
+  workRequestSchema,
+  type Status,
+  type WorkRequest,
+} from "./model";
 
-function requests(): Request[] {
-  store.workbotRequests ??= [];
-  return store.workbotRequests;
+/** The most requests `listRequests` returns, newest first. */
+export const MAX_LISTED = 500;
+
+// Every query selects these, so each row has the shape of a WorkRequest.
+// The time is formatted in SQL as an ISO string in UTC, as
+// Date.prototype.toISOString writes it, so it reads the same from every driver.
+const columns = `id, title, details, team, priority, status,
+  to_char(created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as "createdAt"`;
+
+function toRequest(row: unknown): WorkRequest {
+  return workRequestSchema.parse(row);
+}
+
+/** An id that can't match a uuid column, so it's never sent to the database. */
+function isId(id: string): boolean {
+  return z.uuid().safeParse(id).success;
 }
 
 /** Validates the input and saves a new open request. Throws a ZodError if the input is invalid. */
-export function createRequest(input: unknown): Request {
-  const request: Request = {
-    ...requestInputSchema.parse(input),
-    id: crypto.randomUUID(),
-    status: "open",
-    createdAt: new Date().toISOString(),
-  };
-  const list = requests();
-  list.push(request);
-  if (list.length > MAX_REQUESTS) list.splice(0, list.length - MAX_REQUESTS);
-  return { ...request };
+export async function createRequest(input: unknown): Promise<WorkRequest> {
+  const { title, details, team, priority } = requestInputSchema.parse(input);
+  const [row] = await query(
+    `insert into requests (title, details, team, priority)
+     values ($1, $2, $3, $4)
+     returning ${columns}`,
+    [title, details, team, priority],
+  );
+  return toRequest(row);
 }
 
-/** A copy of the request with this id, or undefined if there is none. */
-export function getRequest(id: string): Request | undefined {
-  const request = requests().find((candidate) => candidate.id === id);
-  return request && { ...request };
+/** The request with this id, or undefined if there is none. */
+export async function getRequest(id: string): Promise<WorkRequest | undefined> {
+  if (!isId(id)) return undefined;
+  const [row] = await query(`select ${columns} from requests where id = $1`, [
+    id,
+  ]);
+  return row && toRequest(row);
 }
 
 /**
- * Sets the status of the request with this id and returns a copy of it,
- * or undefined if there is none.
+ * Sets the status of the request with this id and returns it, or undefined
+ * if there is none.
  */
-export function updateRequestStatus(
+export async function updateRequestStatus(
   id: string,
   status: Status,
-): Request | undefined {
-  const request = requests().find((candidate) => candidate.id === id);
-  if (!request) return undefined;
-  request.status = status;
-  return { ...request };
+): Promise<WorkRequest | undefined> {
+  if (!isId(id)) return undefined;
+  const [row] = await query(
+    `update requests set status = $2 where id = $1 returning ${columns}`,
+    [id, status],
+  );
+  return row && toRequest(row);
 }
 
 /**
  * Validates the input and replaces the title, details, team and priority of
  * the request with this id, keeping its id, status and creation time.
- * Returns a copy of it, or undefined if there is none. Throws a ZodError if
- * the input is invalid.
+ * Returns it, or undefined if there is none. Throws a ZodError if the input
+ * is invalid.
  */
-export function updateRequest(id: string, input: unknown): Request | undefined {
-  const request = requests().find((candidate) => candidate.id === id);
-  if (!request) return undefined;
-  Object.assign(request, requestInputSchema.parse(input));
-  return { ...request };
+export async function updateRequest(
+  id: string,
+  input: unknown,
+): Promise<WorkRequest | undefined> {
+  const { title, details, team, priority } = requestInputSchema.parse(input);
+  if (!isId(id)) return undefined;
+  const [row] = await query(
+    `update requests
+     set title = $2, details = $3, team = $4, priority = $5
+     where id = $1
+     returning ${columns}`,
+    [id, title, details, team, priority],
+  );
+  return row && toRequest(row);
 }
 
-/** Every request, newest first. */
-export function listRequests(): Request[] {
-  return requests()
-    .map((request) => ({ ...request }))
-    .reverse();
+/** The newest requests, newest first, up to MAX_LISTED. */
+export async function listRequests(): Promise<WorkRequest[]> {
+  const rows = await query(
+    `select ${columns} from requests
+     order by created_at desc, seq desc
+     limit ${MAX_LISTED}`,
+  );
+  return rows.map(toRequest);
 }
