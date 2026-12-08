@@ -61,4 +61,12 @@ describe("RequestDetail", () => {
       new RegExp(`<a[^>]*href="/requests/${request.id}/edit"[^>]*>.*Edit</a>`),
     );
   });
+
+  it("offers to delete the request, asking first", () => {
+    const markup = renderToStaticMarkup(<RequestDetail request={request} />);
+
+    // The dialog only renders once the button opens it.
+    expect(markup).toMatch(/<button[^>]*>.*Delete<\/button>/);
+    expect(markup).not.toContain("Delete this request?");
+  });
 });

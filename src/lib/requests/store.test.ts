@@ -6,6 +6,7 @@ import { query } from "@/lib/db";
 import { workRequestSchema } from "./model";
 import {
   createRequest,
+  deleteRequest,
   getRequest,
   listRequests,
   updateRequest,
@@ -247,5 +248,24 @@ describe("updateRequest", () => {
       updateRequest(request.id, { ...edited, title: "" }),
     ).rejects.toThrow(ZodError);
     expect(await getRequest(request.id)).toEqual(request);
+  });
+});
+
+describe("deleteRequest", () => {
+  it("removes the request and leaves the others", async () => {
+    const doomed = await createRequest(valid);
+    const kept = await createRequest({ ...valid, title: "Keep me" });
+
+    expect(await deleteRequest(doomed.id)).toEqual(doomed);
+    expect(await getRequest(doomed.id)).toBeUndefined();
+    expect(await listRequests()).toEqual([kept]);
+  });
+
+  it("returns undefined for an unknown or invalid id", async () => {
+    await createRequest(valid);
+
+    expect(await deleteRequest(crypto.randomUUID())).toBeUndefined();
+    expect(await deleteRequest("not-a-uuid")).toBeUndefined();
+    expect(await listRequests()).toHaveLength(1);
   });
 });

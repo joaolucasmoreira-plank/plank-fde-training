@@ -93,3 +93,18 @@ export async function listRequests(): Promise<WorkRequest[]> {
   );
   return rows.map(toRequest);
 }
+
+/**
+ * Deletes the request with this id for good and returns it as it was, or
+ * undefined if there is none.
+ */
+export async function deleteRequest(
+  id: string,
+): Promise<WorkRequest | undefined> {
+  if (!isId(id)) return undefined;
+  const [row] = await query(
+    `delete from requests where id = $1 returning ${columns}`,
+    [id],
+  );
+  return row && toRequest(row);
+}
