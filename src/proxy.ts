@@ -1,28 +1,62 @@
-import { NextResponse, type NextRequest } from "next/server";
+import { type NextRequest, NextResponse } from "next/server";
 
 import { isPolicySlug } from "@/lib/policy-slugs";
+import { isVisitorId, VISITOR_COOKIE } from "@/lib/visitor";
 
 export const config = {
-  matcher: "/policies/:slug",
+  // Pages and the Server Actions they post to. Not the API, Next.js's own
+  // files, or the icon and robots.txt.
+  matcher: ["/((?!api|_next|favicon.ico|icon.svg|robots.txt).*)"],
 };
 
-function slugOf(request: NextRequest): string {
-  const raw = request.nextUrl.pathname.slice("/policies/".length);
+const oneYear = 60 * 60 * 24 * 365;
+
+/** The slug of a /policies/<slug> page, or undefined for any other path. */
+function policySlugOf(request: NextRequest): string | undefined {
+  const match = /^\/policies\/([^/]+)$/.exec(request.nextUrl.pathname);
+  if (!match) return undefined;
   try {
-    return decodeURIComponent(raw);
+    return decodeURIComponent(match[1]);
   } catch {
-    return raw; // Malformed escapes are never a policy.
+    return match[1]; // Malformed escapes are never a policy.
   }
 }
 
 /**
- * Answers an unknown /policies/<slug> with a 404 status. The page shows the
- * not-found UI on its own, but with Cache Components it has already sent a
- * 200 by then.
+ * Gives every visitor a `visitor` cookie holding a random id, so analytics
+ * can follow one visit through the intake funnel without knowing who it is.
+ *
+ * Also answers an unknown /policies/<slug> with a 404 status. The page shows
+ * the not-found UI on its own, but with Cache Components it has already sent
+ * a 200 by then.
  */
 export function proxy(request: NextRequest) {
-  if (isPolicySlug(slugOf(request))) return NextResponse.next();
-  return NextResponse.rewrite(new URL("/_not-found", request.url), {
-    status: 404,
-  });
+  const visitor = isVisitorId(request.cookies.get(VISITOR_COOKIE)?.value)
+    ? undefined
+    : crypto.randomUUID();
+  // Set a new id on the request too, so this visit's first page has it.
+  if (visitor) request.cookies.set(VISITOR_COOKIE, visitor);
+  const init = { request: { headers: request.headers } };
+
+  const slug = policySlugOf(request);
+  const response =
+    slug !== undefined && !isPolicySlug(slug)
+      ? NextResponse.rewrite(new URL("/_not-found", request.url), {
+          ...init,
+          status: 404,
+        })
+      : NextResponse.next(init);
+
+  if (visitor) {
+    response.cookies.set({
+      name: VISITOR_COOKIE,
+      value: visitor,
+      httpOnly: true,
+      sameSite: "lax",
+      secure: request.nextUrl.protocol === "https:",
+      path: "/",
+      maxAge: oneYear,
+    });
+  }
+  return response;
 }

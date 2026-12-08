@@ -16,6 +16,9 @@ vi.mock("next/navigation", () => ({ redirect }));
 const refresh = vi.hoisted(() => vi.fn());
 vi.mock("next/cache", () => ({ refresh }));
 
+const track = vi.hoisted(() => vi.fn(async () => {}));
+vi.mock("@/lib/analytics", () => ({ track }));
+
 function form(fields: Record<string, string>) {
   const data = new FormData();
   for (const [name, value] of Object.entries(fields)) data.set(name, value);
@@ -33,6 +36,7 @@ beforeEach(async () => {
   await query("truncate requests");
   redirect.mockClear();
   refresh.mockClear();
+  track.mockClear();
 });
 
 describe("submitRequest", () => {
@@ -45,6 +49,26 @@ describe("submitRequest", () => {
     expect(await listRequests()).toMatchObject([
       { title: "Badge printer out of labels", team: "it", priority: "high" },
     ]);
+  });
+
+  it("tracks the new request by its id, team and priority, never its text", async () => {
+    await expect(submitRequest({}, form(valid))).rejects.toThrow(
+      "NEXT_REDIRECT",
+    );
+
+    const [request] = await listRequests();
+    expect(track.mock.calls).toEqual([
+      [
+        "request_submitted",
+        { requestId: request.id, team: "it", priority: "high" },
+      ],
+    ]);
+  });
+
+  it("tracks nothing when the form is invalid", async () => {
+    await submitRequest({}, form({}));
+
+    expect(track).not.toHaveBeenCalled();
   });
 
   it("returns a message per invalid field, keeps the values and saves nothing", async () => {
@@ -106,6 +130,12 @@ describe("changeStatus", () => {
 
     expect((await getRequest(request.id))?.status).toBe("in_progress");
     expect(refresh).toHaveBeenCalledOnce();
+    expect(track.mock.calls).toEqual([
+      [
+        "request_status_changed",
+        { requestId: request.id, team: "it", status: "in_progress" },
+      ],
+    ]);
   });
 
   it("can move a request back to open", async () => {
@@ -124,6 +154,7 @@ describe("changeStatus", () => {
 
     expect(await listRequests()).toEqual([request]);
     expect(refresh).toHaveBeenCalledOnce();
+    expect(track).not.toHaveBeenCalled();
   });
 
   it("rejects an unknown status and changes nothing", async () => {

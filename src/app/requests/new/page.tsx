@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 
 import { RequestForm } from "@/components/request-form";
+import { Track } from "@/lib/analytics";
 
 export const metadata: Metadata = {
   title: "New request",
@@ -18,6 +19,7 @@ export default function NewRequestPage() {
       </div>
 
       <RequestForm />
+      <Track event="request_form_viewed" properties={{}} />
     </main>
   );
 }
