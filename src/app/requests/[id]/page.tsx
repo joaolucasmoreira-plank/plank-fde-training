@@ -4,6 +4,7 @@ import { connection } from "next/server";
 import { Suspense } from "react";
 
 import { RequestDetail } from "@/components/request-detail";
+import { Track } from "@/lib/analytics";
 import { getRequest } from "@/lib/requests/store";
 
 export async function generateMetadata({
@@ -28,7 +29,19 @@ async function RequestContent({
   await connection();
   const request = await getRequest((await params).id);
   if (!request) notFound();
-  return <RequestDetail request={request} />;
+  return (
+    <>
+      <RequestDetail request={request} />
+      <Track
+        event="request_viewed"
+        properties={{
+          requestId: request.id,
+          team: request.team,
+          status: request.status,
+        }}
+      />
+    </>
+  );
 }
 
 export default function RequestPage({ params }: PageProps<"/requests/[id]">) {

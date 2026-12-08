@@ -52,12 +52,42 @@ function readDatabaseUrl(): string | undefined {
   return value;
 }
 
+/** Where analytics events go: a PostHog project, by its key and host. */
+export type PostHog = { key: string; host: string };
+
+// POSTHOG_KEY is a PostHog project API key (phc_...), which can only send
+// events, so it is safe in a server's environment. Unset, analytics sends
+// nothing. POSTHOG_HOST picks the region: the US one unless it's set.
+function readPostHog(): PostHog | undefined {
+  const key = process.env.POSTHOG_KEY;
+  if (key === undefined || key === "") return undefined;
+  if (!/^phc_\w+$/.test(key)) {
+    // Never echo the value: a personal API key (phx_) is a secret.
+    throw new Error(
+      "Invalid POSTHOG_KEY. Expected a PostHog project API key, starting with phc_.",
+    );
+  }
+
+  const host = process.env.POSTHOG_HOST || "https://us.i.posthog.com";
+  let url: URL;
+  try {
+    url = new URL(host);
+  } catch {
+    throw new Error(`Invalid POSTHOG_HOST "${host}". Expected a URL.`);
+  }
+  if (url.protocol !== "https:" && url.protocol !== "http:") {
+    throw new Error(`Invalid POSTHOG_HOST "${host}". Expected an http(s) URL.`);
+  }
+  return { key, host: url.origin };
+}
+
 export const config = {
   name: "WorkBot",
   environment: readEnvironment(),
   // The first 7 characters of the deployed commit, or "local".
   commit: readCommit(),
   databaseUrl: readDatabaseUrl(),
+  posthog: readPostHog(),
 } as const;
 
 export type Config = typeof config;

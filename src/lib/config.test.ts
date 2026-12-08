@@ -44,3 +44,45 @@ describe("config.databaseUrl", () => {
     await expect(loadConfig()).rejects.not.toThrow("hunter2");
   });
 });
+
+describe("config.posthog", () => {
+  it("is undefined when POSTHOG_KEY is unset or empty", async () => {
+    vi.stubEnv("POSTHOG_KEY", "");
+
+    expect((await loadConfig()).posthog).toBeUndefined();
+  });
+
+  it("sends to PostHog's US region unless POSTHOG_HOST is set", async () => {
+    vi.stubEnv("POSTHOG_KEY", "phc_abc123");
+    vi.stubEnv("POSTHOG_HOST", "");
+
+    expect((await loadConfig()).posthog).toEqual({
+      key: "phc_abc123",
+      host: "https://us.i.posthog.com",
+    });
+  });
+
+  it("takes POSTHOG_HOST's origin", async () => {
+    vi.stubEnv("POSTHOG_KEY", "phc_abc123");
+    vi.stubEnv("POSTHOG_HOST", "https://eu.i.posthog.com/");
+
+    expect((await loadConfig()).posthog?.host).toBe("https://eu.i.posthog.com");
+  });
+
+  it.each(["not a url", "ftp://eu.i.posthog.com"])(
+    "rejects POSTHOG_HOST %s",
+    async (host) => {
+      vi.stubEnv("POSTHOG_KEY", "phc_abc123");
+      vi.stubEnv("POSTHOG_HOST", host);
+
+      await expect(loadConfig()).rejects.toThrow("Invalid POSTHOG_HOST");
+    },
+  );
+
+  it("rejects a key that isn't a project API key, without echoing it", async () => {
+    vi.stubEnv("POSTHOG_KEY", "phx_personalsecret");
+
+    await expect(loadConfig()).rejects.toThrow("Invalid POSTHOG_KEY");
+    await expect(loadConfig()).rejects.not.toThrow("personalsecret");
+  });
+});

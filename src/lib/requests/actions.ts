@@ -4,6 +4,8 @@ import { refresh } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 
+import { track } from "@/lib/analytics";
+
 import { requestInputSchema, statuses, type Status } from "./model";
 import { createRequest, updateRequest, updateRequestStatus } from "./store";
 
@@ -51,7 +53,12 @@ export async function submitRequest(
   const form = readForm(formData);
   if (!form.ok) return form.state;
 
-  await createRequest(form.input);
+  const request = await createRequest(form.input);
+  await track("request_submitted", {
+    requestId: request.id,
+    team: request.team,
+    priority: request.priority,
+  });
   redirect("/requests");
 }
 
@@ -91,6 +98,13 @@ export async function changeStatus(id: string, status: Status): Promise<void> {
   if (!parsed.success) throw new Error("Invalid status change.");
 
   // A request that no longer exists re-renders as the not-found page.
-  await updateRequestStatus(parsed.data.id, parsed.data.status);
+  const request = await updateRequestStatus(parsed.data.id, parsed.data.status);
+  if (request) {
+    await track("request_status_changed", {
+      requestId: request.id,
+      team: request.team,
+      status: request.status,
+    });
+  }
   refresh();
 }
