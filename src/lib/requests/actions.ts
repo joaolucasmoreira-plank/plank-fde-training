@@ -4,6 +4,9 @@ import { refresh } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 
+import { logActivity } from "@/lib/posthog-logger";
+import { captureServerEvent } from "@/lib/posthog-server";
+
 import { requestInputSchema, statuses, type Status } from "./model";
 import { createRequest, updateRequest, updateRequestStatus } from "./store";
 
@@ -51,7 +54,18 @@ export async function submitRequest(
   const form = readForm(formData);
   if (!form.ok) return form.state;
 
-  await createRequest(form.input);
+  const created = await createRequest(form.input);
+  await captureServerEvent("request_submitted", {
+    request_id: created.id,
+    team: created.team,
+    priority: created.priority,
+    source: "form",
+  });
+  logActivity("Request created through the form", {
+    request_id: created.id,
+    team: created.team,
+    priority: created.priority,
+  });
   redirect("/requests");
 }
 
@@ -72,7 +86,15 @@ export async function editRequest(
   if (!form.ok) return form.state;
 
   // A request that no longer exists opens as the not-found page.
-  await updateRequest(id, form.input);
+  const updated = await updateRequest(id, form.input);
+  if (updated) {
+    await captureServerEvent("request_edited", {
+      request_id: updated.id,
+      team: updated.team,
+      priority: updated.priority,
+      status: updated.status,
+    });
+  }
   redirect(`/requests/${id}`);
 }
 
@@ -91,6 +113,18 @@ export async function changeStatus(id: string, status: Status): Promise<void> {
   if (!parsed.success) throw new Error("Invalid status change.");
 
   // A request that no longer exists re-renders as the not-found page.
-  await updateRequestStatus(parsed.data.id, parsed.data.status);
+  const changed = await updateRequestStatus(parsed.data.id, parsed.data.status);
+  if (changed) {
+    await captureServerEvent("request_status_changed", {
+      request_id: changed.id,
+      status: changed.status,
+      team: changed.team,
+      priority: changed.priority,
+    });
+    logActivity("Request status changed", {
+      request_id: changed.id,
+      status: changed.status,
+    });
+  }
   refresh();
 }

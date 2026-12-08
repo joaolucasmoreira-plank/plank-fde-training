@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import posthog from "posthog-js";
 import { useEffect } from "react";
 
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -23,6 +24,8 @@ export default function ErrorPage({
   retry: () => void;
 }) {
   useEffect(() => {
+    // An error boundary catches the error before PostHog's autocapture sees it.
+    posthog.captureException(error);
     console.error(error);
   }, [error]);
 

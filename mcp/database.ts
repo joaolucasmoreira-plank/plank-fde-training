@@ -13,6 +13,8 @@
 // and it refuses to start if the role can change anything.
 
 import { StdioServerTransport } from "@modelcontextprotocol/server/stdio";
+import { instrument } from "@posthog/mcp";
+import { PostHog } from "posthog-node";
 import postgres from "postgres";
 
 import { databaseServer, writeAccess } from "../src/mcp/database.ts";
@@ -86,4 +88,37 @@ if (reasons.length > 0) {
   );
 }
 
-await databaseServer(query).connect(new StdioServerTransport());
+// PostHog MCP analytics: every tool call is captured as $mcp_tool_call. The
+// token and host come from POSTHOG_PROJECT_TOKEN and POSTHOG_HOST, in the `env`
+// block of the MCP client's server config or in .env.local. A missing token
+// only turns analytics off: it never stops the server from starting.
+const posthogToken = process.env.POSTHOG_PROJECT_TOKEN;
+const posthog = posthogToken
+  ? new PostHog(posthogToken, {
+      host: process.env.POSTHOG_HOST,
+      enableExceptionAutocapture: true,
+    })
+  : undefined;
+if (!posthog) {
+  console.error(
+    "POSTHOG_PROJECT_TOKEN is not set, so the database MCP server sends no analytics.",
+  );
+}
+
+// The client starts this server and usually stops it by closing stdin, which
+// sends no signal, so drain the queued events on that and on SIGTERM.
+if (posthog) {
+  const drain = async () => {
+    try {
+      await posthog.shutdown(3000);
+    } finally {
+      process.exit(0);
+    }
+  };
+  process.once("SIGTERM", drain);
+  process.stdin.once("end", drain);
+}
+
+const server = databaseServer(query);
+if (posthog) instrument(server, posthog);
+await server.connect(new StdioServerTransport());

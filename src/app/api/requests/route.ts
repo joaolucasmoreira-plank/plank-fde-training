@@ -1,6 +1,8 @@
 import { connection } from "next/server";
 import type { z } from "zod";
 
+import { logActivity } from "@/lib/posthog-logger";
+import { captureServerEvent } from "@/lib/posthog-server";
 import { createRequest, listRequests } from "@/lib/requests/store";
 
 import {
@@ -110,9 +112,22 @@ export async function POST(request: Request) {
   const parsed = PostRequestsRequest.safeParse(json.body);
   if (!parsed.success) return invalid(parsed.error.issues);
 
+  const created = await createRequest(parsed.data);
+  await captureServerEvent("request_submitted", {
+    request_id: created.id,
+    team: created.team,
+    priority: created.priority,
+    source: "api",
+  });
+  logActivity("Request created through the API", {
+    request_id: created.id,
+    team: created.team,
+    priority: created.priority,
+  });
+
   return Response.json(
     {
-      request: await createRequest(parsed.data),
+      request: created,
     } satisfies PostRequestsResponse,
     { status: 201, headers: noStore },
   );

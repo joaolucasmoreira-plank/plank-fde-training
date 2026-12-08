@@ -24,3 +24,4 @@ next-env.d.ts
 
 # Local loop scripts and timing log (not tracked for now)
 scripts/
+.env.local

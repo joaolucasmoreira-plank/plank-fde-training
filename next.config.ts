@@ -1,5 +1,14 @@
 import type { NextConfig } from "next";
 
+// Proxy PostHog to the region in NEXT_PUBLIC_POSTHOG_HOST (us or eu).
+const posthogApiHost = new URL(
+  process.env.NEXT_PUBLIC_POSTHOG_HOST || "https://us.i.posthog.com",
+).hostname;
+const posthogAssetHost = posthogApiHost.replace(
+  ".i.posthog.com",
+  "-assets.i.posthog.com",
+);
+
 const nextConfig: NextConfig = {
   /* config options here */
   cacheComponents: true,
@@ -13,6 +22,24 @@ const nextConfig: NextConfig = {
     "/policies": ["./content/policies/**/*.md"],
     "/policies/*": ["./content/policies/**/*.md"],
   },
+  async rewrites() {
+    return [
+      {
+        source: "/ingest/static/:path*",
+        destination: `https://${posthogAssetHost}/static/:path*`,
+      },
+      {
+        source: "/ingest/array/:path*",
+        destination: `https://${posthogAssetHost}/array/:path*`,
+      },
+      {
+        source: "/ingest/:path*",
+        destination: `https://${posthogApiHost}/:path*`,
+      },
+    ];
+  },
+  // PostHog's API paths end in a slash; don't let Next.js redirect them.
+  skipTrailingSlashRedirect: true,
   turbopack: {
     rules: {
       "*.css": {

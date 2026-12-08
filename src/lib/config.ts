@@ -52,12 +52,27 @@ function readDatabaseUrl(): string | undefined {
   return value;
 }
 
+// Both PostHog values are optional: unset, analytics is a no-op. The project
+// token is public (the browser reads the same variable in
+// src/instrumentation-client.ts); the host defaults to PostHog US Cloud.
+function readPosthogProjectToken(): string | undefined {
+  const value = process.env.NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN?.trim();
+  return value ? value : undefined;
+}
+
+function readPosthogHost(): string {
+  const value = process.env.NEXT_PUBLIC_POSTHOG_HOST?.trim();
+  return value ? value : "https://us.i.posthog.com";
+}
+
 export const config = {
   name: "WorkBot",
   environment: readEnvironment(),
   // The first 7 characters of the deployed commit, or "local".
   commit: readCommit(),
   databaseUrl: readDatabaseUrl(),
+  posthogProjectToken: readPosthogProjectToken(),
+  posthogHost: readPosthogHost(),
 } as const;
 
 export type Config = typeof config;
