@@ -1,7 +1,7 @@
 import "server-only";
 
-import { cookies } from "next/headers";
-import { after } from "next/server";
+import { cookies, headers } from "next/headers";
+import { after, connection } from "next/server";
 import { Suspense } from "react";
 
 import { config, type PostHog } from "@/lib/config";
@@ -92,13 +92,31 @@ async function SendEvent<E extends EventName>({
   event: E;
   properties: Events[E];
 }) {
-  await track(event, properties);
+  // Only for a real request: never while a link prefetches the page.
+  await connection();
+  if (isPageVisit(await headers())) await track(event, properties);
   return null;
 }
 
 /**
- * Sends an event when a page renders, such as a page view. It renders
- * nothing, inside its own Suspense boundary, because it reads a cookie.
+ * Whether a page renders because someone opened it, not because a Server
+ * Action re-renders it, as `refresh()` does after changing a status. With
+ * JavaScript, an action's request carries a Next-Action header; without it,
+ * the browser posts the form itself.
+ */
+export function isPageVisit(requestHeaders: Headers): boolean {
+  const type = requestHeaders.get("content-type") ?? "";
+  return (
+    !requestHeaders.has("next-action") &&
+    !type.startsWith("multipart/form-data") &&
+    !type.startsWith("application/x-www-form-urlencoded")
+  );
+}
+
+/**
+ * Sends an event when someone opens a page: a page view. Not when a link
+ * prefetches the page, or a Server Action re-renders it. It renders nothing,
+ * inside its own Suspense boundary, because it reads the request.
  */
 export function Track<E extends EventName>(props: {
   event: E;

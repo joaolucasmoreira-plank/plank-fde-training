@@ -1,9 +1,12 @@
+import { renderToReadableStream } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const visitorId = "0b9c5f0e-4c1a-4f3e-9a51-6f2d8e7b1c2d";
 
 const cookie = vi.hoisted(() => ({ value: undefined as string | undefined }));
+const request = vi.hoisted(() => ({ headers: new Headers() }));
 vi.mock("next/headers", () => ({
+  headers: async () => request.headers,
   cookies: async () => ({
     get: (name: string) =>
       name === "visitor" && cookie.value !== undefined
@@ -14,8 +17,10 @@ vi.mock("next/headers", () => ({
 
 // Runs nothing until the test says the response is done.
 const scheduled = vi.hoisted(() => [] as (() => Promise<void>)[]);
+const connection = vi.hoisted(() => vi.fn(async () => {}));
 vi.mock("next/server", () => ({
   after: (task: () => Promise<void>) => scheduled.push(task),
+  connection,
 }));
 
 const fetch = vi.fn<typeof globalThis.fetch>();
@@ -24,6 +29,12 @@ async function load(env: Record<string, string>) {
   vi.resetModules();
   for (const [name, value] of Object.entries(env)) vi.stubEnv(name, value);
   return import("./analytics");
+}
+
+async function render(element: React.ReactElement) {
+  const stream = await renderToReadableStream(element);
+  await stream.allReady;
+  return new Response(stream).text();
 }
 
 async function finishResponse() {
@@ -39,6 +50,8 @@ function sent() {
 
 beforeEach(() => {
   cookie.value = visitorId;
+  request.headers = new Headers();
+  connection.mockClear();
   scheduled.length = 0;
   fetch.mockReset().mockResolvedValue(new Response("{}"));
   vi.stubGlobal("fetch", fetch);
@@ -138,12 +151,9 @@ describe("Track", () => {
   it("sends the event when it renders, and shows nothing", async () => {
     const { Track } = await load({ POSTHOG_KEY: "phc_test" });
 
-    const { renderToReadableStream } = await import("react-dom/server");
-    const stream = await renderToReadableStream(
+    const html = await render(
       <Track event="request_form_viewed" properties={{}} />,
     );
-    await stream.allReady;
-    const html = await new Response(stream).text();
     await finishResponse();
 
     expect(html).toBe("<!--$--><!--/$-->");
@@ -156,4 +166,29 @@ describe("Track", () => {
       }),
     ]);
   });
+
+  it("waits for a real request, so a prefetch sends nothing", async () => {
+    const { Track } = await load({ POSTHOG_KEY: "phc_test" });
+
+    await render(<Track event="request_form_viewed" properties={{}} />);
+
+    expect(connection).toHaveBeenCalledOnce();
+  });
+
+  it.each<Record<string, string>>([
+    { "next-action": "abc123" },
+    { "content-type": "multipart/form-data; boundary=x" },
+    { "content-type": "application/x-www-form-urlencoded" },
+  ])(
+    "sends nothing when a Server Action re-renders the page (%o)",
+    async (h) => {
+      request.headers = new Headers(h);
+      const { Track } = await load({ POSTHOG_KEY: "phc_test" });
+
+      await render(<Track event="request_form_viewed" properties={{}} />);
+      await finishResponse();
+
+      expect(fetch).not.toHaveBeenCalled();
+    },
+  );
 });
