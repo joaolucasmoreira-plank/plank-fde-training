@@ -1,0 +1,34 @@
+-- The role the database MCP server (mcp/database.ts) logs in as: it can read
+-- every table in the public schema and change nothing. Run it as the
+-- database's owner, on the database the server will read:
+--
+--   psql -d workbot -f mcp/database-role.sql
+--
+-- then point MCP_DATABASE_URL at it, such as
+-- postgres://workbot_readonly@localhost/workbot. On a server that needs
+-- passwords, give it one with `\password workbot_readonly`.
+--
+-- It's safe to run again.
+
+do $$
+begin
+  if not exists (select from pg_roles where rolname = 'workbot_readonly') then
+    create role workbot_readonly login;
+  end if;
+end
+$$;
+
+alter role workbot_readonly
+  nosuperuser nocreatedb nocreaterole noreplication nobypassrls;
+
+-- A second guard, if a grant below is ever widened by mistake.
+alter role workbot_readonly set default_transaction_read_only = on;
+alter role workbot_readonly set statement_timeout = '10s';
+
+grant usage on schema public to workbot_readonly;
+grant select on all tables in schema public to workbot_readonly;
+
+-- Tables the app creates later, as the role running this file, are readable
+-- too.
+alter default privileges in schema public
+  grant select on tables to workbot_readonly;
