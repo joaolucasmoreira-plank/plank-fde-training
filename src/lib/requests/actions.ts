@@ -5,7 +5,7 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 
 import { requestInputSchema, statuses, type Status } from "./schema";
-import { createRequest, updateRequestStatus } from "./store";
+import { createRequest, updateRequest, updateRequestStatus } from "./store";
 
 const fields = ["title", "details", "team", "priority"] as const;
 
@@ -18,10 +18,12 @@ export type SubmitRequestState = {
   values?: Partial<Record<Field, string>>;
 };
 
-export async function submitRequest(
-  _previous: SubmitRequestState,
+/** The form's fields, or the state to send back if any of them is invalid. */
+function readForm(
   formData: FormData,
-): Promise<SubmitRequestState> {
+):
+  | { ok: true; input: z.output<typeof requestInputSchema> }
+  | { ok: false; state: SubmitRequestState } {
   const values: Partial<Record<Field, string>> = {};
   for (const field of fields) {
     const value = formData.get(field);
@@ -31,18 +33,47 @@ export async function submitRequest(
   }
 
   const parsed = requestInputSchema.safeParse(values);
-  if (!parsed.success) {
-    const { fieldErrors } = z.flattenError(parsed.error);
-    const errors: SubmitRequestState["errors"] = {};
-    for (const field of fields) {
-      const message = fieldErrors[field]?.[0];
-      if (message) errors[field] = message;
-    }
-    return { errors, values };
-  }
+  if (parsed.success) return { ok: true, input: parsed.data };
 
-  createRequest(parsed.data);
+  const { fieldErrors } = z.flattenError(parsed.error);
+  const errors: SubmitRequestState["errors"] = {};
+  for (const field of fields) {
+    const message = fieldErrors[field]?.[0];
+    if (message) errors[field] = message;
+  }
+  return { ok: false, state: { errors, values } };
+}
+
+export async function submitRequest(
+  _previous: SubmitRequestState,
+  formData: FormData,
+): Promise<SubmitRequestState> {
+  const form = readForm(formData);
+  if (!form.ok) return form.state;
+
+  createRequest(form.input);
   redirect("/requests");
+}
+
+/**
+ * Saves new title, details, team and priority for a request, then opens it.
+ * Meant to be bound to the request's id for the edit form. Its status and
+ * filing date don't change.
+ */
+export async function editRequest(
+  id: string,
+  _previous: SubmitRequestState,
+  formData: FormData,
+): Promise<SubmitRequestState> {
+  // The bound id still comes from the browser, so check it.
+  if (!z.uuid().safeParse(id).success) throw new Error("Invalid request id.");
+
+  const form = readForm(formData);
+  if (!form.ok) return form.state;
+
+  // A request that no longer exists opens as the not-found page.
+  updateRequest(id, form.input);
+  redirect(`/requests/${id}`);
 }
 
 const statusChangeSchema = z.object({

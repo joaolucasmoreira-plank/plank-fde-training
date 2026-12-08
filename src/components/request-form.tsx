@@ -53,16 +53,25 @@ function FieldError({ id, message }: { id: string; message?: string }) {
   );
 }
 
+type FormAction = (
+  previous: SubmitRequestState,
+  formData: FormData,
+) => Promise<SubmitRequestState>;
+
 export function RequestForm({
+  action = submitRequest,
   initialState = emptyState,
+  submitLabel = "Submit request",
+  pendingLabel = "Submitting…",
 }: {
-  /** Errors and values to start with. Only tests pass one. */
+  /** What the form submits to: a new request by default. */
+  action?: FormAction;
+  /** Errors and values to start with, such as a request's current values. */
   initialState?: SubmitRequestState;
+  submitLabel?: string;
+  pendingLabel?: string;
 }) {
-  const [state, formAction, pending] = useActionState(
-    submitRequest,
-    initialState,
-  );
+  const [state, formAction, pending] = useActionState(action, initialState);
   const { errors = {}, values = {} } = state;
   const team = pick(teams, values.team, "operations");
   const priority = pick(priorities, values.priority, "normal");
@@ -160,7 +169,7 @@ export function RequestForm({
 
       <div>
         <Button type="submit" disabled={pending}>
-          {pending ? "Submitting…" : "Submit request"}
+          {pending ? pendingLabel : submitLabel}
         </Button>
       </div>
     </form>

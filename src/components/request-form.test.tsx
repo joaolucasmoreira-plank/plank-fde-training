@@ -93,4 +93,28 @@ describe("RequestForm", () => {
     expect(markup).toMatch(submits("priority", "normal"));
     expect(markup).toContain("Choose a team.");
   });
+
+  it("submits to the given action with its own button label", async () => {
+    const action = vi.fn(async () => ({}));
+    const markup = renderToStaticMarkup(
+      <RequestForm
+        action={action}
+        initialState={{
+          values: {
+            title: "Badge printer",
+            details: "Out of labels",
+            team: "it",
+            priority: "high",
+          },
+        }}
+        submitLabel="Save changes"
+        pendingLabel="Saving…"
+      />,
+    );
+
+    expect(markup).toMatch(/<input[^>]*value="Badge printer"/);
+    expect(markup).toMatch(submits("team", "it"));
+    expect(markup).toContain(">Save changes</button>");
+    expect(markup).not.toContain("Submit request");
+  });
 });

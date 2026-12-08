@@ -7,6 +7,7 @@ import {
   createRequest,
   getRequest,
   listRequests,
+  updateRequest,
   updateRequestStatus,
 } from "./store";
 
@@ -195,5 +196,44 @@ describe("updateRequestStatus", () => {
     if (updated) updated.status = "open";
 
     expect(getRequest(request.id)?.status).toBe("done");
+  });
+});
+
+describe("updateRequest", () => {
+  const edited = {
+    title: " Badge printer fixed? ",
+    details: "Still jams on the second label.",
+    team: "operations",
+    priority: "urgent",
+  };
+
+  it("replaces the fields and keeps the id, status and creation time", () => {
+    const request = createRequest(valid);
+    updateRequestStatus(request.id, "in_progress");
+
+    const updated = updateRequest(request.id, edited);
+
+    expect(updated).toEqual({
+      ...request,
+      ...edited,
+      title: "Badge printer fixed?",
+      status: "in_progress",
+    });
+    expect(getRequest(request.id)).toEqual(updated);
+  });
+
+  it("returns undefined for an unknown id", () => {
+    createRequest(valid);
+
+    expect(updateRequest(crypto.randomUUID(), edited)).toBeUndefined();
+  });
+
+  it("throws on invalid input and changes nothing", () => {
+    const request = createRequest(valid);
+
+    expect(() => updateRequest(request.id, { ...edited, title: "" })).toThrow(
+      ZodError,
+    );
+    expect(getRequest(request.id)).toEqual(request);
   });
 });

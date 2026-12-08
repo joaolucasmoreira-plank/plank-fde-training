@@ -51,6 +51,19 @@ export function updateRequestStatus(
   return { ...request };
 }
 
+/**
+ * Validates the input and replaces the title, details, team and priority of
+ * the request with this id, keeping its id, status and creation time.
+ * Returns a copy of it, or undefined if there is none. Throws a ZodError if
+ * the input is invalid.
+ */
+export function updateRequest(id: string, input: unknown): Request | undefined {
+  const request = requests().find((candidate) => candidate.id === id);
+  if (!request) return undefined;
+  Object.assign(request, requestInputSchema.parse(input));
+  return { ...request };
+}
+
 /** Every request, newest first. */
 export function listRequests(): Request[] {
   return requests()
