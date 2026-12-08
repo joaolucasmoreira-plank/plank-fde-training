@@ -10,8 +10,6 @@ Rules for every route under `src/app/api/`. Scaffold new routes with `/api-route
 - `types.ts`: the Zod schemas, a request and a response schema per method, named `<Method><Name>Request` and `<Method><Name>Response` in PascalCase. Each is exported as a schema plus its inferred type under the same name. Error bodies get a schema here too.
 - `route.test.ts`: Vitest tests that call the handlers directly with a `new Request("http://localhost/api/<name>...")`.
 
-`health` is the one exception: it takes no input and returns a fixed shape, so it has only `route.ts`.
-
 ## The schemas are the contract
 
 `types.ts` is the route's public contract. Clients and tests rely on it, so change it on purpose, never as a side effect.
@@ -32,6 +30,7 @@ Rules for every route under `src/app/api/`. Scaffold new routes with `/api-route
 | 415  | A body method was sent without `Content-Type: application/json`.                       | `{ error }`                                                                |
 | 404  | The route doesn't exist, or a route with a dynamic segment doesn't find what it names. | `{ error }` for a route's own 404.                                         |
 | 405  | A method the route doesn't export. Next.js answers this itself.                        | None.                                                                      |
+| 503  | Something the route depends on, such as the database, didn't answer.                   | The route's error schema, saying what didn't answer and nothing more.      |
 
 Every 400 has the same shape, so clients handle all of them one way. Its issues keep only `path` and `message`: Zod issues can carry the input back, and the client doesn't need it. Malformed JSON is a 400 with an issue at path `[]`, rejected before validation.
 
