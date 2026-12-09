@@ -84,6 +84,33 @@ function decodeEntities(text: string): string {
   );
 }
 
+/**
+ * Where the tag opened just before `from` ends: its first `>` outside a
+ * quoted attribute value, or -1 when it never ends. Only a quote right after
+ * `=` opens a value, so an apostrophe in stray text can't swallow the page.
+ */
+function tagEnd(html: string, from: number): number {
+  let j = from;
+  while (j < html.length) {
+    const char = html[j];
+    if (char === ">") return j;
+    if (char === "=") {
+      let k = j + 1;
+      while (k < html.length && /\s/.test(html[k])) k++;
+      if (html[k] === '"' || html[k] === "'") {
+        const quoteEnd = html.indexOf(html[k], k + 1);
+        if (quoteEnd === -1) return -1;
+        j = quoteEnd + 1;
+        continue;
+      }
+      j = k;
+      continue;
+    }
+    j++;
+  }
+  return -1;
+}
+
 // Tags whose content is never text a reader sees.
 const hiddenTags = new Set(["script", "style", "noscript", "template"]);
 
@@ -97,7 +124,9 @@ const lineBreakTags = new Set(["br", "p", "div", "li", "tr"]);
  * after a tag, comment or hidden element that never closes is dropped.
  */
 export function htmlToText(html: string): string {
-  const lower = html.toLowerCase();
+  // ASCII only, so every offset in `lower` is the same in `html`: Unicode
+  // lowercasing can change a string's length (İ becomes two characters).
+  const lower = html.replace(/[A-Z]+/g, (letters) => letters.toLowerCase());
   const parts: string[] = [];
   let i = 0;
   while (i < html.length) {
@@ -116,7 +145,14 @@ export function htmlToText(html: string): string {
       continue;
     }
 
-    const close = html.indexOf(">", open + 1);
+    // A < that doesn't start a tag, as in "5 < 6", is text.
+    if (!/[a-zA-Z/!?]/.test(html[open + 1] ?? "")) {
+      parts.push("<");
+      i = open + 1;
+      continue;
+    }
+
+    const close = tagEnd(html, open + 1);
     if (close === -1) break;
     const name = /^\/?([a-z][a-z0-9]*)/.exec(lower.slice(open + 1, close))?.[1];
     i = close + 1;
@@ -124,7 +160,7 @@ export function htmlToText(html: string): string {
     if (name !== undefined && hiddenTags.has(name) && lower[open + 1] !== "/") {
       const end = lower.indexOf(`</${name}`, i);
       if (end === -1) break;
-      const endClose = html.indexOf(">", end);
+      const endClose = tagEnd(html, end + 1);
       if (endClose === -1) break;
       parts.push(" ");
       i = endClose + 1;

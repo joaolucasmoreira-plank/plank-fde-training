@@ -30,8 +30,32 @@ describe("htmlToText", () => {
   });
 });
 
+describe("htmlToText edge cases", () => {
+  it("skips a > inside a quoted attribute value", () => {
+    expect(htmlToText(`<p title="2 > 1">Hello</p><a href='x>y'>link</a>`)).toBe(
+      "Hello\nlink",
+    );
+  });
+
+  it("keeps tags in place after text whose lowercase is longer", () => {
+    expect(
+      htmlToText("<p>İSTANBUL İİİ</p><script>hidden()</script><p>after</p>"),
+    ).toBe("İSTANBUL İİİ\nafter");
+  });
+
+  it("drops the doctype and processing instructions", () => {
+    expect(htmlToText('<!DOCTYPE html><?xml version="1.0"?><p>Body</p>')).toBe(
+      "Body",
+    );
+  });
+
+  it("doesn't let an apostrophe in text swallow the page", () => {
+    expect(htmlToText("<p>it's 5 < 6</p><p>next</p>")).toBe("it's 5 < 6\nnext");
+  });
+});
+
 describe("htmlToText on hostile pages", () => {
-  it.each(["<script ", "<!--", "<", "<style>"])(
+  it.each(["<script ", "<!--", "<", "<style>", '<a b="', "<a b=x "])(
     "takes linear time on a megabyte of unclosed %j",
     (start) => {
       const page = start.repeat(Math.ceil(maxPageBytes / start.length));

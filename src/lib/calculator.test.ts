@@ -51,6 +51,9 @@ describe("evaluate", () => {
     expect(() => evaluate("10^400")).toThrow("not a finite number");
     expect(() => evaluate("(-8)^0.5")).toThrow("not a finite number");
     expect(() => evaluate("1 / 10^400")).toThrow("not a finite number");
+    expect(() => evaluate(`1 / 1${"0".repeat(400)}`)).toThrow(
+      "not a finite number",
+    );
   });
 
   it("refuses an expression longer than the limit, without overflowing", () => {

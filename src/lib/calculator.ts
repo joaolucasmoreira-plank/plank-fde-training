@@ -125,7 +125,7 @@ export function evaluate(expression: string): number {
       throw new CalculatorError("The expression ends too early.");
     }
     position++;
-    if (token.kind === "number") return token.value;
+    if (token.kind === "number") return finite(token.value);
     if (token.value === "(") {
       const value = expressionLevel();
       if (!isOp(")")) throw new CalculatorError('Missing ")".');
