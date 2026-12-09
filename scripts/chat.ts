@@ -1,5 +1,6 @@
-// Sends one message to Claude Haiku through anthropic().stream and prints the
-// reply as it arrives, then the tokens it used:
+// Sends one message to Claude Haiku, with WorkBot's system prompt, through
+// anthropic().stream and prints the reply as it arrives, then the tokens it
+// used:
 //
 //   pnpm chat "Say hello"
 //
@@ -22,12 +23,13 @@ if (message === "") {
 
 // Imported after .env.local loads, since config reads the environment once.
 const { anthropic } = await import("../src/lib/providers.ts");
+const { systemPrompt } = await import("../src/lib/system-prompt.ts");
 
 const provider = anthropic();
 let usage;
 try {
   usage = await provider.stream(
-    { messages: [{ role: "user", content: message }] },
+    { system: systemPrompt, messages: [{ role: "user", content: message }] },
     (text) => process.stdout.write(text),
   );
 } catch (error) {
