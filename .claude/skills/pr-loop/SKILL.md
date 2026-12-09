@@ -18,8 +18,9 @@ The user approves every commit, push and pull request, and merges every PR. Neve
 3. Run `git switch main && git pull`.
 4. Name the branch in snake_case after the change, the way this repo does (`health_endpoint`, `site_header`, `format_hook`). Run `git switch -c <name>`, and tell the user the name.
 5. Move the ticket to **In Progress** in Linear.
+6. If the ticket is in the **Bug fixing** or **Backlog** milestone, move it to the current day's milestone with `save_issue`, so each day's milestone shows everything shipped that day. The current day is the highest-numbered "Day N" milestone in project "FDE Course" (`list_milestones`); if the user named a different day, use that one. Tell the user which milestone the ticket moved from and to. A ticket already in a Day milestone stays where it is.
 
-Without a ticket, skip every Linear action in this loop: the In Progress move, the spec in Agent notes, the ticket ID in the PR and the Done move. Work from the description, and use it as the source of the acceptance criteria in the spec.
+Without a ticket, skip every Linear action in this loop: the In Progress move, the milestone move, the spec in Agent notes, the ticket ID in the PR and the Done move. Work from the description, and use it as the source of the acceptance criteria in the spec.
 
 ## 2. Read the design
 
@@ -75,7 +76,7 @@ After the user approves:
 3. Run `gh pr create --fill`. Its title and description come from the commit.
    Then set the title to the ticket's ID and name, as `WB-<n>: <ticket title>` (for example `WB-22: Anthropic model provider`), with `gh pr edit <n> --title`. Without a ticket, keep the commit's title.
 4. Write the description in a `mktemp` file and set it with `gh pr edit <n> --body-file <file>`. Use this shape, as PRs #45 and #47 do:
-   - `Closes WB-<n>.` on the first line, so Linear links the PR to the ticket.
+   - `Closes WB-<n>.` on the first line, so Linear links the PR to the ticket. If the ticket links a GitHub issue, add it on the same line (`Closes WB-<n>. Closes #<issue>.`), so merging the PR closes the issue too.
    - **## What**: what the change does, as bullets that each start with the piece in bold and name its files.
    - **## Tests**: the tests added or changed and what each checks, and that `pnpm check` passes from a clean state, with the test count.
    - **## How to check**: what the reviewer does to see it working. For a screen, the direct preview links, built as `https://plank-fde-training-git-<branch without underscores>-plank-fde-training.vercel.app/<path>`, and what to see at desktop and phone widths. With nothing visible, the commands to run locally and what they print, and say there's no UI change.
