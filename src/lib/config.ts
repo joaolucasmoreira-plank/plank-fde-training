@@ -90,6 +90,14 @@ function readAnthropicApiKey(): string | undefined {
   return value;
 }
 
+// BRAVE_SEARCH_API_KEY lets the web_search tool call Brave Search. Unset, the
+// tool isn't registered. Its format isn't checked: Brave's keys have none.
+function readBraveSearchApiKey(): string | undefined {
+  const value = process.env.BRAVE_SEARCH_API_KEY;
+  if (value === undefined || value === "") return undefined;
+  return value;
+}
+
 export const config = {
   name: "WorkBot",
   environment: readEnvironment(),
@@ -98,6 +106,7 @@ export const config = {
   databaseUrl: readDatabaseUrl(),
   posthog: readPostHog(),
   anthropicApiKey: readAnthropicApiKey(),
+  braveSearchApiKey: readBraveSearchApiKey(),
 } as const;
 
 export type Config = typeof config;

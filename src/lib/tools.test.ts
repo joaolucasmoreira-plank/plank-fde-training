@@ -1,0 +1,168 @@
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
+
+import { query } from "./db";
+import {
+  calculator,
+  readUrl,
+  registeredTools,
+  saveNoteTool,
+  tool,
+  webSearch,
+} from "./tools";
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+describe("tool", () => {
+  it("types run's input from the schema", () => {
+    const echo = tool({
+      name: "echo",
+      description: "Echoes the text.",
+      input: z.object({ text: z.string() }),
+      run: async ({ text }) => text,
+    });
+    expect(echo.name).toBe("echo");
+
+    // These are checked by `pnpm typecheck`, not when the test runs.
+    tool({
+      name: "wrong_field",
+      description: "Reads a field the schema doesn't have.",
+      input: z.object({ text: z.string() }),
+      // @ts-expect-error: the input has no `missing` field.
+      run: async ({ missing }) => String(missing),
+    });
+    tool({
+      name: "wrong_type",
+      description: "Treats a string as a number.",
+      input: z.object({ text: z.string() }),
+      // @ts-expect-error: `text` is a string, not a number.
+      run: async ({ text }: { text: number }) => String(text),
+    });
+    tool({
+      name: "not_an_object",
+      description: "Takes a bare string.",
+      // @ts-expect-error: a tool's input must be an object schema.
+      input: z.string(),
+      run: async () => "",
+    });
+  });
+
+  it.each(["", "has space", "a.b", "x".repeat(65)])(
+    "refuses the name %j",
+    (name) => {
+      expect(() =>
+        tool({
+          name,
+          description: "",
+          input: z.object({}),
+          run: async () => "",
+        }),
+      ).toThrow("Invalid tool name");
+    },
+  );
+});
+
+describe("registeredTools", () => {
+  it("holds calculator, read_url and save_note without a Brave key", () => {
+    expect(
+      registeredTools({ braveSearchApiKey: null }).map(({ name }) => name),
+    ).toEqual(["calculator", "read_url", "save_note"]);
+  });
+
+  it("adds web_search with a Brave key", () => {
+    expect(
+      registeredTools({ braveSearchApiKey: "BSA-test" }).map(
+        ({ name }) => name,
+      ),
+    ).toEqual(["calculator", "read_url", "save_note", "web_search"]);
+  });
+
+  it("says when to call each tool", () => {
+    for (const { description } of registeredTools({
+      braveSearchApiKey: "BSA-test",
+    })) {
+      expect(description).toMatch(/Call it (for|when)/);
+    }
+    expect(calculator.description).toContain("Call it for any calculation");
+  });
+});
+
+describe("the tools", () => {
+  it("calculator answers the result, and throws a clear error", async () => {
+    expect(await calculator.run({ expression: "2^3^2" })).toBe("512");
+    await expect(calculator.run({ expression: "1/0" })).rejects.toThrow(
+      "Division by zero.",
+    );
+  });
+
+  it("read_url reads the page", async () => {
+    const fetch = vi.fn<typeof globalThis.fetch>(
+      async () =>
+        new Response("<p>Hi</p>", { headers: { "content-type": "text/html" } }),
+    );
+    vi.stubGlobal("fetch", fetch);
+
+    expect(await readUrl.run({ url: "https://example.com/" })).toBe("Hi");
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("web_search answers the results as JSON", async () => {
+    const fetch = vi.fn<typeof globalThis.fetch>(async () =>
+      Response.json({
+        web: {
+          results: [{ title: "T", url: "https://e.com", description: "S" }],
+        },
+      }),
+    );
+    vi.stubGlobal("fetch", fetch);
+
+    expect(JSON.parse(await webSearch("BSA-test").run({ query: "q" }))).toEqual(
+      [{ title: "T", url: "https://e.com", snippet: "S" }],
+    );
+  });
+
+  it("save_note saves the note", async () => {
+    await query("truncate notes");
+
+    expect(await saveNoteTool.run({ content: "Remember this." })).toMatch(
+      /^Saved the note \(id [0-9a-f-]{36}\)\.$/,
+    );
+    expect(await query("select content from notes")).toEqual([
+      { content: "Remember this." },
+    ]);
+  });
+
+  it("schemas refuse input that doesn't fit", () => {
+    expect(saveNoteTool.input.safeParse({ content: "" }).success).toBe(false);
+    expect(calculator.input.safeParse({ expression: 2 }).success).toBe(false);
+  });
+});
+
+describe("in plain Node, as pnpm chat runs", () => {
+  it("loads the tools and saves a note", async () => {
+    const script = `
+      const { registeredTools } = await import("./src/lib/tools.ts");
+      const save = registeredTools().find(({ name }) => name === "save_note");
+      console.log(await save.run({ content: "From plain Node." }));
+    `;
+    const { stdout } = await promisify(execFile)(
+      process.execPath,
+      [
+        "--conditions=react-server",
+        "--disable-warning=MODULE_TYPELESS_PACKAGE_JSON",
+        "--input-type=module",
+        "--eval",
+        script,
+      ],
+      // It inherits the tests' environment, where DATABASE_URL is memory://.
+      { cwd: process.cwd() },
+    );
+
+    expect(stdout).toMatch(/^Saved the note \(id [0-9a-f-]{36}\)\.\n$/);
+  }, 30_000);
+});
