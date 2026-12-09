@@ -221,6 +221,26 @@ describe("runCommand", () => {
     );
   });
 
+  it("gives a provider whose only reply came back empty its own /cost line", async () => {
+    const empty = fakeProvider("Empty", ["silent"]);
+    empty.stream = vi.fn(async () => ({ inputTokens: 300, outputTokens: 20 }));
+    const session = new Session({ provider: empty });
+
+    await expect(session.send("Hi", () => {})).rejects.toThrow(
+      "The model sent no text.",
+    );
+    session.use(providers.anthropic);
+    await session.send("Hi again", () => {});
+
+    expect(runCommand("/cost", session, providers).output).toBe(
+      [
+        "1 turn: 1300 input tokens, 120 output tokens, $0.0019",
+        "  Anthropic: 1 turn: 1000 input tokens, 100 output tokens, $0.0015",
+        "  Empty: 0 turns: 300 input tokens, 20 output tokens, $0.0004",
+      ].join("\n"),
+    );
+  });
+
   it("lists the commands with /help, ends the chat with /exit and points unknown ones to /help", () => {
     const session = new Session({ provider: providers.anthropic });
 

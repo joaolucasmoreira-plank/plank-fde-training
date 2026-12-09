@@ -212,7 +212,7 @@ function model(args: string, session: Session, providers: Providers): string {
 // provider has answered, each provider's share.
 function cost(session: Session): string {
   const total = costLine(session.turns.length, session.cost());
-  const names = [...new Set(session.turns.map((turn) => turn.provider))];
+  const names = session.providers();
   if (names.length < 2) return total;
   const lines = names.map((name) => {
     const turns = session.turns.filter((turn) => turn.provider === name);

@@ -98,6 +98,12 @@ export class Session {
     return usage;
   }
 
+  /** The names of the providers that have answered, counting replies that came back empty. */
+  providers(): string[] {
+    const turns = [...this.turns, ...this.#empty];
+    return [...new Set(turns.map((turn) => turn.provider))];
+  }
+
   /**
    * The tokens and dollars of every turn, each priced by the model that
    * answered it at the price for its prompt's length, counting replies that
