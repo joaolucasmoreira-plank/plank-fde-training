@@ -40,6 +40,7 @@ Use pnpm only, never npm or yarn.
 - `pnpm lint`: run ESLint.
 - `pnpm typecheck`: generate Next.js route types (`next typegen`), then run `tsc --noEmit`.
 - `pnpm test`: run the Vitest tests once (`vitest run`). Tests sit next to the code they cover, as `*.test.ts(x)`.
+- `pnpm chat "<message>"`: send a message to Claude Haiku through the Anthropic provider (`src/lib/providers.ts`) and print the reply. It needs `ANTHROPIC_API_KEY` in `.env.local`, and each run costs a little.
 - `pnpm format`: format all files with Prettier.
 - `pnpm format:check`: check formatting without changing files.
 - `pnpm check`: lint, format check, typecheck, tests and build, then `pnpm --filter workbot-site check` for the site. Must pass before every commit; CI runs it on pushes to `main` and on pull requests.

@@ -81,6 +81,20 @@ function readPostHog(): PostHog | undefined {
   return { key, host: url.origin };
 }
 
+// ANTHROPIC_API_KEY lets src/lib/providers.ts call Claude. Unset, the app
+// still runs, and only a call to the model fails.
+function readAnthropicApiKey(): string | undefined {
+  const value = process.env.ANTHROPIC_API_KEY;
+  if (value === undefined || value === "") return undefined;
+  if (!value.startsWith("sk-ant-")) {
+    // Never echo the value: it is a secret.
+    throw new Error(
+      "Invalid ANTHROPIC_API_KEY. Expected an Anthropic API key, starting with sk-ant-.",
+    );
+  }
+  return value;
+}
+
 export const config = {
   name: "WorkBot",
   environment: readEnvironment(),
@@ -88,6 +102,7 @@ export const config = {
   commit: readCommit(),
   databaseUrl: readDatabaseUrl(),
   posthog: readPostHog(),
+  anthropicApiKey: readAnthropicApiKey(),
 } as const;
 
 export type Config = typeof config;
