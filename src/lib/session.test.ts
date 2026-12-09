@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
-import type { Completion, Provider, Usage } from "./providers";
+import type { Completion, Option, Provider, Usage } from "./providers";
 import { Session } from "./session";
 import { systemPrompt } from "./system-prompt";
 
@@ -10,10 +10,12 @@ import { systemPrompt } from "./system-prompt";
 function fakeProvider(
   replies: (string | Error)[],
   usage: Usage = { inputTokens: 1000, outputTokens: 100 },
+  options: Option[] = ["effort", "temperature"],
 ) {
   const completions: Completion[] = [];
   const provider: Provider = {
     name: "Fake",
+    options,
     models: [
       { id: "small", price: { input: 1, output: 5 } },
       { id: "large", price: { input: 10, output: 50 } },
@@ -37,6 +39,7 @@ function fakeProvider(
 function longPromptProvider(usages: Usage[]): Provider {
   return {
     name: "Fake",
+    options: [],
     models: [
       {
         id: "small",
@@ -127,6 +130,61 @@ describe("Session", () => {
     expect(session.turns).toEqual([]);
     // Its tokens were still billed.
     expect(session.cost().outputTokens).toBe(100);
+  });
+
+  it("sends the temperature, and leaves out the options a provider doesn't take", async () => {
+    const both = fakeProvider(["One."]);
+    const onlyTemperature = fakeProvider(["Two."], undefined, ["temperature"]);
+    const session = new Session({
+      provider: both.provider,
+      effort: "high",
+      temperature: 0.2,
+    });
+
+    await session.send("Hi", () => {});
+    session.use(onlyTemperature.provider);
+    await session.send("Hi again", () => {});
+
+    expect(both.completions[0]).toMatchObject({
+      effort: "high",
+      temperature: 0.2,
+    });
+    expect(onlyTemperature.completions[0]).toMatchObject({ temperature: 0.2 });
+    expect(onlyTemperature.completions[0]).not.toHaveProperty("effort");
+  });
+
+  it("counts a free provider's turns at $0 next to a paid one's", async () => {
+    const paid = fakeProvider(["Paid."]);
+    const free: Provider = {
+      name: "Free",
+      options: [],
+      models: [{ id: "local", price: { input: 0, output: 0 } }],
+      stream: vi.fn(async (_completion, onText) => {
+        onText("Free.");
+        return { inputTokens: 5000, outputTokens: 500 };
+      }),
+    };
+    const session = new Session({ provider: paid.provider });
+
+    await session.send("Hi", () => {});
+    session.use(free);
+    await session.send("Hi again", () => {});
+
+    expect(session.turns.map((turn) => turn.provider)).toEqual([
+      "Fake",
+      "Free",
+    ]);
+    // Only the paid turn costs: 1000 × $1 + 100 × $5 per million tokens.
+    expect(session.cost()).toEqual({
+      inputTokens: 6000,
+      outputTokens: 600,
+      dollars: 0.0015,
+    });
+    expect(session.cost("Free")).toEqual({
+      inputTokens: 5000,
+      outputTokens: 500,
+      dollars: 0,
+    });
   });
 
   it("prices a turn by the model that answered it, even if the model changes while it streams", async () => {

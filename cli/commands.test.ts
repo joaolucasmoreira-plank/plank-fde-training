@@ -1,13 +1,18 @@
 import { describe, expect, it, vi } from "vitest";
 
-import type { Provider } from "../src/lib/providers";
+import type { Option, Provider } from "../src/lib/providers";
 import { Session } from "../src/lib/session";
 import { systemPrompt } from "../src/lib/system-prompt";
 import { FlagError, help, parseFlags, runCommand } from "./commands";
 
-function fakeProvider(name: string, ids: string[]): Provider {
+function fakeProvider(
+  name: string,
+  ids: string[],
+  options: Option[] = [],
+): Provider {
   return {
     name,
+    options,
     models: ids.map((id) => ({ id, price: { input: 1, output: 5 } })),
     stream: vi.fn(async (_completion, onText) => {
       onText("OK");
@@ -17,11 +22,12 @@ function fakeProvider(name: string, ids: string[]): Provider {
 }
 
 const providers = {
-  anthropic: fakeProvider("Anthropic", [
-    "claude-haiku-5-5",
-    "claude-sonnet-5-5",
-  ]),
-  other: fakeProvider("Other", ["other-small"]),
+  anthropic: fakeProvider(
+    "Anthropic",
+    ["claude-haiku-5-5", "claude-sonnet-5-5"],
+    ["effort"],
+  ),
+  other: fakeProvider("Other", ["other-small"], ["temperature"]),
 };
 
 describe("parseFlags", () => {
@@ -56,6 +62,15 @@ describe("parseFlags", () => {
     });
   });
 
+  it("reads --temperature for a provider that takes it", () => {
+    expect(
+      parseFlags(["--provider", "other", "--temperature", "0.2"], providers),
+    ).toMatchObject({ provider: "other", temperature: 0.2 });
+    expect(
+      parseFlags(["--provider", "other", "--temperature", "2"], providers),
+    ).toMatchObject({ temperature: 2 });
+  });
+
   it.each([
     [["--provider", "openai"], "--provider must be one of: anthropic, other."],
     [
@@ -85,7 +100,27 @@ describe("parseFlags", () => {
       ["--max-tokens", "99999999999999999999"],
       "--max-tokens must be a whole number of at least 1.",
     ],
-    [["--temperature", "0.2"], "Unknown option '--temperature'"],
+    [
+      ["--temperature", "0.2"],
+      "--temperature doesn't apply to anthropic, only to: other.",
+    ],
+    [
+      ["--provider", "other", "--effort", "low"],
+      "--effort doesn't apply to other, only to: anthropic.",
+    ],
+    [
+      ["--provider", "other", "--temperature", "3"],
+      "--temperature must be a number from 0 to 2.",
+    ],
+    [
+      ["--provider", "other", "--temperature", "warm"],
+      "--temperature must be a number from 0 to 2.",
+    ],
+    [
+      ["--provider", "other", "--temperature=-1"],
+      "--temperature must be a number from 0 to 2.",
+    ],
+    [["--top-p", "0.9"], "Unknown option '--top-p'"],
     [["Hello"], "Unexpected argument 'Hello'"],
   ])("rejects %j, saying what's allowed", (args, message) => {
     expect(() => parseFlags(args, providers)).toThrow(FlagError);
@@ -166,10 +201,32 @@ describe("runCommand", () => {
     );
   });
 
+  it("splits /cost by provider once a second one has answered", async () => {
+    const free = {
+      ...fakeProvider("Free", ["local"]),
+      models: [{ id: "local", price: { input: 0, output: 0 } }],
+    };
+    const session = new Session({ provider: providers.anthropic });
+
+    await session.send("Hi", () => {});
+    session.use(free);
+    await session.send("Hi again", () => {});
+
+    expect(runCommand("/cost", session, providers).output).toBe(
+      [
+        "2 turns: 2000 input tokens, 200 output tokens, $0.0015",
+        "  Anthropic: 1 turn: 1000 input tokens, 100 output tokens, $0.0015",
+        "  Free: 1 turn: 1000 input tokens, 100 output tokens, $0.0000",
+      ].join("\n"),
+    );
+  });
+
   it("lists the commands with /help, ends the chat with /exit and points unknown ones to /help", () => {
     const session = new Session({ provider: providers.anthropic });
 
     expect(runCommand("/help", session, providers).output).toBe(help);
+    expect(help).toContain("--effort applies to anthropic only");
+    expect(help).toContain("--temperature to qwen");
     expect(runCommand("/exit", session, providers)).toMatchObject({
       exit: true,
     });

@@ -23,6 +23,7 @@ export type SessionOptions = {
   system?: string;
   maxTokens?: number;
   effort?: Effort;
+  temperature?: number;
 };
 
 export class Session {
@@ -31,6 +32,7 @@ export class Session {
   system: string;
   maxTokens: number | undefined;
   effort: Effort | undefined;
+  temperature: number | undefined;
   readonly messages: Message[] = [];
   readonly turns: Turn[] = [];
   // Replies that came back with no text: they keep nothing in the
@@ -43,6 +45,7 @@ export class Session {
     this.system = options.system ?? systemPrompt;
     this.maxTokens = options.maxTokens;
     this.effort = options.effort;
+    this.temperature = options.temperature;
   }
 
   /** Switches the provider and model for the turns that follow; the conversation carries over. */
@@ -70,7 +73,12 @@ export class Session {
         model: model.id,
         system: this.system,
         maxTokens: this.maxTokens,
-        effort: this.effort,
+        // Only the options this provider takes, so a start-up --effort
+        // isn't sent to a provider switched to later.
+        ...(provider.options.includes("effort") ? { effort: this.effort } : {}),
+        ...(provider.options.includes("temperature")
+          ? { temperature: this.temperature }
+          : {}),
       },
       (piece) => {
         reply += piece;
@@ -93,13 +101,15 @@ export class Session {
   /**
    * The tokens and dollars of every turn, each priced by the model that
    * answered it at the price for its prompt's length, counting replies that
-   * came back empty.
+   * came back empty. Only the turns of the provider named, when one is.
    */
-  cost(): Cost {
+  cost(provider?: string): Cost {
     let inputTokens = 0;
     let outputTokens = 0;
     let dollars = 0;
-    for (const { model, usage } of [...this.turns, ...this.#empty]) {
+    for (const turn of [...this.turns, ...this.#empty]) {
+      if (provider !== undefined && turn.provider !== provider) continue;
+      const { model, usage } = turn;
       inputTokens += usage.inputTokens;
       outputTokens += usage.outputTokens;
       const price =

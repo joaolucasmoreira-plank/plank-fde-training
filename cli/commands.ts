@@ -4,8 +4,14 @@
 
 import { parseArgs } from "node:util";
 
-import { efforts, type Effort, type Provider } from "../src/lib/providers.ts";
-import { Session } from "../src/lib/session.ts";
+import {
+  efforts,
+  maxTemperature,
+  type Effort,
+  type Option,
+  type Provider,
+} from "../src/lib/providers.ts";
+import { Session, type Cost } from "../src/lib/session.ts";
 
 /** The providers the chat can use, by the name its flags and commands take. */
 export type Providers = Record<string, Provider>;
@@ -14,10 +20,11 @@ export type Flags = {
   provider: string;
   model?: string;
   effort?: Effort;
+  temperature?: number;
   maxTokens?: number;
 };
 
-export const usage = `Usage: pnpm chat [--provider <name>] [--model <id>] [--effort low|medium|high] [--max-tokens <n>]`;
+export const usage = `Usage: pnpm chat [--provider <name>] [--model <id>] [--effort low|medium|high] [--temperature <0-2>] [--max-tokens <n>]`;
 
 /** A flag value the chat can't start with. Its message says what's allowed. */
 export class FlagError extends Error {}
@@ -34,6 +41,7 @@ export function parseFlags(args: string[], providers: Providers): Flags {
         provider: { type: "string" },
         model: { type: "string" },
         effort: { type: "string" },
+        temperature: { type: "string" },
         "max-tokens": { type: "string" },
       },
     }));
@@ -65,6 +73,23 @@ export function parseFlags(args: string[], providers: Providers): Flags {
     );
   }
 
+  let temperature: number | undefined;
+  const rawTemperature = values.temperature;
+  if (rawTemperature !== undefined) {
+    temperature = Number(rawTemperature);
+    if (!/^\d+(\.\d+)?$/.test(rawTemperature) || temperature > maxTemperature) {
+      throw new FlagError(
+        `--temperature must be a number from 0 to ${maxTemperature}. Got "${rawTemperature}".`,
+      );
+    }
+  }
+
+  for (const option of ["effort", "temperature"] as const) {
+    if (values[option] !== undefined) {
+      takes(option, provider, providers);
+    }
+  }
+
   let maxTokens: number | undefined;
   const rawMaxTokens = values["max-tokens"];
   if (rawMaxTokens !== undefined) {
@@ -84,8 +109,22 @@ export function parseFlags(args: string[], providers: Providers): Flags {
     provider,
     model: values.model,
     effort: values.effort as Effort | undefined,
+    temperature,
     maxTokens,
   };
+}
+
+// Throws a FlagError when the provider doesn't take the option, naming the ones that do.
+function takes(option: Option, provider: string, providers: Providers) {
+  if (providers[provider].options.includes(option)) return;
+  const others = Object.keys(providers).filter((name) =>
+    providers[name].options.includes(option),
+  );
+  throw new FlagError(
+    others.length === 0
+      ? `--${option} doesn't apply to any provider.`
+      : `--${option} doesn't apply to ${provider}, only to: ${others.join(", ")}.`,
+  );
 }
 
 export const help = `Commands:
@@ -97,7 +136,11 @@ export const help = `Commands:
   /cost                       tokens and dollars so far
   /help                       this list
   /exit                       leave the chat (Ctrl+D or Ctrl+C work too)
-Anything else is sent to the model.`;
+Anything else is sent to the model.
+
+Start-up flags: --effort applies to anthropic only, --temperature to qwen
+only, --max-tokens to both. After /model switches provider, a flag it doesn't
+take is left out.`;
 
 /** What a command prints, and whether the chat should end. */
 export type CommandResult = { output: string; exit?: boolean };
@@ -165,8 +208,19 @@ function model(args: string, session: Session, providers: Providers): string {
   return `Now using ${session.model.id} (${session.provider.name}).`;
 }
 
+// The whole conversation's tokens and dollars and, once more than one
+// provider has answered, each provider's share.
 function cost(session: Session): string {
-  const { inputTokens, outputTokens, dollars } = session.cost();
-  const turns = session.turns.length;
-  return `${turns} ${turns === 1 ? "turn" : "turns"}: ${inputTokens} input tokens, ${outputTokens} output tokens, $${dollars.toFixed(4)}`;
+  const total = costLine(session.turns.length, session.cost());
+  const names = [...new Set(session.turns.map((turn) => turn.provider))];
+  if (names.length < 2) return total;
+  const lines = names.map((name) => {
+    const turns = session.turns.filter((turn) => turn.provider === name);
+    return `  ${name}: ${costLine(turns.length, session.cost(name))}`;
+  });
+  return [total, ...lines].join("\n");
+}
+
+function costLine(turns: number, cost: Cost): string {
+  return `${turns} ${turns === 1 ? "turn" : "turns"}: ${cost.inputTokens} input tokens, ${cost.outputTokens} output tokens, $${cost.dollars.toFixed(4)}`;
 }
