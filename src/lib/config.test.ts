@@ -86,3 +86,24 @@ describe("config.posthog", () => {
     await expect(loadConfig()).rejects.not.toThrow("personalsecret");
   });
 });
+
+describe("config.anthropicApiKey", () => {
+  it("is undefined when ANTHROPIC_API_KEY is unset or empty", async () => {
+    vi.stubEnv("ANTHROPIC_API_KEY", "");
+
+    expect((await loadConfig()).anthropicApiKey).toBeUndefined();
+  });
+
+  it("accepts an Anthropic API key", async () => {
+    vi.stubEnv("ANTHROPIC_API_KEY", "sk-ant-api03-test");
+
+    expect((await loadConfig()).anthropicApiKey).toBe("sk-ant-api03-test");
+  });
+
+  it("rejects anything else without echoing it", async () => {
+    vi.stubEnv("ANTHROPIC_API_KEY", "notakeysecret");
+
+    await expect(loadConfig()).rejects.toThrow("Invalid ANTHROPIC_API_KEY");
+    await expect(loadConfig()).rejects.not.toThrow("notakeysecret");
+  });
+});

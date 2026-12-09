@@ -11,9 +11,11 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "test": "vitest run",
+    "chat": "node --conditions=react-server --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/chat.ts",
     "check": "pnpm lint && pnpm format:check && pnpm typecheck && pnpm test && pnpm build && pnpm --filter workbot-site check"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.18.0",
     "@base-ui/react": "^1.9.0",
     "@electric-sql/pglite": "^0.6.2",
     "@modelcontextprotocol/server": "^2.4.0",
