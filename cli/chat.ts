@@ -1,0 +1,87 @@
+// WorkBot's chat in the terminal: a conversation with a model that keeps its
+// history, with slash commands to switch models, change the system prompt and
+// see the cost.
+//
+//   pnpm chat [--provider anthropic] [--model <id>] [--effort low|medium|high] [--max-tokens <n>]
+//
+// The chat script loads .env.local, when it exists, with Node's
+// --env-file-if-exists, and runs with the react-server condition so
+// src/lib/config.ts's `server-only` import loads its empty build.
+
+import { createInterface } from "node:readline";
+
+import { anthropic } from "../src/lib/providers.ts";
+import { Session } from "../src/lib/session.ts";
+import {
+  FlagError,
+  parseFlags,
+  runCommand,
+  type Providers,
+} from "./commands.ts";
+
+const providers: Providers = { anthropic: anthropic() };
+
+let flags;
+try {
+  flags = parseFlags(process.argv.slice(2), providers);
+} catch (error) {
+  if (!(error instanceof FlagError)) throw error;
+  console.error(error.message);
+  process.exit(1);
+}
+
+const session = new Session({
+  provider: providers[flags.provider],
+  model: flags.model,
+  effort: flags.effort,
+  maxTokens: flags.maxTokens,
+});
+
+console.log(
+  `WorkBot chat on ${session.model.id} (${session.provider.name}). Type /help for commands.`,
+);
+
+const input = createInterface({ input: process.stdin, output: process.stdout });
+// Without a listener, Ctrl+C would only pause the input. It stops the chat
+// at once, even halfway through a reply.
+input.on("SIGINT", () => {
+  console.log(`\n${runCommand("/cost", session, providers).output}`);
+  process.exit(130);
+});
+// Piped text can end, closing the input, while lines it sent still wait in
+// the loop below. Those still run, without a prompt.
+let open = true;
+input.on("close", () => (open = false));
+const prompt = () => open && input.prompt();
+
+input.setPrompt("\nyou> ");
+prompt();
+
+for await (const line of input) {
+  const text = line.trim();
+  if (text === "") {
+    prompt();
+    continue;
+  }
+
+  if (text.startsWith("/")) {
+    const result = runCommand(text, session, providers);
+    console.log(result.output);
+    if (result.exit) process.exit(0);
+    prompt();
+    continue;
+  }
+
+  process.stdout.write("\nworkbot> ");
+  try {
+    await session.send(text, (piece) => process.stdout.write(piece));
+    process.stdout.write("\n");
+  } catch (error) {
+    // The turn left the conversation as it was, so the chat can go on.
+    console.error(`\nError: ${(error as Error).message}`);
+  }
+  prompt();
+}
+
+// The input ended (Ctrl+D, or the end of piped text).
+console.log(runCommand("/cost", session, providers).output);

@@ -2,7 +2,7 @@ import "server-only";
 
 import Anthropic from "@anthropic-ai/sdk";
 
-// A relative path with its extension, not "@/lib/config": scripts/chat.ts runs
+// A relative path with its extension, not "@/lib/config": cli/chat.ts runs
 // this file in Node, outside Next.js, where the alias doesn't resolve.
 import { config } from "./config.ts";
 
@@ -15,6 +15,10 @@ export type Model = {
 /** One message of a conversation. */
 export type Message = { role: "user" | "assistant"; content: string };
 
+/** How much thinking a reply gets. The model's own default when left out. */
+export const efforts = ["low", "medium", "high"] as const;
+export type Effort = (typeof efforts)[number];
+
 /** What to ask a model. */
 export type Completion = {
   messages: Message[];
@@ -23,6 +27,7 @@ export type Completion = {
   system?: string;
   /** The most tokens the reply may use. 16,000 when left out. */
   maxTokens?: number;
+  effort?: Effort;
 };
 
 /** The tokens one reply used. */
@@ -79,6 +84,9 @@ export function anthropic(options: AnthropicOptions = {}): Provider {
         ...(completion.system === undefined
           ? {}
           : { system: completion.system }),
+        ...(completion.effort === undefined
+          ? {}
+          : { output_config: { effort: completion.effort } }),
       });
       stream.on("text", (text) => onText(text));
 

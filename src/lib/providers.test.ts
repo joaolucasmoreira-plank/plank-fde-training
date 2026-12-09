@@ -165,6 +165,18 @@ describe("anthropic", () => {
       max_tokens: defaultMaxTokens,
     });
     expect(bodies[0]).not.toHaveProperty("system");
+    expect(bodies[0]).not.toHaveProperty("output_config");
+  });
+
+  it("sends the effort as output_config.effort", async () => {
+    const { fetch, bodies } = fakeFetch(replyEvents(["Hi"]));
+
+    await anthropic({ apiKey: "sk-ant-test", fetch }).stream(
+      { messages: [{ role: "user", content: "Hi" }], effort: "low" },
+      () => {},
+    );
+
+    expect(bodies[0]).toMatchObject({ output_config: { effort: "low" } });
   });
 
   it("without an API key, fails only on stream, naming the key, and sends nothing", async () => {

@@ -40,7 +40,7 @@ Use pnpm only, never npm or yarn.
 - `pnpm lint`: run ESLint.
 - `pnpm typecheck`: generate Next.js route types (`next typegen`), then run `tsc --noEmit`.
 - `pnpm test`: run the Vitest tests once (`vitest run`). Tests sit next to the code they cover, as `*.test.ts(x)`.
-- `pnpm chat "<message>"`: send a message to Claude Haiku through the Anthropic provider (`src/lib/providers.ts`) and print the reply. It needs `ANTHROPIC_API_KEY` in `.env.local`, and each run costs a little.
+- `pnpm chat`: chat with WorkBot in the terminal, through a session (`src/lib/session.ts`) that keeps the conversation. Flags `--provider`, `--model`, `--effort` and `--max-tokens` set the request; `/help` lists the commands to switch models, show or replace the system prompt, and see the cost. It reads `ANTHROPIC_API_KEY` from `.env.local`, and each reply costs a little.
 - `pnpm format`: format all files with Prettier.
 - `pnpm format:check`: check formatting without changing files.
 - `pnpm check`: lint, format check, typecheck, tests and build, then `pnpm --filter workbot-site check` for the site. Must pass before every commit; CI runs it on pushes to `main` and on pull requests.
@@ -57,6 +57,7 @@ Every change must follow these rules.
 - `src/components/ui/`: shadcn/ui components. Add them with the shadcn CLI, don't write them by hand.
 - `src/lib/`: shared non-UI code (helpers, clients, config).
 - `src/mcp/`: MCP servers, each a function that takes its dependencies (such as a `query` function) and returns the server, so tests can run it in process. Node also runs these files directly, so they import packages and relative paths only, never `@/`.
+- `cli/`: terminal programs run with Node (`pnpm chat`), each a thin loop over plain functions that tests can call. Like `src/mcp/`, they import relative paths only, never `@/`.
 - `mcp/`: the entry points `.mcp.json` starts. Each one connects to the real service and serves a server from `src/mcp/` on stdio. The SQL that sets up their database roles sits next to them.
 
 ### Server Components by default
