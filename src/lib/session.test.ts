@@ -32,6 +32,25 @@ function fakeProvider(
   return { provider, completions };
 }
 
+// A provider whose one model charges more for prompts over 100K tokens,
+// answering with the usage given for each turn.
+function longPromptProvider(usages: Usage[]): Provider {
+  return {
+    name: "Fake",
+    models: [
+      {
+        id: "small",
+        price: { input: 1, output: 5 },
+        longPrompt: { over: 100_000, price: { input: 2, output: 10 } },
+      },
+    ],
+    stream: vi.fn(async (_completion, onText) => {
+      onText("OK");
+      return usages.shift()!;
+    }),
+  };
+}
+
 describe("Session", () => {
   it("starts on the provider's first model with WorkBot's system prompt", () => {
     const { provider } = fakeProvider([]);
@@ -184,5 +203,21 @@ describe("Session", () => {
     expect(cost.inputTokens).toBe(2000);
     expect(cost.outputTokens).toBe(200);
     expect(cost.dollars).toBeCloseTo(0.0165, 10);
+  });
+
+  it("prices a turn whose prompt is over the model's long-prompt threshold at the higher price", async () => {
+    const provider = longPromptProvider([
+      { inputTokens: 100_000, outputTokens: 1000 },
+      { inputTokens: 100_001, outputTokens: 1000 },
+    ]);
+    const session = new Session({ provider });
+
+    await session.send("First", () => {});
+    // At the threshold, the base price: 100,000 × $1 + 1,000 × $5 = $0.105
+    expect(session.cost().dollars).toBeCloseTo(0.105, 10);
+
+    await session.send("Second", () => {});
+    // Over it, every token at the higher price: 100,001 × $2 + 1,000 × $10 = $0.210002
+    expect(session.cost().dollars).toBeCloseTo(0.105 + 0.210002, 10);
   });
 });

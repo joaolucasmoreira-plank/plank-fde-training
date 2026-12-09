@@ -101,6 +101,13 @@ describe("anthropic", () => {
     ]);
   });
 
+  it("prices Haiku prompts over 100K tokens higher", () => {
+    expect(anthropicModels[0].longPrompt).toEqual({
+      over: 100_000,
+      price: { input: 0.5, output: 2.5 },
+    });
+  });
+
   it("passes the text deltas to onText in order", async () => {
     const { fetch } = fakeFetch(replyEvents(["Hel", "lo, ", "world", "!"]));
     const pieces: string[] = [];

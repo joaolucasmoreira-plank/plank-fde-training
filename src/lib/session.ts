@@ -92,7 +92,8 @@ export class Session {
 
   /**
    * The tokens and dollars of every turn, each priced by the model that
-   * answered it, counting replies that came back empty.
+   * answered it at the price for its prompt's length, counting replies that
+   * came back empty.
    */
   cost(): Cost {
     let inputTokens = 0;
@@ -101,9 +102,13 @@ export class Session {
     for (const { model, usage } of [...this.turns, ...this.#empty]) {
       inputTokens += usage.inputTokens;
       outputTokens += usage.outputTokens;
+      const price =
+        model.longPrompt !== undefined &&
+        usage.inputTokens > model.longPrompt.over
+          ? model.longPrompt.price
+          : model.price;
       dollars +=
-        (usage.inputTokens * model.price.input +
-          usage.outputTokens * model.price.output) /
+        (usage.inputTokens * price.input + usage.outputTokens * price.output) /
         1_000_000;
     }
     return { inputTokens, outputTokens, dollars };

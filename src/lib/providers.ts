@@ -6,10 +6,15 @@ import Anthropic from "@anthropic-ai/sdk";
 // this file in Node, outside Next.js, where the alias doesn't resolve.
 import { config } from "./config.ts";
 
-/** A model a provider serves, with its published price in dollars per million tokens. */
+/** A price in dollars per million tokens. */
+export type Price = { input: number; output: number };
+
+/** A model a provider serves, with its published price. */
 export type Model = {
   id: string;
-  price: { input: number; output: number };
+  price: Price;
+  /** A higher price for every token of a reply whose prompt is over a number of input tokens. */
+  longPrompt?: { over: number; price: Price };
 };
 
 /** One message of a conversation. */
@@ -47,8 +52,11 @@ export type Provider = {
 export const defaultMaxTokens = 16_000;
 
 export const anthropicModels = [
-  // Prompts over 100K tokens cost more: $0.50 input and $2.50 output.
-  { id: "claude-haiku-5-5", price: { input: 0.1, output: 0.5 } },
+  {
+    id: "claude-haiku-5-5",
+    price: { input: 0.1, output: 0.5 },
+    longPrompt: { over: 100_000, price: { input: 0.5, output: 2.5 } },
+  },
   { id: "claude-sonnet-5-5", price: { input: 2, output: 10 } },
 ] as const satisfies readonly Model[];
 
