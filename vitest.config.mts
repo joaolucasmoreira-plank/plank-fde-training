@@ -7,8 +7,9 @@ const fromRoot = (path: string) =>
 
 export default defineConfig({
   test: {
-    // The public site runs its own tests.
-    exclude: ["**/node_modules/**", "site/**"],
+    // The public site runs its own tests, and live tests call real APIs, so
+    // only `pnpm test:live` runs them.
+    exclude: ["**/node_modules/**", "site/**", "**/*.live.test.ts"],
     // Each test file gets its own embedded database, held in memory.
     env: { DATABASE_URL: "memory://" },
   },

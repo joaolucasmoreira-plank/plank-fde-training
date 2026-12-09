@@ -40,6 +40,7 @@ Use pnpm only, never npm or yarn.
 - `pnpm lint`: run ESLint.
 - `pnpm typecheck`: generate Next.js route types (`next typegen`), then run `tsc --noEmit`.
 - `pnpm test`: run the Vitest tests once (`vitest run`). Tests sit next to the code they cover, as `*.test.ts(x)`.
+- `pnpm test:live`: run the live tests (`*.live.test.ts`, with `vitest.live.config.mts`), which call the real Anthropic API with `ANTHROPIC_API_KEY` from `.env.local`. Each run costs a fraction of a cent, so `pnpm test`, `pnpm check` and CI leave them out. Run it after changing `src/lib/providers.ts`, the model list or the Anthropic SDK version, and before merging a PR that touches them.
 - `pnpm chat`: chat with WorkBot in the terminal, through a session (`src/lib/session.ts`) that keeps the conversation. Flags `--provider` (`anthropic` or `qwen`), `--model`, `--effort` (Anthropic only), `--temperature` (Qwen only) and `--max-tokens` set the request; `/help` lists the commands to switch models or providers mid-conversation, show or replace the system prompt, and see the cost. Anthropic reads `ANTHROPIC_API_KEY` from `.env.local`, and each reply costs a little. Qwen runs free on this machine through Ollama, set up once with `brew install ollama`, `brew services start ollama` and `ollama pull qwen3.5:9b` (about 6.6 GB); only the terminal chat calls it, never the deployed app.
 - `pnpm format`: format all files with Prettier.
 - `pnpm format:check`: check formatting without changing files.
