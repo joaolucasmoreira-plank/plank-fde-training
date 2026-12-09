@@ -2,7 +2,10 @@
 // history, with slash commands to switch models, change the system prompt and
 // see the cost.
 //
-//   pnpm chat [--provider anthropic] [--model <id>] [--effort low|medium|high] [--max-tokens <n>]
+//   pnpm chat [--provider anthropic|qwen] [--model <id>] [--effort low|medium|high]
+//             [--temperature <0-2>] [--max-tokens <n>]
+//
+// qwen runs on this machine through Ollama: AGENTS.md says how to set it up.
 //
 // The chat script loads .env.local, when it exists, with Node's
 // --env-file-if-exists, and runs with the react-server condition so
@@ -10,7 +13,7 @@
 
 import { createInterface } from "node:readline";
 
-import { anthropic } from "../src/lib/providers.ts";
+import { anthropic, qwen } from "../src/lib/providers.ts";
 import { Session } from "../src/lib/session.ts";
 import {
   FlagError,
@@ -19,7 +22,7 @@ import {
   type Providers,
 } from "./commands.ts";
 
-const providers: Providers = { anthropic: anthropic() };
+const providers: Providers = { anthropic: anthropic(), qwen: qwen() };
 
 let flags;
 try {
@@ -34,6 +37,7 @@ const session = new Session({
   provider: providers[flags.provider],
   model: flags.model,
   effort: flags.effort,
+  temperature: flags.temperature,
   maxTokens: flags.maxTokens,
 });
 
