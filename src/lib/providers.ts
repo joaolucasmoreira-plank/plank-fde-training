@@ -76,9 +76,9 @@ export type AnthropicOptions = {
 
 export function anthropic(options: AnthropicOptions = {}): Provider {
   const apiKey = options.apiKey ?? config.anthropicApiKey;
-  // Without a key the app still runs: only a call to the model fails.
+  // Without a valid key the app still runs: only a call to the model fails.
   const client =
-    apiKey === undefined
+    apiKey === undefined || !apiKey.startsWith("sk-ant-")
       ? undefined
       : new Anthropic({ apiKey, maxRetries: 3, fetch: options.fetch });
 
@@ -87,9 +87,15 @@ export function anthropic(options: AnthropicOptions = {}): Provider {
     models: anthropicModels,
     options: ["effort"],
     async stream(completion, onText) {
-      if (client === undefined) {
+      if (apiKey === undefined) {
         throw new Error(
           "ANTHROPIC_API_KEY is not set. Add it to .env.local, or to the environment, to call Anthropic.",
+        );
+      }
+      if (client === undefined) {
+        // Never echo the value: it is a secret.
+        throw new Error(
+          "ANTHROPIC_API_KEY is malformed. Expected an Anthropic API key, starting with sk-ant-: check it for stray quotes or spaces.",
         );
       }
 

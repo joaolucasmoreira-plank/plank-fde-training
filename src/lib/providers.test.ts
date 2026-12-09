@@ -209,6 +209,39 @@ describe("anthropic", () => {
     ).rejects.toThrow("ANTHROPIC_API_KEY is not set");
     expect(fetch).not.toHaveBeenCalled();
   });
+
+  it("with a malformed key from the environment, fails only on stream, without echoing it", async () => {
+    vi.stubEnv("ANTHROPIC_API_KEY", "notakeysecret");
+    vi.resetModules();
+    const { anthropic: anthropicWithBadKey } = await import("./providers");
+    const { fetch } = fakeFetch(replyEvents(["Hi"]));
+
+    const result = anthropicWithBadKey({ fetch }).stream(
+      { messages: [{ role: "user", content: "Hi" }] },
+      () => {},
+    );
+
+    await expect(result).rejects.toThrow(
+      "ANTHROPIC_API_KEY is malformed. Expected an Anthropic API key, starting with sk-ant-",
+    );
+    await expect(result).rejects.not.toThrow("notakeysecret");
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it.each([" sk-ant-test", '"sk-ant-test"'])(
+    "rejects the passed key %j on stream, and sends nothing",
+    async (apiKey) => {
+      const { fetch } = fakeFetch(replyEvents(["Hi"]));
+
+      await expect(
+        anthropic({ apiKey, fetch }).stream(
+          { messages: [{ role: "user", content: "Hi" }] },
+          () => {},
+        ),
+      ).rejects.toThrow("ANTHROPIC_API_KEY is malformed");
+      expect(fetch).not.toHaveBeenCalled();
+    },
+  );
 });
 
 // A fetch that answers with Ollama's streamed reply: the chunks as given, so a
