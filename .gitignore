@@ -22,7 +22,5 @@ next-env.d.ts
 .pnp
 .pnp.*
 
-# Local loop scripts and timing log (not tracked for now), except the chat
-# script, which is committed
-scripts/*
-!scripts/chat.ts
+# Local loop scripts and timing log (not tracked for now)
+scripts/

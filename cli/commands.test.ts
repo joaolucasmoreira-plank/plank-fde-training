@@ -1,0 +1,180 @@
+import { describe, expect, it, vi } from "vitest";
+
+import type { Provider } from "../src/lib/providers";
+import { Session } from "../src/lib/session";
+import { systemPrompt } from "../src/lib/system-prompt";
+import { FlagError, help, parseFlags, runCommand } from "./commands";
+
+function fakeProvider(name: string, ids: string[]): Provider {
+  return {
+    name,
+    models: ids.map((id) => ({ id, price: { input: 1, output: 5 } })),
+    stream: vi.fn(async (_completion, onText) => {
+      onText("OK");
+      return { inputTokens: 1000, outputTokens: 100 };
+    }),
+  };
+}
+
+const providers = {
+  anthropic: fakeProvider("Anthropic", [
+    "claude-haiku-5-5",
+    "claude-sonnet-5-5",
+  ]),
+  other: fakeProvider("Other", ["other-small"]),
+};
+
+describe("parseFlags", () => {
+  it("defaults to the first provider and leaves the rest to the model", () => {
+    expect(parseFlags([], providers)).toEqual({
+      provider: "anthropic",
+      model: undefined,
+      effort: undefined,
+      maxTokens: undefined,
+    });
+  });
+
+  it("reads every flag", () => {
+    expect(
+      parseFlags(
+        [
+          "--provider",
+          "anthropic",
+          "--model",
+          "claude-sonnet-5-5",
+          "--effort",
+          "low",
+          "--max-tokens=500",
+        ],
+        providers,
+      ),
+    ).toEqual({
+      provider: "anthropic",
+      model: "claude-sonnet-5-5",
+      effort: "low",
+      maxTokens: 500,
+    });
+  });
+
+  it.each([
+    [["--provider", "openai"], "--provider must be one of: anthropic, other."],
+    [
+      ["--model", "gpt-5"],
+      "--model must be one of anthropic's models: claude-haiku-5-5, claude-sonnet-5-5.",
+    ],
+    [
+      ["--provider", "other", "--model", "claude-haiku-5-5"],
+      "--model must be one of other's models: other-small.",
+    ],
+    [["--effort", "extreme"], "--effort must be one of: low, medium, high."],
+    [["--max-tokens=-5"], "--max-tokens must be a whole number of at least 1."],
+    [["--max-tokens", "-5"], "Usage: pnpm chat"],
+    [
+      ["--max-tokens", "0"],
+      "--max-tokens must be a whole number of at least 1.",
+    ],
+    [
+      ["--max-tokens", "1.5"],
+      "--max-tokens must be a whole number of at least 1.",
+    ],
+    [
+      ["--max-tokens", "lots"],
+      "--max-tokens must be a whole number of at least 1.",
+    ],
+    [
+      ["--max-tokens", "99999999999999999999"],
+      "--max-tokens must be a whole number of at least 1.",
+    ],
+    [["--temperature", "0.2"], "Unknown option '--temperature'"],
+    [["Hello"], "Unexpected argument 'Hello'"],
+  ])("rejects %j, saying what's allowed", (args, message) => {
+    expect(() => parseFlags(args, providers)).toThrow(FlagError);
+    expect(() => parseFlags(args, providers)).toThrow(message);
+  });
+});
+
+describe("runCommand", () => {
+  it("lists the models with /model, marking the current one", () => {
+    const session = new Session({ provider: providers.anthropic });
+
+    const { output } = runCommand("/model", session, providers);
+
+    expect(output).toContain("anthropic\n* claude-haiku-5-5");
+    expect(output).toContain("  claude-sonnet-5-5");
+    expect(output).toContain("other\n  other-small");
+  });
+
+  it("switches to another model of the provider with /model <model>", () => {
+    const session = new Session({ provider: providers.anthropic });
+
+    const { output } = runCommand(
+      "/model claude-sonnet-5-5",
+      session,
+      providers,
+    );
+
+    expect(output).toBe("Now using claude-sonnet-5-5 (Anthropic).");
+    expect(session.model.id).toBe("claude-sonnet-5-5");
+  });
+
+  it("switches provider with /model <provider> [model]", () => {
+    const session = new Session({ provider: providers.anthropic });
+
+    runCommand("/model other", session, providers);
+    expect(session.provider).toBe(providers.other);
+    expect(session.model.id).toBe("other-small");
+
+    runCommand("/model anthropic claude-sonnet-5-5", session, providers);
+    expect(session.provider).toBe(providers.anthropic);
+    expect(session.model.id).toBe("claude-sonnet-5-5");
+  });
+
+  it("keeps the current model when /model names one that doesn't exist", () => {
+    const session = new Session({ provider: providers.anthropic });
+
+    expect(runCommand("/model gpt-5", session, providers).output).toBe(
+      'Anthropic has no model "gpt-5". Its models: claude-haiku-5-5, claude-sonnet-5-5.',
+    );
+    expect(runCommand("/model openai gpt-5", session, providers).output).toBe(
+      'No provider "openai". Providers: anthropic, other.',
+    );
+    expect(runCommand("/model constructor", session, providers).output).toBe(
+      'Anthropic has no model "constructor". Its models: claude-haiku-5-5, claude-sonnet-5-5.',
+    );
+    expect(session.model.id).toBe("claude-haiku-5-5");
+  });
+
+  it("shows the system prompt with /system and replaces it with /system <text>", () => {
+    const session = new Session({ provider: providers.anthropic });
+
+    expect(runCommand("/system", session, providers).output).toBe(systemPrompt);
+    runCommand("/system   Answer in French.  ", session, providers);
+    expect(session.system).toBe("Answer in French.");
+  });
+
+  it("reports tokens and dollars with /cost", async () => {
+    const session = new Session({ provider: providers.anthropic });
+    expect(runCommand("/cost", session, providers).output).toBe(
+      "0 turns: 0 input tokens, 0 output tokens, $0.0000",
+    );
+
+    await session.send("Hi", () => {});
+
+    // 1000 × $1 + 100 × $5 per million tokens = $0.0015
+    expect(runCommand("/cost", session, providers).output).toBe(
+      "1 turn: 1000 input tokens, 100 output tokens, $0.0015",
+    );
+  });
+
+  it("lists the commands with /help, ends the chat with /exit and points unknown ones to /help", () => {
+    const session = new Session({ provider: providers.anthropic });
+
+    expect(runCommand("/help", session, providers).output).toBe(help);
+    expect(runCommand("/exit", session, providers)).toMatchObject({
+      exit: true,
+    });
+    expect(runCommand("/quit", session, providers)).toEqual({
+      output: "Unknown command /quit. Try /help.",
+    });
+  });
+});

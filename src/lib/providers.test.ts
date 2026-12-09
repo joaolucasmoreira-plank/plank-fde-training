@@ -101,6 +101,13 @@ describe("anthropic", () => {
     ]);
   });
 
+  it("prices Haiku prompts over 100K tokens higher", () => {
+    expect(anthropicModels[0].longPrompt).toEqual({
+      over: 100_000,
+      price: { input: 0.5, output: 2.5 },
+    });
+  });
+
   it("passes the text deltas to onText in order", async () => {
     const { fetch } = fakeFetch(replyEvents(["Hel", "lo, ", "world", "!"]));
     const pieces: string[] = [];
@@ -165,6 +172,18 @@ describe("anthropic", () => {
       max_tokens: defaultMaxTokens,
     });
     expect(bodies[0]).not.toHaveProperty("system");
+    expect(bodies[0]).not.toHaveProperty("output_config");
+  });
+
+  it("sends the effort as output_config.effort", async () => {
+    const { fetch, bodies } = fakeFetch(replyEvents(["Hi"]));
+
+    await anthropic({ apiKey: "sk-ant-test", fetch }).stream(
+      { messages: [{ role: "user", content: "Hi" }], effort: "low" },
+      () => {},
+    );
+
+    expect(bodies[0]).toMatchObject({ output_config: { effort: "low" } });
   });
 
   it("without an API key, fails only on stream, naming the key, and sends nothing", async () => {

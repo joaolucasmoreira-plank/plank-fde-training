@@ -1,0 +1,223 @@
+import { describe, expect, it, vi } from "vitest";
+
+import type { Completion, Provider, Usage } from "./providers";
+import { Session } from "./session";
+import { systemPrompt } from "./system-prompt";
+
+// A provider that answers each turn with the next reply in the list and
+// records every completion it was asked for. A reply that is an Error fails
+// the turn after streaming a piece of text.
+function fakeProvider(
+  replies: (string | Error)[],
+  usage: Usage = { inputTokens: 1000, outputTokens: 100 },
+) {
+  const completions: Completion[] = [];
+  const provider: Provider = {
+    name: "Fake",
+    models: [
+      { id: "small", price: { input: 1, output: 5 } },
+      { id: "large", price: { input: 10, output: 50 } },
+    ],
+    stream: vi.fn(async (completion, onText) => {
+      completions.push(structuredClone(completion));
+      const reply = replies.shift() ?? "OK";
+      if (reply instanceof Error) {
+        onText("Partial");
+        throw reply;
+      }
+      for (const word of reply.split(/(?<= )/)) onText(word);
+      return usage;
+    }),
+  };
+  return { provider, completions };
+}
+
+// A provider whose one model charges more for prompts over 100K tokens,
+// answering with the usage given for each turn.
+function longPromptProvider(usages: Usage[]): Provider {
+  return {
+    name: "Fake",
+    models: [
+      {
+        id: "small",
+        price: { input: 1, output: 5 },
+        longPrompt: { over: 100_000, price: { input: 2, output: 10 } },
+      },
+    ],
+    stream: vi.fn(async (_completion, onText) => {
+      onText("OK");
+      return usages.shift()!;
+    }),
+  };
+}
+
+describe("Session", () => {
+  it("starts on the provider's first model with WorkBot's system prompt", () => {
+    const { provider } = fakeProvider([]);
+
+    const session = new Session({ provider });
+
+    expect(session.model.id).toBe("small");
+    expect(session.system).toBe(systemPrompt);
+    expect(session.messages).toEqual([]);
+  });
+
+  it("streams the reply and keeps both messages, so the next turn sends the whole conversation", async () => {
+    const { provider, completions } = fakeProvider([
+      "Hello Ana.",
+      "Your name is Ana.",
+    ]);
+    const session = new Session({ provider, effort: "low", maxTokens: 500 });
+    const pieces: string[] = [];
+
+    await session.send("My name is Ana.", (text) => pieces.push(text));
+    await session.send("What's my name?", () => {});
+
+    expect(pieces.join("")).toBe("Hello Ana.");
+    expect(completions[1]).toEqual({
+      model: "small",
+      system: systemPrompt,
+      maxTokens: 500,
+      effort: "low",
+      messages: [
+        { role: "user", content: "My name is Ana." },
+        { role: "assistant", content: "Hello Ana." },
+        { role: "user", content: "What's my name?" },
+      ],
+    });
+    expect(session.messages).toHaveLength(4);
+    expect(session.turns).toHaveLength(2);
+  });
+
+  it("leaves nothing in the history when a turn fails, and passes the error on", async () => {
+    const { provider, completions } = fakeProvider([
+      "Hello.",
+      new Error("overloaded"),
+      "Still here.",
+    ]);
+    const session = new Session({ provider });
+    await session.send("Hi", () => {});
+
+    await expect(session.send("Are you there?", () => {})).rejects.toThrow(
+      "overloaded",
+    );
+
+    expect(session.messages).toEqual([
+      { role: "user", content: "Hi" },
+      { role: "assistant", content: "Hello." },
+    ]);
+    expect(session.turns).toHaveLength(1);
+
+    await session.send("Try again", () => {});
+    expect(completions[2].messages.map((message) => message.content)).toEqual([
+      "Hi",
+      "Hello.",
+      "Try again",
+    ]);
+  });
+
+  it("keeps nothing when the reply has no text", async () => {
+    const { provider } = fakeProvider([""]);
+    const session = new Session({ provider });
+
+    await expect(session.send("Hi", () => {})).rejects.toThrow(
+      "The model sent no text.",
+    );
+    expect(session.messages).toEqual([]);
+    expect(session.turns).toEqual([]);
+    // Its tokens were still billed.
+    expect(session.cost().outputTokens).toBe(100);
+  });
+
+  it("prices a turn by the model that answered it, even if the model changes while it streams", async () => {
+    const { provider } = fakeProvider(["Hello."]);
+    const session = new Session({ provider });
+
+    const turn = session.send("Hi", () => {});
+    session.use(provider, "large");
+    await turn;
+
+    expect(session.turns[0].model.id).toBe("small");
+  });
+
+  it("switches models mid-conversation, sending the same history to the new one", async () => {
+    const { provider, completions } = fakeProvider(["One.", "Two."]);
+    const session = new Session({ provider });
+    await session.send("First", () => {});
+
+    session.use(provider, "large");
+    await session.send("Second", () => {});
+
+    expect(completions.map((completion) => completion.model)).toEqual([
+      "small",
+      "large",
+    ]);
+    expect(completions[1].messages).toHaveLength(3);
+    expect(session.turns.map((turn) => turn.model.id)).toEqual([
+      "small",
+      "large",
+    ]);
+  });
+
+  it("switches to another provider, starting on its first model", async () => {
+    const first = fakeProvider(["One."]);
+    const second = fakeProvider(["Two."]);
+    const session = new Session({ provider: first.provider });
+    await session.send("First", () => {});
+
+    session.use(second.provider);
+    await session.send("Second", () => {});
+
+    expect(second.completions[0].messages).toHaveLength(3);
+    expect(session.provider).toBe(second.provider);
+  });
+
+  it("refuses a model the provider doesn't have, keeping the current one", () => {
+    const { provider } = fakeProvider([]);
+    const session = new Session({ provider });
+
+    expect(() => session.use(provider, "huge")).toThrow(
+      'Fake has no model "huge". Its models: small, large.',
+    );
+    expect(() => new Session({ provider, model: "huge" })).toThrow();
+    expect(session.model.id).toBe("small");
+  });
+
+  it("adds up tokens and dollars, pricing each turn by the model that answered it", async () => {
+    const { provider } = fakeProvider(["One.", "Two."]);
+    const session = new Session({ provider });
+
+    expect(session.cost()).toEqual({
+      inputTokens: 0,
+      outputTokens: 0,
+      dollars: 0,
+    });
+
+    await session.send("First", () => {});
+    session.use(provider, "large");
+    await session.send("Second", () => {});
+
+    // small: 1000 × $1 + 100 × $5 per million = $0.0015
+    // large: 1000 × $10 + 100 × $50 per million = $0.015
+    const cost = session.cost();
+    expect(cost.inputTokens).toBe(2000);
+    expect(cost.outputTokens).toBe(200);
+    expect(cost.dollars).toBeCloseTo(0.0165, 10);
+  });
+
+  it("prices a turn whose prompt is over the model's long-prompt threshold at the higher price", async () => {
+    const provider = longPromptProvider([
+      { inputTokens: 100_000, outputTokens: 1000 },
+      { inputTokens: 100_001, outputTokens: 1000 },
+    ]);
+    const session = new Session({ provider });
+
+    await session.send("First", () => {});
+    // At the threshold, the base price: 100,000 × $1 + 1,000 × $5 = $0.105
+    expect(session.cost().dollars).toBeCloseTo(0.105, 10);
+
+    await session.send("Second", () => {});
+    // Over it, every token at the higher price: 100,001 × $2 + 1,000 × $10 = $0.210002
+    expect(session.cost().dollars).toBeCloseTo(0.105 + 0.210002, 10);
+  });
+});

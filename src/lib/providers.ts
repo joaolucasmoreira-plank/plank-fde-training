@@ -2,18 +2,27 @@ import "server-only";
 
 import Anthropic from "@anthropic-ai/sdk";
 
-// A relative path with its extension, not "@/lib/config": scripts/chat.ts runs
+// A relative path with its extension, not "@/lib/config": cli/chat.ts runs
 // this file in Node, outside Next.js, where the alias doesn't resolve.
 import { config } from "./config.ts";
 
-/** A model a provider serves, with its published price in dollars per million tokens. */
+/** A price in dollars per million tokens. */
+export type Price = { input: number; output: number };
+
+/** A model a provider serves, with its published price. */
 export type Model = {
   id: string;
-  price: { input: number; output: number };
+  price: Price;
+  /** A higher price for every token of a reply whose prompt is over a number of input tokens. */
+  longPrompt?: { over: number; price: Price };
 };
 
 /** One message of a conversation. */
 export type Message = { role: "user" | "assistant"; content: string };
+
+/** How much thinking a reply gets. The model's own default when left out. */
+export const efforts = ["low", "medium", "high"] as const;
+export type Effort = (typeof efforts)[number];
 
 /** What to ask a model. */
 export type Completion = {
@@ -23,6 +32,7 @@ export type Completion = {
   system?: string;
   /** The most tokens the reply may use. 16,000 when left out. */
   maxTokens?: number;
+  effort?: Effort;
 };
 
 /** The tokens one reply used. */
@@ -42,8 +52,11 @@ export type Provider = {
 export const defaultMaxTokens = 16_000;
 
 export const anthropicModels = [
-  // Prompts over 100K tokens cost more: $0.50 input and $2.50 output.
-  { id: "claude-haiku-5-5", price: { input: 0.1, output: 0.5 } },
+  {
+    id: "claude-haiku-5-5",
+    price: { input: 0.1, output: 0.5 },
+    longPrompt: { over: 100_000, price: { input: 0.5, output: 2.5 } },
+  },
   { id: "claude-sonnet-5-5", price: { input: 2, output: 10 } },
 ] as const satisfies readonly Model[];
 
@@ -79,6 +92,9 @@ export function anthropic(options: AnthropicOptions = {}): Provider {
         ...(completion.system === undefined
           ? {}
           : { system: completion.system }),
+        ...(completion.effort === undefined
+          ? {}
+          : { output_config: { effort: completion.effort } }),
       });
       stream.on("text", (text) => onText(text));
 
