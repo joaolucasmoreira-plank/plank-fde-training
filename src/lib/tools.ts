@@ -98,3 +98,59 @@ export function registeredTools({
   if (braveSearchApiKey) tools.push(webSearch(braveSearchApiKey));
   return tools;
 }
+
+/** A tool call a model made, once it has run: what the model sees comes from result and failed. */
+export type ToolCall = {
+  name: string;
+  /** The input as the model sent it, before the schema checked it. */
+  input: unknown;
+  /** The tool's answer, or what went wrong. */
+  result: string;
+  failed: boolean;
+};
+
+/** A tool's input schema as JSON Schema, the format both model APIs take. */
+export function toolSchema(tool: Tool): {
+  type: "object";
+  [key: string]: unknown;
+} {
+  // The $schema key names the draft: the APIs don't need it.
+  const schema: Record<string, unknown> = z.toJSONSchema(tool.input);
+  delete schema.$schema;
+  return { ...schema, type: "object" };
+}
+
+/**
+ * Runs the tool the model asked for, by name, after checking its input with
+ * the tool's schema. Never throws: an unknown tool, invalid input or a tool
+ * that fails comes back as a failed call, so the model sees what went wrong.
+ */
+export async function runTool(
+  tools: readonly Tool[],
+  name: string,
+  input: unknown,
+): Promise<ToolCall> {
+  const failed = (result: string): ToolCall => ({
+    name,
+    input,
+    result,
+    failed: true,
+  });
+
+  const found = tools.find((tool) => tool.name === name);
+  if (found === undefined) {
+    const names = tools.map((tool) => tool.name).join(", ") || "none";
+    return failed(`No tool named "${name}". The tools are: ${names}.`);
+  }
+
+  const parsed = found.input.safeParse(input);
+  if (!parsed.success) {
+    return failed(`Invalid input:\n${z.prettifyError(parsed.error)}`);
+  }
+
+  try {
+    return { name, input, result: await found.run(parsed.data), failed: false };
+  } catch (error) {
+    return failed(error instanceof Error ? error.message : String(error));
+  }
+}

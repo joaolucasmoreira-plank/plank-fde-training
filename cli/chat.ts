@@ -12,13 +12,18 @@
 // src/lib/config.ts's `server-only` import loads its empty build.
 
 import { createInterface } from "node:readline";
+import { styleText } from "node:util";
 
 import { anthropic, qwen } from "../src/lib/providers.ts";
 import { Session } from "../src/lib/session.ts";
+import { registeredTools } from "../src/lib/tools.ts";
+import type { ToolCall } from "../src/lib/tools.ts";
 import {
+  describeCall,
   FlagError,
   parseFlags,
   runCommand,
+  stopNote,
   type Providers,
 } from "./commands.ts";
 
@@ -39,6 +44,7 @@ const session = new Session({
   effort: flags.effort,
   temperature: flags.temperature,
   maxTokens: flags.maxTokens,
+  tools: registeredTools(),
 });
 
 console.log(
@@ -78,8 +84,21 @@ for await (const line of input) {
 
   process.stdout.write("\nworkbot> ");
   try {
-    await session.send(text, (piece) => process.stdout.write(piece));
+    // Whether the cursor sits at the start of a line, so each tool call gets
+    // a line of its own.
+    let lineStart = false;
+    const { stop } = await session.send(text, {
+      text: (piece) => {
+        process.stdout.write(piece);
+        lineStart = piece.endsWith("\n");
+      },
+      tool: (call) => {
+        process.stdout.write(toolLine(call, lineStart));
+        lineStart = true;
+      },
+    });
     process.stdout.write("\n");
+    if (stop !== "done") console.log(dim(stopNote(stop)));
   } catch (error) {
     // The turn left the conversation as it was, so the chat can go on.
     console.error(`\nError: ${(error as Error).message}`);
@@ -89,3 +108,13 @@ for await (const line of input) {
 
 // The input ended (Ctrl+D, or the end of piped text).
 console.log(runCommand("/cost", session, providers).output);
+
+function dim(text: string): string {
+  // Plain text when the output isn't a terminal, such as a pipe or a file.
+  return styleText("dim", text, { stream: process.stdout });
+}
+
+// A tool call as the chat shows it: dimmed, on a line of its own.
+function toolLine(call: ToolCall, lineStart: boolean): string {
+  return `${lineStart ? "" : "\n"}${dim(describeCall(call))}\n`;
+}

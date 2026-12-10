@@ -6,13 +6,34 @@ import {
   anthropicModels,
   defaultMaxTokens,
   contextTokens,
+  maxRounds,
   qwen,
   qwenModels,
 } from "./providers";
+import { calculator, toolSchema, type ToolCall } from "./tools";
+
+// A block of a streamed reply: text in pieces, or a tool call whose input
+// arrives as JSON in pieces, as the Messages API streams it.
+type Block = { text: string[] } | { id: string; name: string; json: string[] };
+
+type ReplyOptions = {
+  stopReason?: Anthropic.StopReason;
+  usage?: { input: number; output: number };
+};
 
 // The events of one streamed reply, as the Messages API sends them. The usage
 // in message_start is a placeholder: the real totals arrive in message_delta.
 function replyEvents(pieces: string[]): Anthropic.RawMessageStreamEvent[] {
+  return messageEvents([{ text: pieces }]);
+}
+
+function messageEvents(
+  blocks: Block[],
+  {
+    stopReason = "end_turn",
+    usage = { input: 25, output: 12 },
+  }: ReplyOptions = {},
+): Anthropic.RawMessageStreamEvent[] {
   return [
     {
       type: "message_start",
@@ -41,28 +62,48 @@ function replyEvents(pieces: string[]): Anthropic.RawMessageStreamEvent[] {
         },
       },
     },
-    {
-      type: "content_block_start",
-      index: 0,
-      content_block: { type: "text", text: "", citations: null },
-    },
-    ...pieces.map((text): Anthropic.RawMessageStreamEvent => ({
-      type: "content_block_delta",
-      index: 0,
-      delta: { type: "text_delta", text },
-    })),
-    { type: "content_block_stop", index: 0 },
+    ...blocks.flatMap((block, index): Anthropic.RawMessageStreamEvent[] => [
+      "text" in block
+        ? {
+            type: "content_block_start",
+            index,
+            content_block: { type: "text", text: "", citations: null },
+          }
+        : {
+            type: "content_block_start",
+            index,
+            content_block: {
+              type: "tool_use",
+              id: block.id,
+              name: block.name,
+              input: {},
+              caller: { type: "direct" },
+            },
+          },
+      ...("text" in block
+        ? block.text.map((text): Anthropic.RawMessageStreamEvent => ({
+            type: "content_block_delta",
+            index,
+            delta: { type: "text_delta", text },
+          }))
+        : block.json.map((partial_json): Anthropic.RawMessageStreamEvent => ({
+            type: "content_block_delta",
+            index,
+            delta: { type: "input_json_delta", partial_json },
+          }))),
+      { type: "content_block_stop", index },
+    ]),
     {
       type: "message_delta",
       delta: {
-        stop_reason: "end_turn",
+        stop_reason: stopReason,
         stop_sequence: null,
         stop_details: null,
         container: null,
       },
       usage: {
-        input_tokens: 25,
-        output_tokens: 12,
+        input_tokens: usage.input,
+        output_tokens: usage.output,
         cache_creation_input_tokens: null,
         cache_read_input_tokens: null,
         output_tokens_details: null,
@@ -73,13 +114,15 @@ function replyEvents(pieces: string[]): Anthropic.RawMessageStreamEvent[] {
   ];
 }
 
-// A fetch that answers every request with the events as a server-sent event
-// stream, and records each request's body.
-function fakeFetch(events: Anthropic.RawMessageStreamEvent[]) {
+// A fetch that answers each request with the next reply's events as a
+// server-sent event stream, the last reply to every request after it, and
+// records each request's body.
+function fakeFetch(...replies: Anthropic.RawMessageStreamEvent[][]) {
   const bodies: Record<string, unknown>[] = [];
   const fetch = vi.fn(
     async (_input: string | URL | Request, init?: RequestInit) => {
       bodies.push(JSON.parse(String(init?.body)));
+      const events = replies.length > 1 ? replies.shift()! : replies[0];
       const sse = events
         .map(
           (event) => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`,
@@ -121,7 +164,7 @@ describe("anthropic", () => {
 
     await anthropic({ apiKey: "sk-ant-test", fetch }).stream(
       { messages: [{ role: "user", content: "Hi" }] },
-      (text) => pieces.push(text),
+      { text: (text) => pieces.push(text) },
     );
 
     expect(pieces).toEqual(["Hel", "lo, ", "world", "!"]);
@@ -130,12 +173,15 @@ describe("anthropic", () => {
   it("resolves with the usage from the final event", async () => {
     const { fetch } = fakeFetch(replyEvents(["Hi"]));
 
-    const usage = await anthropic({ apiKey: "sk-ant-test", fetch }).stream(
+    const reply = await anthropic({ apiKey: "sk-ant-test", fetch }).stream(
       { messages: [{ role: "user", content: "Hi" }] },
-      () => {},
+      { text() {} },
     );
 
-    expect(usage).toEqual({ inputTokens: 25, outputTokens: 12 });
+    expect(reply).toEqual({
+      usage: [{ inputTokens: 25, outputTokens: 12 }],
+      stop: "done",
+    });
   });
 
   it("sends the model, the messages, the token limit and the system prompt", async () => {
@@ -153,7 +199,7 @@ describe("anthropic", () => {
         system: "Be brief.",
         maxTokens: 500,
       },
-      () => {},
+      { text() {} },
     );
 
     expect(fetch).toHaveBeenCalledOnce();
@@ -171,7 +217,7 @@ describe("anthropic", () => {
 
     await anthropic({ apiKey: "sk-ant-test", fetch }).stream(
       { messages: [{ role: "user", content: "Hi" }] },
-      () => {},
+      { text() {} },
     );
 
     expect(bodies[0]).toMatchObject({
@@ -187,7 +233,7 @@ describe("anthropic", () => {
 
     await anthropic({ apiKey: "sk-ant-test", fetch }).stream(
       { messages: [{ role: "user", content: "Hi" }], effort: "low" },
-      () => {},
+      { text() {} },
     );
 
     expect(bodies[0]).toMatchObject({ output_config: { effort: "low" } });
@@ -204,7 +250,7 @@ describe("anthropic", () => {
     await expect(
       provider.stream(
         { messages: [{ role: "user", content: "Hi" }] },
-        () => {},
+        { text() {} },
       ),
     ).rejects.toThrow("ANTHROPIC_API_KEY is not set");
     expect(fetch).not.toHaveBeenCalled();
@@ -218,7 +264,7 @@ describe("anthropic", () => {
 
     const result = anthropicWithBadKey({ fetch }).stream(
       { messages: [{ role: "user", content: "Hi" }] },
-      () => {},
+      { text() {} },
     );
 
     await expect(result).rejects.toThrow(
@@ -236,17 +282,196 @@ describe("anthropic", () => {
       await expect(
         anthropic({ apiKey, fetch }).stream(
           { messages: [{ role: "user", content: "Hi" }] },
-          () => {},
+          { text() {} },
         ),
       ).rejects.toThrow("ANTHROPIC_API_KEY is malformed");
       expect(fetch).not.toHaveBeenCalled();
     },
   );
+
+  describe("with tools", () => {
+    const question = [
+      { role: "user" as const, content: "What is 1234 * 5678?" },
+    ];
+    const calculatorCall = (
+      id: string,
+      json = ['{"expression":', ' "1234 * 5678"}'],
+    ) =>
+      messageEvents(
+        [{ text: ["Let me work it out."] }, { id, name: "calculator", json }],
+        { stopReason: "tool_use", usage: { input: 100, output: 20 } },
+      );
+
+    it("sends each tool's name, description and JSON Schema", async () => {
+      const { fetch, bodies } = fakeFetch(replyEvents(["Hi"]));
+
+      await anthropic({ apiKey: "sk-ant-test", fetch }).stream(
+        { messages: question, tools: [calculator] },
+        { text() {} },
+      );
+
+      expect(bodies[0].tools).toEqual([
+        {
+          name: "calculator",
+          description: calculator.description,
+          input_schema: toolSchema(calculator),
+        },
+      ]);
+    });
+
+    it("runs a call, sends back its tool_result, and streams the answer after it", async () => {
+      const { fetch, bodies } = fakeFetch(
+        calculatorCall("toolu_1"),
+        messageEvents([{ text: ["It's 7,006,652."] }], {
+          usage: { input: 150, output: 10 },
+        }),
+      );
+      const pieces: string[] = [];
+      const calls: ToolCall[] = [];
+
+      const reply = await anthropic({ apiKey: "sk-ant-test", fetch }).stream(
+        { messages: question, tools: [calculator] },
+        {
+          text: (text) => pieces.push(text),
+          tool: (call) => calls.push(call),
+        },
+      );
+
+      expect(calls).toEqual([
+        {
+          name: "calculator",
+          input: { expression: "1234 * 5678" },
+          result: "7006652",
+          failed: false,
+        },
+      ]);
+      expect(pieces).toEqual(["Let me work it out.", "It's 7,006,652."]);
+      expect(bodies).toHaveLength(2);
+      expect(bodies[1].messages).toEqual([
+        ...question,
+        {
+          role: "assistant",
+          content: [
+            { type: "text", text: "Let me work it out.", citations: null },
+            {
+              type: "tool_use",
+              id: "toolu_1",
+              name: "calculator",
+              input: { expression: "1234 * 5678" },
+              caller: { type: "direct" },
+            },
+          ],
+        },
+        {
+          role: "user",
+          content: [
+            {
+              type: "tool_result",
+              tool_use_id: "toolu_1",
+              content: "7006652",
+            },
+          ],
+        },
+      ]);
+      expect(reply).toEqual({
+        usage: [
+          { inputTokens: 100, outputTokens: 20 },
+          { inputTokens: 150, outputTokens: 10 },
+        ],
+        stop: "done",
+      });
+    });
+
+    it("sends a failed call back as an error result, not an exception", async () => {
+      const { fetch, bodies } = fakeFetch(
+        calculatorCall("toolu_1", ['{"expression": "1/0"}']),
+        replyEvents(["You can't divide by zero."]),
+      );
+      const calls: ToolCall[] = [];
+
+      await anthropic({ apiKey: "sk-ant-test", fetch }).stream(
+        { messages: question, tools: [calculator] },
+        { text() {}, tool: (call) => calls.push(call) },
+      );
+
+      expect(calls).toMatchObject([
+        { failed: true, result: "Division by zero." },
+      ]);
+      expect((bodies[1].messages as unknown[]).at(-1)).toEqual({
+        role: "user",
+        content: [
+          {
+            type: "tool_result",
+            tool_use_id: "toolu_1",
+            content: "Division by zero.",
+            is_error: true,
+          },
+        ],
+      });
+    });
+
+    it("runs nothing when the reply is cut off at the token limit inside a call", async () => {
+      const run = vi.spyOn(calculator, "run");
+      const { fetch } = fakeFetch(
+        messageEvents(
+          [{ id: "toolu_1", name: "calculator", json: ['{"expression": "12'] }],
+          { stopReason: "max_tokens" },
+        ),
+      );
+      const tool = vi.fn();
+
+      const reply = await anthropic({ apiKey: "sk-ant-test", fetch }).stream(
+        { messages: question, tools: [calculator] },
+        { text() {}, tool },
+      );
+
+      expect(reply.stop).toBe("cut_off");
+      expect(fetch).toHaveBeenCalledOnce();
+      expect(tool).not.toHaveBeenCalled();
+      expect(run).not.toHaveBeenCalled();
+      run.mockRestore();
+    });
+
+    it("says a plain reply was cut off at the token limit", async () => {
+      const { fetch } = fakeFetch(
+        messageEvents([{ text: ["Once upon"] }], { stopReason: "max_tokens" }),
+      );
+
+      const reply = await anthropic({ apiKey: "sk-ant-test", fetch }).stream(
+        { messages: question },
+        { text() {} },
+      );
+
+      expect(reply.stop).toBe("cut_off");
+    });
+
+    it(`stops after ${maxRounds} requests, without running the last round's calls`, async () => {
+      const { fetch } = fakeFetch(calculatorCall("toolu_1"));
+      const tool = vi.fn();
+
+      const reply = await anthropic({ apiKey: "sk-ant-test", fetch }).stream(
+        { messages: question, tools: [calculator] },
+        { text() {}, tool },
+      );
+
+      expect(fetch).toHaveBeenCalledTimes(maxRounds);
+      expect(tool).toHaveBeenCalledTimes(maxRounds - 1);
+      expect(reply).toEqual({
+        usage: Array(maxRounds).fill({ inputTokens: 100, outputTokens: 20 }),
+        stop: "rounds",
+      });
+    });
+  });
 });
 
 // A fetch that answers with Ollama's streamed reply: the chunks as given, so a
-// test can split a line across two, and records each request.
+// test can split a line across two, and records each request. Given more
+// replies, it answers each request with the next, and the last after that.
 function ollamaFetch(chunks: string[], init: ResponseInit = {}) {
+  return ollamaReplies([chunks], init);
+}
+
+function ollamaReplies(replies: string[][], init: ResponseInit = {}) {
   const requests: { url: string; body: Record<string, unknown> }[] = [];
   const fetch = vi.fn(
     async (input: string | URL | Request, request?: RequestInit) => {
@@ -254,6 +479,7 @@ function ollamaFetch(chunks: string[], init: ResponseInit = {}) {
         url: String(input),
         body: JSON.parse(String(request?.body)),
       });
+      const chunks = replies.length > 1 ? replies.shift()! : replies[0];
       const encoder = new TextEncoder();
       const body = new ReadableStream<Uint8Array>({
         start(controller) {
@@ -267,18 +493,43 @@ function ollamaFetch(chunks: string[], init: ResponseInit = {}) {
   return { fetch, requests };
 }
 
-// Ollama's lines for a reply in pieces, ending with the token counts.
-function ollamaLines(pieces: string[]): string {
+// Ollama's lines for a reply in pieces, then any tool calls on a line of
+// their own, as Ollama sends them, ending with why it stopped and the token
+// counts.
+function ollamaLines(
+  pieces: string[],
+  {
+    toolCalls = [],
+    doneReason = "stop",
+    usage = { input: 42, output: 7 },
+  }: {
+    toolCalls?: { name: string; arguments: unknown }[];
+    doneReason?: string;
+    usage?: { input: number; output: number };
+  } = {},
+): string {
   return [
     ...pieces.map((content) =>
       JSON.stringify({ message: { role: "assistant", content }, done: false }),
     ),
+    ...(toolCalls.length === 0
+      ? []
+      : [
+          JSON.stringify({
+            message: {
+              role: "assistant",
+              content: "",
+              tool_calls: toolCalls.map((fn) => ({ function: fn })),
+            },
+            done: false,
+          }),
+        ]),
     JSON.stringify({
       message: { role: "assistant", content: "" },
       done: true,
-      done_reason: "stop",
-      prompt_eval_count: 42,
-      eval_count: 7,
+      done_reason: doneReason,
+      prompt_eval_count: usage.input,
+      eval_count: usage.output,
     }),
   ]
     .map((line) => `${line}\n`)
@@ -312,7 +563,7 @@ describe("qwen", () => {
         maxTokens: 500,
         temperature: 0.2,
       },
-      () => {},
+      { text() {} },
     );
 
     expect(requests).toEqual([
@@ -339,7 +590,7 @@ describe("qwen", () => {
 
     await qwen({ fetch, host: "http://ollama.test" }).stream(
       { messages: [{ role: "user", content: "Hi" }] },
-      () => {},
+      { text() {} },
     );
 
     expect(requests[0].url).toBe("http://ollama.test/api/chat");
@@ -360,24 +611,27 @@ describe("qwen", () => {
     ]);
     const pieces: string[] = [];
 
-    const usage = await qwen({ fetch }).stream(
+    const reply = await qwen({ fetch }).stream(
       { messages: [{ role: "user", content: "Hi" }] },
-      (text) => pieces.push(text),
+      { text: (text) => pieces.push(text) },
     );
 
     expect(pieces).toEqual(["Hel", "lo, ", "world", "!"]);
-    expect(usage).toEqual({ inputTokens: 42, outputTokens: 7 });
+    expect(reply).toEqual({
+      usage: [{ inputTokens: 42, outputTokens: 7 }],
+      stop: "done",
+    });
   });
 
   it("reads the last line even without a newline after it", async () => {
     const { fetch } = ollamaFetch([ollamaLines(["Hi"]).trimEnd()]);
 
-    const usage = await qwen({ fetch }).stream(
+    const { usage } = await qwen({ fetch }).stream(
       { messages: [{ role: "user", content: "Hi" }] },
-      () => {},
+      { text() {} },
     );
 
-    expect(usage).toEqual({ inputTokens: 42, outputTokens: 7 });
+    expect(usage).toEqual([{ inputTokens: 42, outputTokens: 7 }]);
   });
 
   it("says to start Ollama when nothing answers", async () => {
@@ -388,7 +642,7 @@ describe("qwen", () => {
     await expect(
       qwen({ fetch }).stream(
         { messages: [{ role: "user", content: "Hi" }] },
-        () => {},
+        { text() {} },
       ),
     ).rejects.toThrow(
       "Ollama isn't running at http://localhost:11434. Start it with `ollama serve`",
@@ -404,7 +658,7 @@ describe("qwen", () => {
     await expect(
       qwen({ fetch }).stream(
         { messages: [{ role: "user", content: "Hi" }] },
-        () => {},
+        { text() {} },
       ),
     ).rejects.toThrow(
       "Ollama doesn't have qwen3.5:9b. Download it with `ollama pull qwen3.5:9b`",
@@ -418,7 +672,7 @@ describe("qwen", () => {
     await expect(
       qwen({ fetch: before.fetch }).stream(
         { messages: [{ role: "user", content: "Hi" }] },
-        () => {},
+        { text() {} },
       ),
     ).rejects.toThrow("Ollama answered 500: out of memory");
 
@@ -429,7 +683,7 @@ describe("qwen", () => {
     await expect(
       qwen({ fetch: during.fetch }).stream(
         { messages: [{ role: "user", content: "Hi" }] },
-        () => {},
+        { text() {} },
       ),
     ).rejects.toThrow("Ollama failed: model crashed");
   });
@@ -442,7 +696,7 @@ describe("qwen", () => {
     await expect(
       qwen({ fetch }).stream(
         { messages: [{ role: "user", content: "Hi" }] },
-        () => {},
+        { text() {} },
       ),
     ).rejects.toThrow('Ollama sent a line that isn\'t JSON: {"done":tr');
   });
@@ -455,8 +709,170 @@ describe("qwen", () => {
     await expect(
       qwen({ fetch }).stream(
         { messages: [{ role: "user", content: "Hi" }] },
-        () => {},
+        { text() {} },
       ),
     ).rejects.toThrow("Ollama's reply ended before it was done.");
+  });
+
+  describe("with tools", () => {
+    const question = [
+      { role: "user" as const, content: "What is 1234 * 5678?" },
+    ];
+    const calculatorCall = (expression: unknown = "1234 * 5678") =>
+      ollamaLines(["Let me work it out."], {
+        toolCalls: [{ name: "calculator", arguments: { expression } }],
+        usage: { input: 100, output: 20 },
+      });
+
+    it("sends each tool as a function with its JSON Schema", async () => {
+      const { fetch, requests } = ollamaFetch([ollamaLines(["Hi"])]);
+
+      await qwen({ fetch }).stream(
+        { messages: question, tools: [calculator] },
+        { text() {} },
+      );
+
+      expect(requests[0].body.tools).toEqual([
+        {
+          type: "function",
+          function: {
+            name: "calculator",
+            description: calculator.description,
+            parameters: toolSchema(calculator),
+          },
+        },
+      ]);
+    });
+
+    it("runs a call, sends back a tool message with its result, and streams the answer after it", async () => {
+      const { fetch, requests } = ollamaReplies([
+        [calculatorCall()],
+        [
+          ollamaLines(["It's 7,006,652."], {
+            usage: { input: 150, output: 10 },
+          }),
+        ],
+      ]);
+      const pieces: string[] = [];
+      const calls: ToolCall[] = [];
+
+      const reply = await qwen({ fetch }).stream(
+        { system: "Be brief.", messages: question, tools: [calculator] },
+        {
+          text: (text) => pieces.push(text),
+          tool: (call) => calls.push(call),
+        },
+      );
+
+      expect(calls).toEqual([
+        {
+          name: "calculator",
+          input: { expression: "1234 * 5678" },
+          result: "7006652",
+          failed: false,
+        },
+      ]);
+      expect(pieces).toEqual(["Let me work it out.", "It's 7,006,652."]);
+      expect(requests).toHaveLength(2);
+      expect(requests[1].body.messages).toEqual([
+        { role: "system", content: "Be brief." },
+        ...question,
+        {
+          role: "assistant",
+          content: "Let me work it out.",
+          tool_calls: [
+            {
+              function: {
+                name: "calculator",
+                arguments: { expression: "1234 * 5678" },
+              },
+            },
+          ],
+        },
+        { role: "tool", tool_name: "calculator", content: "7006652" },
+      ]);
+      expect(reply).toEqual({
+        usage: [
+          { inputTokens: 100, outputTokens: 20 },
+          { inputTokens: 150, outputTokens: 10 },
+        ],
+        stop: "done",
+      });
+    });
+
+    it("sends a failed call back as an error in the tool message, not an exception", async () => {
+      const { fetch, requests } = ollamaReplies([
+        [calculatorCall(1234)],
+        [ollamaLines(["Sorry."])],
+      ]);
+      const calls: ToolCall[] = [];
+
+      await qwen({ fetch }).stream(
+        { messages: question, tools: [calculator] },
+        { text() {}, tool: (call) => calls.push(call) },
+      );
+
+      expect(calls).toMatchObject([
+        { failed: true, input: { expression: 1234 } },
+      ]);
+      expect((requests[1].body.messages as unknown[]).at(-1)).toEqual({
+        role: "tool",
+        tool_name: "calculator",
+        content: `Error: ${calls[0].result}`,
+      });
+    });
+
+    it("runs nothing when the reply is cut off at the token limit", async () => {
+      const run = vi.spyOn(calculator, "run");
+      const { fetch } = ollamaFetch([
+        ollamaLines([], {
+          toolCalls: [{ name: "calculator", arguments: { expression: "12" } }],
+          doneReason: "length",
+        }),
+      ]);
+      const tool = vi.fn();
+
+      const reply = await qwen({ fetch }).stream(
+        { messages: question, tools: [calculator] },
+        { text() {}, tool },
+      );
+
+      expect(reply.stop).toBe("cut_off");
+      expect(fetch).toHaveBeenCalledOnce();
+      expect(tool).not.toHaveBeenCalled();
+      expect(run).not.toHaveBeenCalled();
+      run.mockRestore();
+    });
+
+    it("runs the calls of a reply whose last line has no done_reason", async () => {
+      const lines = calculatorCall().replace(',"done_reason":"stop"', "");
+      expect(lines).not.toContain("done_reason");
+      const { fetch } = ollamaReplies([[lines], [ollamaLines(["Done."])]]);
+      const tool = vi.fn();
+
+      await qwen({ fetch }).stream(
+        { messages: question, tools: [calculator] },
+        { text() {}, tool },
+      );
+
+      expect(tool).toHaveBeenCalledOnce();
+    });
+
+    it(`stops after ${maxRounds} requests, without running the last round's calls`, async () => {
+      const { fetch } = ollamaFetch([calculatorCall()]);
+      const tool = vi.fn();
+
+      const reply = await qwen({ fetch }).stream(
+        { messages: question, tools: [calculator] },
+        { text() {}, tool },
+      );
+
+      expect(fetch).toHaveBeenCalledTimes(maxRounds);
+      expect(tool).toHaveBeenCalledTimes(maxRounds - 1);
+      expect(reply).toEqual({
+        usage: Array(maxRounds).fill({ inputTokens: 100, outputTokens: 20 }),
+        stop: "rounds",
+      });
+    });
   });
 });

@@ -2,11 +2,22 @@
 // prompt, the messages so far and the tokens each turn used. cli/chat.ts runs
 // this file in Node, outside Next.js, so it imports by relative path.
 
-import type { Effort, Message, Model, Provider, Usage } from "./providers.ts";
+import type {
+  Effort,
+  Message,
+  Model,
+  Provider,
+  Reply,
+  Usage,
+} from "./providers.ts";
 import { systemPrompt } from "./system-prompt.ts";
+import type { Tool, ToolCall } from "./tools.ts";
 
-/** One question and its reply, with the model that answered and what it used. */
-export type Turn = { provider: string; model: Model; usage: Usage };
+/**
+ * One question and its reply, with the model that answered and what each of
+ * its requests used: one, or more when the model called tools.
+ */
+export type Turn = { provider: string; model: Model; usage: Usage[] };
 
 /** What a conversation has used so far. */
 export type Cost = {
@@ -24,6 +35,14 @@ export type SessionOptions = {
   maxTokens?: number;
   effort?: Effort;
   temperature?: number;
+  /** The tools the model may call. None when left out. */
+  tools?: readonly Tool[];
+};
+
+/** What the session reports while a reply streams. */
+export type TurnEvents = {
+  text(delta: string): void;
+  tool?(call: ToolCall): void;
 };
 
 export class Session {
@@ -33,6 +52,7 @@ export class Session {
   maxTokens: number | undefined;
   effort: Effort | undefined;
   temperature: number | undefined;
+  readonly tools: readonly Tool[];
   readonly messages: Message[] = [];
   readonly turns: Turn[] = [];
   // Replies that came back with no text: they keep nothing in the
@@ -46,6 +66,7 @@ export class Session {
     this.maxTokens = options.maxTokens;
     this.effort = options.effort;
     this.temperature = options.temperature;
+    this.tools = options.tools ?? [];
   }
 
   /** Switches the provider and model for the turns that follow; the conversation carries over. */
@@ -56,18 +77,25 @@ export class Session {
   }
 
   /**
-   * Sends text with the whole conversation so far and streams the reply to
-   * onText. Both messages are kept only when the reply arrives in full: a turn
-   * that fails leaves the conversation as it was, and its error reaches the caller.
+   * Sends text with the whole conversation so far, streams the reply's text
+   * and tool calls to events, and resolves with how it ended. The conversation
+   * keeps the question and the reply's text, not the tool calls in between.
+   * Both are kept only when the reply arrives: a turn that fails leaves the
+   * conversation as it was, and its error reaches the caller.
    */
-  async send(text: string, onText: (text: string) => void): Promise<Usage> {
+  async send(text: string, events: TurnEvents): Promise<Reply> {
     // The provider and model that answer this turn, even if use() runs
     // while the reply streams.
     const { provider, model } = this;
     const question: Message = { role: "user", content: text };
     let reply = "";
+    // Text after a tool call starts a new paragraph in the kept reply, as the
+    // tool call's line split it in the chat.
+    let afterTool = false;
+    // The tools that ran, in order, for a reply that is only tool calls.
+    const called: string[] = [];
 
-    const usage = await provider.stream(
+    const { usage, stop } = await provider.stream(
       {
         messages: [...this.messages, question],
         model: model.id,
@@ -79,12 +107,27 @@ export class Session {
         ...(provider.options.includes("temperature")
           ? { temperature: this.temperature }
           : {}),
+        ...(this.tools.length === 0 ? {} : { tools: this.tools }),
       },
-      (piece) => {
-        reply += piece;
-        onText(piece);
+      {
+        text: (piece) => {
+          if (afterTool && reply !== "") reply += "\n\n";
+          afterTool = false;
+          reply += piece;
+          events.text(piece);
+        },
+        tool: (call) => {
+          afterTool = true;
+          called.push(call.name);
+          events.tool?.(call);
+        },
       },
     );
+    // A reply that only called tools still did something, such as saving a
+    // note, so it stays in the conversation, saying which tools ran.
+    if (reply === "" && called.length > 0) {
+      reply = `(Called ${called.join(", ")}, with no reply.)`;
+    }
     // The API refuses an empty assistant message, so keeping one would break
     // every later turn.
     const turn = { provider: provider.name, model, usage };
@@ -95,7 +138,7 @@ export class Session {
 
     this.messages.push(question, { role: "assistant", content: reply });
     this.turns.push(turn);
-    return usage;
+    return { usage, stop };
   }
 
   /** The names of the providers that have answered, counting replies that came back empty. */
@@ -105,8 +148,8 @@ export class Session {
   }
 
   /**
-   * The tokens and dollars of every turn, each priced by the model that
-   * answered it at the price for its prompt's length, counting replies that
+   * The tokens and dollars of every turn, each request priced by the model
+   * that answered it at the price for its prompt's length, counting replies that
    * came back empty. Only the turns of the provider named, when one is.
    */
   cost(provider?: string): Cost {
@@ -115,17 +158,20 @@ export class Session {
     let dollars = 0;
     for (const turn of [...this.turns, ...this.#empty]) {
       if (provider !== undefined && turn.provider !== provider) continue;
-      const { model, usage } = turn;
-      inputTokens += usage.inputTokens;
-      outputTokens += usage.outputTokens;
-      const price =
-        model.longPrompt !== undefined &&
-        usage.inputTokens > model.longPrompt.over
-          ? model.longPrompt.price
-          : model.price;
-      dollars +=
-        (usage.inputTokens * price.input + usage.outputTokens * price.output) /
-        1_000_000;
+      const { model } = turn;
+      for (const usage of turn.usage) {
+        inputTokens += usage.inputTokens;
+        outputTokens += usage.outputTokens;
+        const price =
+          model.longPrompt !== undefined &&
+          usage.inputTokens > model.longPrompt.over
+            ? model.longPrompt.price
+            : model.price;
+        dollars +=
+          (usage.inputTokens * price.input +
+            usage.outputTokens * price.output) /
+          1_000_000;
+      }
     }
     return { inputTokens, outputTokens, dollars };
   }
