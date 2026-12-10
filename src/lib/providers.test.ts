@@ -184,6 +184,60 @@ describe("anthropic", () => {
     });
   });
 
+  it("reports the usage so far when a reply fails partway, then passes the error on", async () => {
+    // The reply starts, sends some text, then the API sends an error event
+    // in place of the rest.
+    const [start, ...rest] = replyEvents(["Hel", "lo"]);
+    if (start.type !== "message_start") throw new Error("not message_start");
+    start.message.usage.input_tokens = 25;
+    const partial = [start, ...rest.slice(0, 3)];
+    const fetch = vi.fn(async () => {
+      const sse = [
+        ...partial.map(
+          (event) => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`,
+        ),
+        `event: error\ndata: ${JSON.stringify({ type: "error", error: { type: "overloaded_error", message: "Overloaded" } })}\n\n`,
+      ].join("");
+      return new Response(sse, {
+        headers: { "content-type": "text/event-stream" },
+      });
+    });
+    const pieces: string[] = [];
+    const usage = vi.fn();
+
+    await expect(
+      anthropic({ apiKey: "sk-ant-test", fetch }).stream(
+        { messages: [{ role: "user", content: "Hi" }] },
+        { text: (text) => pieces.push(text), usage },
+      ),
+    ).rejects.toThrow("Overloaded");
+
+    expect(pieces).toEqual(["Hel", "lo"]);
+    expect(usage).toHaveBeenCalledExactlyOnceWith({
+      inputTokens: 25,
+      outputTokens: 1,
+    });
+  });
+
+  it("reports no usage when a reply fails before it starts", async () => {
+    const fetch = vi.fn(
+      async () =>
+        new Response(
+          `event: error\ndata: ${JSON.stringify({ type: "error", error: { type: "overloaded_error", message: "Overloaded" } })}\n\n`,
+          { headers: { "content-type": "text/event-stream" } },
+        ),
+    );
+    const usage = vi.fn();
+
+    await expect(
+      anthropic({ apiKey: "sk-ant-test", fetch }).stream(
+        { messages: [{ role: "user", content: "Hi" }] },
+        { text() {}, usage },
+      ),
+    ).rejects.toThrow("Overloaded");
+    expect(usage).not.toHaveBeenCalled();
+  });
+
   it("sends the model, the messages, the token limit and the system prompt", async () => {
     const { fetch, bodies } = fakeFetch(replyEvents(["Hi"]));
     const messages = [

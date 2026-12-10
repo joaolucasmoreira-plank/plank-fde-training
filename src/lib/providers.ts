@@ -157,8 +157,23 @@ export function anthropic(options: AnthropicOptions = {}): Provider {
         });
         stream.on("text", (text) => events.text(text));
 
-        // The final message carries the usage from the last message_delta event.
-        const message = await stream.finalMessage();
+        let message: Anthropic.Message;
+        try {
+          // The final message carries the usage from the last message_delta event.
+          message = await stream.finalMessage();
+        } catch (error) {
+          // A reply that fails after it started was billed for what the API
+          // reported so far: its whole prompt, from message_start, and the
+          // output tokens of the last message_delta, if any arrived.
+          const partial = stream.currentMessage?.usage;
+          if (partial !== undefined) {
+            events.usage?.({
+              inputTokens: partial.input_tokens,
+              outputTokens: partial.output_tokens,
+            });
+          }
+          throw error;
+        }
         const spent = {
           inputTokens: message.usage.input_tokens,
           outputTokens: message.usage.output_tokens,
