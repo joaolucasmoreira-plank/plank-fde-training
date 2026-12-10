@@ -106,6 +106,25 @@ describe("submitRequest", () => {
     expect(await listRequests()).toEqual([]);
   });
 
+  it("refuses a null character in the title or details, which Postgres can't store", async () => {
+    const values = {
+      ...valid,
+      title: "Badge\0printer",
+      details: "Feed\0error",
+    };
+
+    const state = await submitRequest({}, form(values));
+
+    expect(state).toEqual({
+      errors: {
+        title: "Remove the null character.",
+        details: "Remove the null character.",
+      },
+      values,
+    });
+    expect(await listRequests()).toEqual([]);
+  });
+
   it("asks for a title and details when they are missing", async () => {
     const state = await submitRequest({}, form({}));
 
@@ -261,6 +280,19 @@ describe("editRequest", () => {
     });
     expect(redirect).not.toHaveBeenCalled();
     expect(track).not.toHaveBeenCalled();
+    expect(await getRequest(request.id)).toEqual(request);
+  });
+
+  it("refuses a null character in the details and changes nothing", async () => {
+    const request = await createRequest(valid);
+    const values = { ...edited, details: "Now\0on the second label." };
+
+    const state = await editRequest(request.id, {}, form(values));
+
+    expect(state).toEqual({
+      errors: { details: "Remove the null character." },
+      values,
+    });
     expect(await getRequest(request.id)).toEqual(request);
   });
 

@@ -112,6 +112,19 @@ describe("/api/requests", () => {
     expect(GetRequestsResponse.parse(await list.json()).requests).toEqual([]);
   });
 
+  it("POST answers 400 to a null character, which Postgres can't store, and saves nothing", async () => {
+    const response = await post({ ...valid, title: "Badge\u0000printer" });
+
+    expect(response.status).toBe(400);
+    const body = InvalidRequestResponse.parse(await response.json());
+    expect(body.issues).toEqual([
+      { path: ["title"], message: "Remove the null character." },
+    ]);
+
+    const list = await GET(new Request(url));
+    expect(GetRequestsResponse.parse(await list.json()).requests).toEqual([]);
+  });
+
   it("POST answers 400 to malformed JSON", async () => {
     const response = await post("{");
 
