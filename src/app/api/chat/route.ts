@@ -24,6 +24,13 @@ const MAX_BODY_BYTES = 256 * 1024;
 
 const noStore = { "Cache-Control": "no-store" };
 
+/**
+ * The most seconds one reply may stream, tool rounds included, on Vercel. The
+ * route sets no `runtime`, so it runs on Node.js, which the SDKs and the
+ * database driver need.
+ */
+export const maxDuration = 60;
+
 /** Counts this reply against the person's limit, or the answer refusing it. */
 async function refusedByLimit(email: string): Promise<Response | undefined> {
   let result;
