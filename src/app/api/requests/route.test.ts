@@ -169,7 +169,10 @@ describe("/api/requests", () => {
   });
 
   describe("when the database doesn't answer", () => {
-    const down = new Error("connect ECONNREFUSED 10.0.0.5:5432");
+    const down = Object.assign(
+      new Error("connect ECONNREFUSED 10.0.0.5:5432"),
+      { code: "ECONNREFUSED" },
+    );
 
     beforeEach(() => {
       vi.spyOn(console, "error").mockImplementation(() => {});
@@ -211,6 +214,35 @@ describe("/api/requests", () => {
         "The requests API couldn't reach the database:",
         down.message,
       );
+    });
+
+    it("logs each address a refused connection to localhost tried", async () => {
+      const refused = (address: string) =>
+        Object.assign(new Error(`connect ECONNREFUSED ${address}`), {
+          code: "ECONNREFUSED",
+        });
+      vi.mocked(listRequests).mockRejectedValueOnce(
+        new AggregateError([refused("::1:5432"), refused("127.0.0.1:5432")]),
+      );
+
+      const response = await GET(new Request(url));
+
+      expect(response.status).toBe(503);
+      expect(console.error).toHaveBeenCalledWith(
+        "The requests API couldn't reach the database:",
+        "connect ECONNREFUSED ::1:5432; connect ECONNREFUSED 127.0.0.1:5432",
+      );
+    });
+
+    it("rethrows an error from a database that answered, so Next.js answers 500, not 503", async () => {
+      const missingColumn = Object.assign(
+        new Error('column "team" does not exist'),
+        { severity: "ERROR", code: "42703" },
+      );
+      vi.mocked(createRequest).mockRejectedValueOnce(missingColumn);
+
+      await expect(post(valid)).rejects.toBe(missingColumn);
+      expect(console.error).not.toHaveBeenCalled();
     });
 
     it("rethrows a stored row the schema refuses, so Next.js answers 500, not 503", async () => {

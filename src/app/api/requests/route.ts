@@ -1,6 +1,7 @@
 import { connection } from "next/server";
-import { z } from "zod";
+import type { z } from "zod";
 
+import { databaseUnavailable, reasonOf } from "@/lib/db";
 import { createRequest, listRequests } from "@/lib/requests/store";
 
 import {
@@ -42,10 +43,10 @@ function refuse(status: 413 | 415, error: string) {
 }
 
 /**
- * Runs a read or write on the store, or answers 503 when the database fails.
- * The reason is logged on the server, as its message only, and kept out of the
- * answer. A stored row the schema refuses is a bug, not an outage, so its
- * ZodError still ends as a 500.
+ * Runs a read or write on the store, or answers 503 when the database didn't
+ * answer. The reason is logged on the server and kept out of the answer. Any
+ * other error, such as bad SQL or a stored row the schema refuses, is a bug,
+ * so it's rethrown and ends as a 500.
  */
 async function withDatabase<T>(
   work: () => Promise<T>,
@@ -53,10 +54,10 @@ async function withDatabase<T>(
   try {
     return { ok: true, value: await work() };
   } catch (error) {
-    if (error instanceof z.ZodError) throw error;
+    if (!databaseUnavailable(error)) throw error;
     console.error(
       "The requests API couldn't reach the database:",
-      error instanceof Error ? error.message : String(error),
+      reasonOf(error),
     );
     return {
       ok: false,

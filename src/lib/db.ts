@@ -88,12 +88,49 @@ export async function query<T extends Row = Row>(
  * an AggregateError with an empty message, holding one error per address
  * tried (IPv6 and IPv4).
  */
-function reasonOf(error: unknown): string {
+export function reasonOf(error: unknown): string {
   if (error instanceof AggregateError && error.errors.length > 0) {
     return error.errors.map(reasonOf).join("; ");
   }
   if (error instanceof Error) return error.message || error.name;
   return String(error);
+}
+
+// Network errors from Node, and the ones the postgres client raises itself,
+// that mean the server can't be reached.
+const unreachableCodes = new Set([
+  "ECONNREFUSED",
+  "ECONNRESET",
+  "ETIMEDOUT",
+  "ENOTFOUND",
+  "EAI_AGAIN",
+  "EHOSTUNREACH",
+  "ENETUNREACH",
+  "EPIPE",
+  "CONNECT_TIMEOUT",
+  "CONNECTION_CLOSED",
+  "CONNECTION_DESTROYED",
+  "CONNECTION_ENDED",
+]);
+
+/**
+ * Whether an error from `query` means the database didn't answer, so a route
+ * should answer 503, rather than a bug a 500 should show. An error Postgres
+ * sent back means it answered, unless its SQLSTATE is a connection failure
+ * (class 08), a lack of resources such as connections (53), or a server that
+ * is shutting down or not accepting connections yet (57P01 to 57P03).
+ */
+export function databaseUnavailable(error: unknown): boolean {
+  if (error instanceof AggregateError) {
+    return error.errors.length > 0 && error.errors.every(databaseUnavailable);
+  }
+  if (!(error instanceof Error)) return false;
+  const code = (error as { code?: unknown }).code;
+  if (typeof code !== "string") return false;
+  if ("severity" in error) {
+    return /^(08|53)/.test(code) || /^57P0[123]$/.test(code);
+  }
+  return unreachableCodes.has(code);
 }
 
 // The `select 1` a health check is waiting on, if any.
