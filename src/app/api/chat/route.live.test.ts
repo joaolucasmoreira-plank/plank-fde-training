@@ -16,6 +16,15 @@ vi.mock("@/lib/config", async (importOriginal) => {
   };
 });
 
+// Signed in: the live test checks the model, not the sign-in.
+vi.mock("@/lib/auth", () => ({
+  currentUser: async () => ({
+    email: "live@example.com",
+    name: "Live",
+    admin: false,
+  }),
+}));
+
 it("streams a calculator call from the real small model, then its answer", async () => {
   const response = await POST(
     new Request("http://localhost/api/chat", {

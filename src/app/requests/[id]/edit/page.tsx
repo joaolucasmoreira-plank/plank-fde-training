@@ -6,6 +6,7 @@ import { connection } from "next/server";
 import { Suspense } from "react";
 
 import { RequestForm } from "@/components/request-form";
+import { currentUser, requireUser } from "@/lib/auth";
 import { editRequest } from "@/lib/requests/actions";
 import { getRequest } from "@/lib/requests/store";
 
@@ -13,6 +14,8 @@ export async function generateMetadata({
   params,
 }: PageProps<"/requests/[id]/edit">): Promise<Metadata> {
   await connection();
+  // Signed out, the title would say what the request is.
+  if (!(await currentUser())) return { title: "Edit request" };
   const request = await getRequest((await params).id);
   return request
     ? { title: `Edit ${request.title}`, description: "Edit a WorkBot request." }
@@ -28,8 +31,10 @@ async function EditContent({
 }: {
   params: PageProps<"/requests/[id]/edit">["params"];
 }) {
+  const { id: requestId } = await params;
+  await requireUser(`/requests/${encodeURIComponent(requestId)}/edit`);
   await connection();
-  const request = await getRequest((await params).id);
+  const request = await getRequest(requestId);
   if (!request) notFound();
   const { id, title, details, team, priority } = request;
 

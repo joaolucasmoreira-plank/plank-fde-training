@@ -1,5 +1,6 @@
 import { type NextRequest, NextResponse } from "next/server";
 
+import { isGuardedPath, SESSION_COOKIE, signInUrl } from "@/lib/auth-paths";
 import { isPolicySlug } from "@/lib/policy-slugs";
 import { isVisitorId, VISITOR_COOKIE } from "@/lib/visitor";
 
@@ -29,6 +30,10 @@ function policySlugOf(request: NextRequest): string | undefined {
  * Also answers an unknown /policies/<slug> with a 404 status. The page shows
  * the not-found UI on its own, but with Cache Components it has already sent
  * a 200 by then.
+ *
+ * Sends a visit to a request or admin page without a session cookie to sign
+ * in first, with a real redirect for the same reason. Only a quick look at
+ * the cookie: each page still checks the session itself (src/lib/auth.ts).
  */
 export function proxy(request: NextRequest) {
   const visitor = isVisitorId(request.cookies.get(VISITOR_COOKIE)?.value)
@@ -38,14 +43,21 @@ export function proxy(request: NextRequest) {
   if (visitor) request.cookies.set(VISITOR_COOKIE, visitor);
   const init = { request: { headers: request.headers } };
 
+  const { pathname, search } = request.nextUrl;
   const slug = policySlugOf(request);
   const response =
-    slug !== undefined && !isPolicySlug(slug)
-      ? NextResponse.rewrite(new URL("/_not-found", request.url), {
-          ...init,
-          status: 404,
-        })
-      : NextResponse.next(init);
+    isGuardedPath(pathname) &&
+    (request.method === "GET" || request.method === "HEAD") &&
+    !request.cookies.has(SESSION_COOKIE)
+      ? NextResponse.redirect(
+          new URL(signInUrl(pathname + search), request.url),
+        )
+      : slug !== undefined && !isPolicySlug(slug)
+        ? NextResponse.rewrite(new URL("/_not-found", request.url), {
+            ...init,
+            status: 404,
+          })
+        : NextResponse.next(init);
 
   if (visitor) {
     response.cookies.set({

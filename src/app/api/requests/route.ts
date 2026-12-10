@@ -1,5 +1,6 @@
 import { connection } from "next/server";
 
+import { currentUser } from "@/lib/auth";
 import { databaseUnavailable, reasonOf } from "@/lib/db";
 import { invalid, readJson } from "@/lib/json-body";
 import { createRequest, listRequests } from "@/lib/requests/store";
@@ -9,6 +10,7 @@ import {
   PostRequestsRequest,
   type GetRequestsResponse,
   type PostRequestsResponse,
+  type UnauthorizedRequestsResponse,
   type UnavailableRequestsResponse,
 } from "./types";
 
@@ -46,9 +48,18 @@ async function withDatabase<T>(
   }
 }
 
+/** The 401 for a request without a signed-in, allowed person. */
+function unauthorized(): Response {
+  return Response.json(
+    { error: "Sign in first" } satisfies UnauthorizedRequestsResponse,
+    { status: 401, headers: noStore },
+  );
+}
+
 export async function GET(request: Request) {
   // Never prerendered: the list changes with every new request.
   await connection();
+  if (!(await currentUser())) return unauthorized();
 
   const query = Object.fromEntries(new URL(request.url).searchParams);
   const parsed = GetRequestsRequest.safeParse(query);
@@ -64,6 +75,7 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
+  if (!(await currentUser())) return unauthorized();
   const json = await readJson(request, MAX_BODY_BYTES);
   if (!json.ok) return json.response;
 

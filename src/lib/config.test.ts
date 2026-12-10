@@ -145,3 +145,98 @@ describe("config.chatModel", () => {
     },
   );
 });
+
+describe("config.neonAuth", () => {
+  const url = "https://ep-example.neonauth.us-east-2.aws.neon.tech/neondb/auth";
+  const secret = "s".repeat(32);
+
+  it("is undefined when neither setting is set", async () => {
+    vi.stubEnv("NEON_AUTH_BASE_URL", "");
+    vi.stubEnv("NEON_AUTH_COOKIE_SECRET", "");
+
+    expect((await loadConfig()).neonAuth).toBeUndefined();
+  });
+
+  it("holds the URL and the secret when both are set", async () => {
+    vi.stubEnv("NEON_AUTH_BASE_URL", url);
+    vi.stubEnv("NEON_AUTH_COOKIE_SECRET", secret);
+
+    expect((await loadConfig()).neonAuth).toEqual({
+      baseUrl: url,
+      cookieSecret: secret,
+    });
+  });
+
+  it.each([
+    ["NEON_AUTH_BASE_URL", url],
+    ["NEON_AUTH_COOKIE_SECRET", secret],
+  ])("refuses %s without the other", async (name, value) => {
+    vi.stubEnv("NEON_AUTH_BASE_URL", "");
+    vi.stubEnv("NEON_AUTH_COOKIE_SECRET", "");
+    vi.stubEnv(name, value);
+
+    await expect(loadConfig()).rejects.toThrow(
+      "Set both NEON_AUTH_BASE_URL and NEON_AUTH_COOKIE_SECRET, or neither.",
+    );
+  });
+
+  it.each(["http://neon.example/auth", "neon.example/auth"])(
+    "refuses the URL %s",
+    async (value) => {
+      vi.stubEnv("NEON_AUTH_BASE_URL", value);
+      vi.stubEnv("NEON_AUTH_COOKIE_SECRET", secret);
+
+      await expect(loadConfig()).rejects.toThrow(
+        "Invalid NEON_AUTH_BASE_URL. Expected an https URL.",
+      );
+    },
+  );
+
+  it("refuses a secret under 32 characters, never echoing it", async () => {
+    vi.stubEnv("NEON_AUTH_BASE_URL", url);
+    vi.stubEnv("NEON_AUTH_COOKIE_SECRET", "hunter2-short");
+
+    await expect(loadConfig()).rejects.toThrow(
+      "Invalid NEON_AUTH_COOKIE_SECRET. Expected 32 characters or more.",
+    );
+    await expect(loadConfig()).rejects.not.toThrow("hunter2");
+  });
+});
+
+describe.each([
+  ["allowedEmails", "AUTH_ALLOWED_EMAILS"],
+  ["adminEmails", "ADMIN_EMAILS"],
+] as const)("config.%s", (key, name) => {
+  it(`is empty when ${name} is unset or blank`, async () => {
+    vi.stubEnv(name, " ");
+
+    expect((await loadConfig())[key]).toEqual([]);
+  });
+
+  it("takes emails and @domains, trimmed and lowercased", async () => {
+    vi.stubEnv(name, " Ana@Example.com , @Plank.example ");
+
+    expect((await loadConfig())[key]).toEqual([
+      "ana@example.com",
+      "@plank.example",
+    ]);
+  });
+
+  it("skips the empty entry a trailing or doubled comma leaves", async () => {
+    vi.stubEnv(name, "ana@example.com,, @plank.example,");
+
+    expect((await loadConfig())[key]).toEqual([
+      "ana@example.com",
+      "@plank.example",
+    ]);
+  });
+
+  it.each(["ana", "example.com", "ana@example", "a@b@example.com", "ana@"])(
+    "refuses the entry %s, naming the setting",
+    async (entry) => {
+      vi.stubEnv(name, entry);
+
+      await expect(loadConfig()).rejects.toThrow(`Invalid ${name} entry`);
+    },
+  );
+});

@@ -1,3 +1,4 @@
+import type { User } from "@/lib/auth";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -6,6 +7,15 @@ import { query } from "@/lib/db";
 import { createRequest } from "@/lib/requests/store";
 
 vi.mock("next/server", () => ({ connection: vi.fn(async () => {}) }));
+
+const requireAdmin = vi.hoisted(() =>
+  vi.fn<(path: string) => Promise<User>>(async () => ({
+    email: "ada@example.com",
+    name: "Ada",
+    admin: true,
+  })),
+);
+vi.mock("@/lib/auth", () => ({ requireAdmin }));
 
 const render = async () => renderToStaticMarkup(await AdminOverview());
 
@@ -26,6 +36,16 @@ beforeEach(async () => {
 });
 
 describe("AdminOverview", () => {
+  it("checks the visitor is an admin before reading any request", async () => {
+    requireAdmin.mockRejectedValueOnce(
+      new Error("NEXT_HTTP_ERROR_FALLBACK;404"),
+    );
+    await createRequest({ title: "Private", details: "Details" });
+
+    await expect(render()).rejects.toThrow("NEXT_HTTP_ERROR_FALLBACK;404");
+    expect(requireAdmin).toHaveBeenLastCalledWith("/admin/overview");
+  });
+
   it("shows 0 for every status before any request", async () => {
     const markup = await render();
 

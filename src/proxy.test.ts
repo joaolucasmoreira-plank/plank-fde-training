@@ -40,7 +40,7 @@ describe("proxy", () => {
 
   describe("the visitor cookie", () => {
     it("gives a new visitor a random id, for a year", () => {
-      const response = visit("/requests/new");
+      const response = visit("/policies");
       const cookie = response.cookies.get("visitor");
 
       expect(isVisitorId(cookie?.value)).toBe(true);
@@ -62,14 +62,14 @@ describe("proxy", () => {
     });
 
     it("keeps the id a visitor already has", () => {
-      const response = visit("/requests", { cookie: `visitor=${visitorId}` });
+      const response = visit("/policies", { cookie: `visitor=${visitorId}` });
 
       expect(response.cookies.get("visitor")).toBeUndefined();
       expect(response.status).toBe(200);
     });
 
     it("replaces a cookie that isn't a random id", () => {
-      const response = visit("/requests", {
+      const response = visit("/policies", {
         cookie: "visitor=jane@example.com",
       });
 
@@ -82,6 +82,60 @@ describe("proxy", () => {
       );
 
       expect(response.cookies.get("visitor")?.secure).toBe(true);
+    });
+  });
+
+  describe("signing in", () => {
+    const session = { cookie: "__Secure-neon-auth.session_token=abc" };
+
+    it.each([
+      ["/requests", "/requests"],
+      ["/requests/new", "/requests/new"],
+      ["/requests/1/edit?x=1", "/requests/1/edit?x=1"],
+      ["/admin", "/admin"],
+      ["/admin/settings", "/admin/settings"],
+    ])("sends %s to sign in first, then back", (path, next) => {
+      const response = visit(path);
+
+      expect(response.status).toBe(307);
+      const location = new URL(response.headers.get("location") ?? "");
+      expect(location.pathname).toBe("/sign-in");
+      expect(location.searchParams.get("next")).toBe(next);
+    });
+
+    it("still gives a new visitor their cookie on the way", () => {
+      const response = visit("/requests");
+
+      expect(isVisitorId(response.cookies.get("visitor")?.value)).toBe(true);
+    });
+
+    it("lets a visit with a session cookie through, for the page to check", () => {
+      const response = visit("/requests", session);
+
+      expect(response.status).toBe(200);
+      expect(response.headers.get("location")).toBeNull();
+    });
+
+    it("leaves pages anyone may see, and look-alike paths, alone", () => {
+      for (const path of [
+        "/",
+        "/policies",
+        "/sign-in",
+        "/requestsx",
+        "/administer",
+      ]) {
+        expect(visit(path).status).toBe(200);
+      }
+    });
+
+    it("lets a Server Action's POST through, for the action to check", () => {
+      const response = proxy(
+        new NextRequest(new URL("/requests/new", "http://localhost"), {
+          method: "POST",
+        }),
+      );
+
+      expect(response.status).toBe(200);
     });
   });
 

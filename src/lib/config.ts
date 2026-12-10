@@ -118,6 +118,59 @@ function readChatModel(): ChatModel {
   return model.id;
 }
 
+/** Neon Auth, which signs people in: its URL and the cookie signing secret. */
+export type NeonAuth = { baseUrl: string; cookieSecret: string };
+
+// NEON_AUTH_BASE_URL is the Auth URL of the Neon branch the app uses, and
+// NEON_AUTH_COOKIE_SECRET (32 characters or more) signs the session cookies.
+// Set both, or neither: unset, nobody can sign in, and every page, action and
+// route that needs a signed-in user stays closed.
+function readNeonAuth(): NeonAuth | undefined {
+  const baseUrl = process.env.NEON_AUTH_BASE_URL || undefined;
+  const cookieSecret = process.env.NEON_AUTH_COOKIE_SECRET || undefined;
+  if (baseUrl === undefined && cookieSecret === undefined) return undefined;
+  if (baseUrl === undefined || cookieSecret === undefined) {
+    throw new Error(
+      "Set both NEON_AUTH_BASE_URL and NEON_AUTH_COOKIE_SECRET, or neither.",
+    );
+  }
+  let url: URL;
+  try {
+    url = new URL(baseUrl);
+  } catch {
+    throw new Error("Invalid NEON_AUTH_BASE_URL. Expected an https URL.");
+  }
+  if (url.protocol !== "https:") {
+    throw new Error("Invalid NEON_AUTH_BASE_URL. Expected an https URL.");
+  }
+  if (cookieSecret.length < 32) {
+    // Never echo the value: it's a secret.
+    throw new Error(
+      "Invalid NEON_AUTH_COOKIE_SECRET. Expected 32 characters or more.",
+    );
+  }
+  return { baseUrl, cookieSecret };
+}
+
+/**
+ * Comma-separated entries, each an email (ana@example.com) or a whole domain
+ * (@example.com), lowercased. Unset, the list is empty.
+ */
+function readEmailList(name: string): readonly string[] {
+  const value = process.env[name];
+  if (value === undefined || value.trim() === "") return [];
+  const entries = value.split(",").map((entry) => entry.trim().toLowerCase());
+  // A trailing or doubled comma leaves an empty entry: skip it.
+  return entries.filter(Boolean).map((item) => {
+    if (!/^[^@\s,]*@[^@\s,]+\.[^@\s,]+$/.test(item)) {
+      throw new Error(
+        `Invalid ${name} entry "${item}". Expected an email (ana@example.com) or a domain (@example.com).`,
+      );
+    }
+    return item;
+  });
+}
+
 export const config = {
   name: "WorkBot",
   environment: readEnvironment(),
@@ -128,6 +181,11 @@ export const config = {
   anthropicApiKey: readAnthropicApiKey(),
   braveSearchApiKey: readBraveSearchApiKey(),
   chatModel: readChatModel(),
+  neonAuth: readNeonAuth(),
+  // Who may sign in (AUTH_ALLOWED_EMAILS) and who is an admin (ADMIN_EMAILS).
+  // An admin must be allowed to sign in too.
+  allowedEmails: readEmailList("AUTH_ALLOWED_EMAILS"),
+  adminEmails: readEmailList("ADMIN_EMAILS"),
 } as const;
 
 export type Config = typeof config;

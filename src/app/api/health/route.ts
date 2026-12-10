@@ -1,5 +1,6 @@
 import { connection } from "next/server";
 
+import { currentUser } from "@/lib/auth";
 import { config } from "@/lib/config";
 import { databaseReachable } from "@/lib/db";
 
@@ -11,12 +12,15 @@ export async function GET() {
   await connection();
 
   const headers = { "Cache-Control": "no-store" };
+  // Which commit runs tells an attacker which known bugs it has, so only a
+  // signed-in person sees it.
+  const commit = (await currentUser()) ? { commit: config.commit } : {};
 
   if (await databaseReachable()) {
     return Response.json(
       {
         status: "ok",
-        commit: config.commit,
+        ...commit,
         database: "ok",
       } satisfies GetHealthResponse,
       { headers },
@@ -26,7 +30,7 @@ export async function GET() {
   return Response.json(
     {
       status: "error",
-      commit: config.commit,
+      ...commit,
       database: "unreachable",
     } satisfies UnavailableHealthResponse,
     { status: 503, headers },

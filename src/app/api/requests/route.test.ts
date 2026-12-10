@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
+import { currentUser } from "@/lib/auth";
 import { query } from "@/lib/db";
 import { createRequest, listRequests } from "@/lib/requests/store";
 
@@ -10,8 +11,13 @@ import {
   InvalidRequestResponse,
   PostRequestsResponse,
   RejectedRequestResponse,
+  UnauthorizedRequestsResponse,
   UnavailableRequestsResponse,
 } from "./types";
+
+// Signed in unless a test says otherwise; src/lib/auth.test.ts tests the check.
+vi.mock("@/lib/auth", () => ({ currentUser: vi.fn() }));
+const ana = { email: "ana@example.com", name: "Ana", admin: false };
 
 vi.mock("next/server", async (importOriginal) => ({
   ...(await importOriginal<typeof import("next/server")>()),
@@ -49,9 +55,40 @@ const valid = {
 
 beforeEach(async () => {
   await query("truncate requests");
+  vi.mocked(currentUser).mockResolvedValue(ana);
 });
 
 describe("/api/requests", () => {
+  describe("signed out", () => {
+    beforeEach(() => {
+      vi.mocked(currentUser).mockResolvedValue(null);
+    });
+
+    it("GET answers 401 and lists nothing", async () => {
+      await createRequest({ ...valid, title: "Private" });
+
+      const response = await GET(new Request(url));
+
+      expect(response.status).toBe(401);
+      expect(response.headers.get("cache-control")).toBe("no-store");
+      const body = await response.json();
+      expect(UnauthorizedRequestsResponse.parse(body)).toEqual({
+        error: "Sign in first",
+      });
+      expect(JSON.stringify(body)).not.toContain("Private");
+    });
+
+    it("POST answers 401 and saves nothing", async () => {
+      const response = await post(valid);
+
+      expect(response.status).toBe(401);
+      expect(UnauthorizedRequestsResponse.parse(await response.json())).toEqual(
+        { error: "Sign in first" },
+      );
+      expect(await listRequests()).toEqual([]);
+    });
+  });
+
   it("POST saves a valid request and answers 201 with it", async () => {
     const response = await post(valid);
 

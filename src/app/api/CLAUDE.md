@@ -26,6 +26,7 @@ Rules for every route under `src/app/api/`. Scaffold new routes with `/api-route
 | 200  | A read, or any other success that doesn't create something.                            | The method's response schema.                                              |
 | 201  | A `POST` that created something.                                                       | The method's response schema, holding what was created.                    |
 | 400  | Input failed validation, or the body isn't valid JSON.                                 | `{ error: "Invalid request", issues: [{ path, message }] }`, nothing else. |
+| 401  | No one is signed in, or the person isn't allowed. Checked first, before the body.      | `{ error: "Sign in first" }`, with `Cache-Control: no-store`.              |
 | 413  | The body is over the route's size limit. Refused before it is read.                    | `{ error }`                                                                |
 | 415  | A body method was sent without `Content-Type: application/json`.                       | `{ error }`                                                                |
 | 404  | The route doesn't exist, or a route with a dynamic segment doesn't find what it names. | `{ error }` for a route's own 404.                                         |
@@ -35,6 +36,8 @@ Rules for every route under `src/app/api/`. Scaffold new routes with `/api-route
 Every 400 has the same shape, so clients handle all of them one way. Body methods read the body with `readJson(request, maxBytes)` and answer 400 with `invalid(issues)`, both from `@/lib/json-body`, so the 400, 413 and 415 are written in one place. Its issues keep only `path` and `message`: Zod issues can carry the input back, and the client doesn't need it. Malformed JSON is a 400 with an issue at path `[]`, rejected before validation.
 
 Answers that depend on stored data send `Cache-Control: no-store`.
+
+Every route that reads or changes requests, or costs money to answer (`/api/chat`), checks `currentUser()` from `@/lib/auth` first and answers 401 without it; the proxy doesn't run on `/api`, so the route is the only check. `/api/health` stays open, but names the deployed commit only to a signed-in person.
 
 A route that streams, such as `/api/chat`, answers 200 with its stream once the input is valid. Everything checkable is checked before the stream starts, so a bad request gets a 400, never a stream that fails partway.
 

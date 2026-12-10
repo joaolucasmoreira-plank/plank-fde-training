@@ -1,23 +1,44 @@
+import type { User } from "@/lib/auth";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 
 import SettingsPage from "./page";
 import Home from "@/app/page";
 import { AdminNav } from "@/components/admin-nav";
+import { DeploymentCard } from "@/components/deployment-card";
 import { SiteFooter } from "@/components/site-footer";
 import { SiteHeader } from "@/components/site-header";
 import { config } from "@/lib/config";
 
 vi.mock("next/navigation", () => ({ usePathname: () => "/admin/settings" }));
 
-describe("SettingsPage", () => {
-  it("shows the environment and commit this deployment runs", () => {
-    const markup = renderToStaticMarkup(<SettingsPage />);
+const requireAdmin = vi.hoisted(() =>
+  vi.fn<(path: string) => Promise<User>>(async () => ({
+    email: "ada@example.com",
+    name: "Ada",
+    admin: true,
+  })),
+);
+vi.mock("@/lib/auth", () => ({ requireAdmin, currentUser: async () => null }));
 
-    expect(markup).toContain(">Settings</h1>");
+describe("SettingsPage", () => {
+  it("shows the environment and commit this deployment runs to an admin", async () => {
+    expect(renderToStaticMarkup(<SettingsPage />)).toContain(">Settings</h1>");
+
+    const markup = renderToStaticMarkup(await DeploymentCard());
+
+    expect(requireAdmin).toHaveBeenLastCalledWith("/admin/settings");
     expect(markup).toContain("Deployment");
     expect(markup).toContain(`>${config.environment}</span>`);
     expect(markup).toContain(`>${config.commit}</dd>`);
+  });
+
+  it("shows nothing to anyone else", async () => {
+    requireAdmin.mockRejectedValueOnce(
+      new Error("NEXT_HTTP_ERROR_FALLBACK;404"),
+    );
+
+    await expect(DeploymentCard()).rejects.toThrow("NEXT_HTTP_ERROR_FALLBACK");
   });
 
   it("is what every Settings link opens, and no link opens the old /settings", () => {
