@@ -72,7 +72,7 @@ export function RequestForm({
   pendingLabel?: string;
 }) {
   const [state, formAction, pending] = useActionState(action, initialState);
-  const { errors = {}, values = {} } = state;
+  const { errors = {}, values = {}, formError } = state;
   const team = pick(teams, values.team, "operations");
   const priority = pick(priorities, values.priority, "normal");
 
@@ -166,6 +166,12 @@ export function RequestForm({
           <FieldError id="priority-error" message={errors.priority} />
         </div>
       </div>
+
+      {formError && (
+        <p role="alert" className="text-sm text-destructive">
+          {formError}
+        </p>
+      )}
 
       <div>
         <Button type="submit" disabled={pending}>

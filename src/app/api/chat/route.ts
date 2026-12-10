@@ -5,10 +5,13 @@ import {
   streamReply,
 } from "@/lib/chat";
 import { currentUser } from "@/lib/auth";
+import { databaseUnavailable, reasonOf } from "@/lib/db";
 import { invalid, readJson } from "@/lib/json-body";
+import { chatReplyLimit, takeRateLimit } from "@/lib/rate-limit";
 
 import {
   PostChatRequest,
+  type TooManyChatResponse,
   type UnauthorizedChatResponse,
   type UnavailableChatResponse,
 } from "./types";
@@ -19,9 +22,36 @@ import {
  */
 const MAX_BODY_BYTES = 256 * 1024;
 
+const noStore = { "Cache-Control": "no-store" };
+
+/** Counts this reply against the person's limit, or the answer refusing it. */
+async function refusedByLimit(email: string): Promise<Response | undefined> {
+  let result;
+  try {
+    result = await takeRateLimit(chatReplyLimit, email);
+  } catch (error) {
+    // A reply costs money, so without a count there's no reply.
+    if (!databaseUnavailable(error)) throw error;
+    console.error("The chat API couldn't reach the database:", reasonOf(error));
+    return Response.json(
+      { error: "The database didn't answer" } satisfies UnavailableChatResponse,
+      { status: 503, headers: noStore },
+    );
+  }
+  if (result.allowed) return undefined;
+  return Response.json(
+    { error: "Too many requests" } satisfies TooManyChatResponse,
+    {
+      status: 429,
+      headers: { ...noStore, "Retry-After": String(result.retryAfter) },
+    },
+  );
+}
+
 export async function POST(request: Request) {
   // Each reply costs money, so only signed-in people get one.
-  if (!(await currentUser())) {
+  const user = await currentUser();
+  if (!user) {
     return Response.json(
       { error: "Sign in first" } satisfies UnauthorizedChatResponse,
       { status: 401, headers: { "Cache-Control": "no-store" } },
@@ -44,6 +74,10 @@ export async function POST(request: Request) {
   const tools = chatTools();
   const checked = await checkMessages(parsed.data.messages, tools);
   if (!checked.ok) return invalid(checked.issues);
+
+  // Counted only once the conversation is valid, just before the model runs.
+  const refused = await refusedByLimit(user.email);
+  if (refused) return refused;
 
   return streamReply({
     messages: checked.messages,

@@ -68,6 +68,26 @@ describe("RequestForm", () => {
     expect(markup).not.toContain('id="details-error"');
   });
 
+  it("shows a whole-form error as an alert, with what was typed", () => {
+    const markup = renderToStaticMarkup(
+      <RequestForm
+        initialState={{
+          values: { title: "Printer jammed", details: "Again." },
+          formError: "You've filed too many requests. Try again in 4 minutes.",
+        }}
+      />,
+    );
+
+    expect(markup).toContain(
+      '<p role="alert" class="text-sm text-destructive">You&#x27;ve filed too many requests. Try again in 4 minutes.</p>',
+    );
+    expect(markup).toContain('value="Printer jammed"');
+  });
+
+  it("shows no alert without a whole-form error", () => {
+    expect(renderToStaticMarkup(<RequestForm />)).not.toContain('role="alert"');
+  });
+
   it("marks an invalid select and links it to its error", () => {
     const markup = renderToStaticMarkup(
       <RequestForm initialState={{ errors: { team: "Choose a team." } }} />,

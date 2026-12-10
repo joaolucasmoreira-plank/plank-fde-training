@@ -3,6 +3,7 @@ import { z } from "zod";
 
 import { currentUser } from "@/lib/auth";
 import { query } from "@/lib/db";
+import { takeRateLimit } from "@/lib/rate-limit";
 import { createRequest, listRequests } from "@/lib/requests/store";
 
 import { GET, POST } from "./route";
@@ -11,6 +12,7 @@ import {
   InvalidRequestResponse,
   PostRequestsResponse,
   RejectedRequestResponse,
+  TooManyRequestsResponse,
   UnauthorizedRequestsResponse,
   UnavailableRequestsResponse,
 } from "./types";
@@ -34,6 +36,12 @@ vi.mock("@/lib/requests/store", async (importOriginal) => {
   };
 });
 
+// The real limiter runs on the in-memory database; a test can make it fail.
+vi.mock("@/lib/rate-limit", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/rate-limit")>();
+  return { ...actual, takeRateLimit: vi.fn(actual.takeRateLimit) };
+});
+
 const url = "http://localhost/api/requests";
 
 function post(body: unknown, headers: Record<string, string> = {}) {
@@ -55,6 +63,7 @@ const valid = {
 
 beforeEach(async () => {
   await query("truncate requests");
+  await query("truncate rate_limits");
   vi.mocked(currentUser).mockResolvedValue(ana);
 });
 
@@ -218,6 +227,50 @@ describe("/api/requests", () => {
     });
   });
 
+  describe("rate limit", () => {
+    it("POST answers 429 after 10 requests in 10 minutes, and saves nothing more", async () => {
+      for (let i = 0; i < 10; i++) {
+        expect((await post(valid)).status).toBe(201);
+      }
+
+      const response = await post({ ...valid, title: "The eleventh" });
+
+      expect(response.status).toBe(429);
+      expect(response.headers.get("cache-control")).toBe("no-store");
+      const retryAfter = Number(response.headers.get("retry-after"));
+      expect(retryAfter).toBeGreaterThanOrEqual(1);
+      expect(retryAfter).toBeLessThanOrEqual(600);
+      expect(TooManyRequestsResponse.parse(await response.json())).toEqual({
+        error: "Too many requests",
+      });
+      const saved = await listRequests();
+      expect(saved).toHaveLength(10);
+      expect(saved.map((request) => request.title)).not.toContain(
+        "The eleventh",
+      );
+    });
+
+    it("counts each person apart", async () => {
+      for (let i = 0; i < 10; i++) await post(valid);
+
+      vi.mocked(currentUser).mockResolvedValue({
+        ...ana,
+        email: "bruno@example.com",
+      });
+
+      expect((await post(valid)).status).toBe(201);
+    });
+
+    it("doesn't count invalid or signed-out attempts", async () => {
+      for (let i = 0; i < 10; i++) await post({ title: "" });
+      vi.mocked(currentUser).mockResolvedValue(null);
+      for (let i = 0; i < 10; i++) await post(valid);
+      vi.mocked(currentUser).mockResolvedValue(ana);
+
+      expect((await post(valid)).status).toBe(201);
+    });
+  });
+
   describe("when the database doesn't answer", () => {
     const down = Object.assign(
       new Error("connect ECONNREFUSED 10.0.0.5:5432"),
@@ -264,6 +317,18 @@ describe("/api/requests", () => {
         "The requests API couldn't reach the database:",
         down.message,
       );
+    });
+
+    it("POST answers 503 when the rate limit can't be checked, and saves nothing", async () => {
+      vi.mocked(takeRateLimit).mockRejectedValueOnce(down);
+
+      const response = await post(valid);
+
+      expect(response.status).toBe(503);
+      expect(UnavailableRequestsResponse.parse(await response.json())).toEqual({
+        error: "The database didn't answer",
+      });
+      expect(await listRequests()).toEqual([]);
     });
 
     it("logs each address a refused connection to localhost tried", async () => {
