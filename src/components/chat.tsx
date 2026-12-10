@@ -39,8 +39,15 @@ export function createChat({
 /**
  * Shows a conversation made by `createChat`. Key it by the conversation's
  * id, so switching conversations remounts it and one hook never holds two.
+ * `path` is the page it sits on, where signing in again returns to.
  */
-export function Chat({ chat }: { chat: ChatState<UIMessage> }) {
+export function Chat({
+  chat,
+  path = "/chat",
+}: {
+  chat: ChatState<UIMessage>;
+  path?: string;
+}) {
   const { messages, sendMessage, status, stop, error, clearError } = useChat({
     chat,
     // At most about 20 renders a second while a reply streams, so a long
@@ -110,7 +117,7 @@ export function Chat({ chat }: { chat: ChatState<UIMessage> }) {
               {problem.text}{" "}
               {problem.signIn ? (
                 <Link
-                  href={signInUrl("/chat")}
+                  href={signInUrl(path)}
                   className="font-medium underline underline-offset-4"
                 >
                   Sign in
