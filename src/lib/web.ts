@@ -1,20 +1,186 @@
 // The web for the read_url and web_search tools: read a page as plain text,
 // and search with Brave Search. Both take `fetch` so tests never use the
 // network.
+//
+// A model chooses the URLs read_url reads, so the reader refuses every
+// internal address: names such as localhost, IP literals in private ranges,
+// and hostnames whose DNS answer holds one. The DNS check runs inside the
+// connection, on the address it connects to, so an answer that changes
+// between a check and the connection (DNS rebinding) can't get past it.
+
+import dns from "node:dns";
+import { BlockList, isIP, type LookupFunction } from "node:net";
+
+import { Agent, fetch as undiciFetch } from "undici";
 
 /** How long a page or a search may take. */
 export const timeoutMs = 10_000;
 
 /** The most bytes of a page read_url downloads. */
-export const maxPageBytes = 1_000_000;
+export const maxPageBytes = 512 * 1024;
 
 /** The most characters of a page's text handed to the model. */
-export const maxPageChars = 20_000;
+export const maxPageChars = 8_000;
+
+/** How many redirects read_url follows before giving up. */
+export const maxRedirects = 5;
 
 /** How many results a search returns. */
 export const searchResultCount = 5;
 
-export type WebOptions = { fetch?: typeof fetch };
+/** Resolves a hostname to every address it has, as dns.lookup does with `all`. */
+export type Resolve = (hostname: string) => Promise<dns.LookupAddress[]>;
+
+export type WebOptions = {
+  /**
+   * For tests only: a fetch that replaces the guarded one, so only the URL
+   * checks run, not the check of the address each connection opens to.
+   */
+  fetch?: typeof fetch;
+  /** The DNS resolver the default fetch connects through. */
+  resolve?: Resolve;
+};
+
+// Loopback, private, shared, link-local, unspecified, documentation,
+// benchmarking, multicast and reserved ranges. BlockList also matches
+// IPv4-mapped IPv6 (::ffff:127.0.0.1) against the IPv4 ranges. The IPv6
+// ranges that can carry an IPv4 address inside them (IPv4-compatible, NAT64,
+// 6to4, Teredo) are refused whole.
+const internalAddresses = new BlockList();
+for (const [network, prefix] of [
+  ["0.0.0.0", 8],
+  ["10.0.0.0", 8],
+  ["100.64.0.0", 10],
+  ["127.0.0.0", 8],
+  ["169.254.0.0", 16],
+  ["172.16.0.0", 12],
+  ["192.0.0.0", 24],
+  ["192.0.2.0", 24],
+  ["192.168.0.0", 16],
+  ["198.18.0.0", 15],
+  ["198.51.100.0", 24],
+  ["203.0.113.0", 24],
+  ["224.0.0.0", 4],
+  ["240.0.0.0", 4],
+] as const) {
+  internalAddresses.addSubnet(network, prefix, "ipv4");
+}
+for (const [network, prefix] of [
+  ["::", 96],
+  ["64:ff9b::", 96],
+  ["64:ff9b:1::", 48],
+  ["2001::", 32],
+  ["2002::", 16],
+  ["fc00::", 7],
+  ["fe80::", 10],
+  ["fec0::", 10],
+  ["ff00::", 8],
+] as const) {
+  internalAddresses.addSubnet(network, prefix, "ipv6");
+}
+
+/** Thrown when a URL, or a redirect, leads to an internal address. */
+export class InternalAddressError extends Error {
+  constructor(what: string) {
+    super(`${what} is an internal address, which can't be read.`);
+    this.name = "InternalAddressError";
+  }
+}
+
+/** Whether an IP address is in one of the internal ranges. */
+export function isInternalAddress(address: string): boolean {
+  const family = isIP(address);
+  if (family === 0) return false;
+  return internalAddresses.check(address, family === 4 ? "ipv4" : "ipv6");
+}
+
+/**
+ * Throws unless the URL is http or https and its host is neither an internal
+ * name nor an internal IP literal. Hostnames are checked again, on their DNS
+ * answer, when the connection opens.
+ */
+function checkUrl(url: URL): void {
+  if (url.protocol !== "http:" && url.protocol !== "https:") {
+    throw new Error(
+      `Only http and https URLs can be read, not ${url.protocol}`,
+    );
+  }
+  // The URL parser already turned 2130706433 or 0x7f.1 into 127.0.0.1.
+  const host = url.hostname.replace(/^\[|\]$/g, "").replace(/\.+$/, "");
+  if (
+    host === "localhost" ||
+    host.endsWith(".localhost") ||
+    host.endsWith(".internal") ||
+    isInternalAddress(host)
+  ) {
+    throw new InternalAddressError(host);
+  }
+}
+
+/**
+ * A dns.lookup for the connection: resolves every address of the hostname
+ * and refuses them all when any is internal, so the socket can only connect
+ * to a public one.
+ */
+export function guardedLookup(resolve: Resolve): LookupFunction {
+  return (hostname, options, callback) => {
+    void (async () => {
+      let usable: dns.LookupAddress[];
+      try {
+        const addresses = await resolve(hostname);
+        const internal = addresses.find(({ address }) =>
+          isInternalAddress(address),
+        );
+        if (internal !== undefined) {
+          throw new InternalAddressError(`${hostname} (${internal.address})`);
+        }
+        usable = addresses.filter(
+          ({ family }) => !options.family || family === options.family,
+        );
+        if (usable.length === 0) {
+          throw Object.assign(new Error(`${hostname} has no address.`), {
+            code: "ENOTFOUND",
+          });
+        }
+      } catch (error) {
+        // Outside the promise, so an error thrown by the callback isn't
+        // caught here and reported twice.
+        process.nextTick(() => callback(error as NodeJS.ErrnoException, "", 0));
+        return;
+      }
+      process.nextTick(() => {
+        if (options.all) callback(null, usable);
+        else callback(null, usable[0].address, usable[0].family);
+      });
+    })();
+  };
+}
+
+const systemResolve: Resolve = (hostname) =>
+  dns.promises.lookup(hostname, { all: true });
+
+/** An undici Agent whose connections only reach addresses guardedLookup allows. */
+function guardedAgent(resolve: Resolve): Agent {
+  return new Agent({ connect: { lookup: guardedLookup(resolve) } });
+}
+
+let systemAgent: Agent | undefined;
+
+/** undici's fetch through a guarded Agent. */
+function guardedFetch(dispatcher: Agent): typeof fetch {
+  return (async (input: URL, init: RequestInit) => {
+    try {
+      return await undiciFetch(input, {
+        ...(init as Parameters<typeof undiciFetch>[1]),
+        dispatcher,
+      });
+    } catch (error) {
+      // fetch wraps a refused lookup in "fetch failed": say why instead.
+      const cause = (error as { cause?: unknown }).cause;
+      throw cause instanceof InternalAddressError ? cause : error;
+    }
+  }) as unknown as typeof fetch;
+}
 
 /** Reads a stream's first `limit` bytes, then stops downloading the rest. */
 async function readCapped(
@@ -178,31 +344,68 @@ export function htmlToText(html: string): string {
     .trim();
 }
 
+const redirectStatuses = new Set([301, 302, 303, 307, 308]);
+
 /**
  * Reads an http or https page and returns its text: HTML as plain text, other
- * text as it is. Throws for any other URL, a failed request, or content that
- * isn't text.
+ * text as it is. Follows up to `maxRedirects` redirects, checking each one.
+ * Throws for any other URL, an internal address, a failed request, or content
+ * that isn't text.
  */
 export async function readPage(
   url: string,
   options: WebOptions = {},
 ): Promise<string> {
-  let parsed: URL;
+  let current: URL;
   try {
-    parsed = new URL(url);
+    current = new URL(url);
   } catch {
     throw new Error(`"${url}" is not a URL.`);
   }
-  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
-    throw new Error(
-      `Only http and https URLs can be read, not ${parsed.protocol}`,
-    );
+  if (options.fetch !== undefined) return read(current, options.fetch);
+  if (options.resolve === undefined) {
+    systemAgent ??= guardedAgent(systemResolve);
+    return read(current, guardedFetch(systemAgent));
   }
+  const agent = guardedAgent(options.resolve);
+  try {
+    return await read(current, guardedFetch(agent));
+  } finally {
+    await agent.close();
+  }
+}
 
-  const response = await (options.fetch ?? fetch)(parsed, {
-    signal: AbortSignal.timeout(timeoutMs),
-    headers: { Accept: "text/html, text/plain;q=0.9, */*;q=0.1" },
-  });
+/**
+ * Fetches the page, following and checking redirects, and reads its text,
+ * all within one `timeoutMs`.
+ */
+async function read(start: URL, fetcher: typeof fetch): Promise<string> {
+  const signal = AbortSignal.timeout(timeoutMs);
+  let current = start;
+  let response: Response;
+  for (let hops = 0; ; hops++) {
+    checkUrl(current);
+    response = await fetcher(current, {
+      signal,
+      headers: { Accept: "text/html, text/plain;q=0.9, */*;q=0.1" },
+      redirect: "manual",
+    });
+    const location = response.headers.get("location");
+    if (!redirectStatuses.has(response.status) || location === null) break;
+    await response.body?.cancel();
+    if (hops === maxRedirects) {
+      throw new Error(
+        `The page made too many redirects (over ${maxRedirects}).`,
+      );
+    }
+    try {
+      current = new URL(location, current);
+    } catch {
+      throw new Error(
+        `The page redirected to "${location}", which is not a URL.`,
+      );
+    }
+  }
   if (!response.ok) {
     await response.body?.cancel();
     throw new Error(`The page answered ${response.status}.`);
