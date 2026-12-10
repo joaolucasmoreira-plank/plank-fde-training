@@ -213,7 +213,12 @@ export async function streamReply({
   const result = streamText({
     model,
     instructions: systemPrompt,
-    messages: await convertToModelMessages(messages, { tools }),
+    // A reply stopped mid tool call leaves a call with no result in the
+    // history: leave it out, or the model refuses every later turn.
+    messages: await convertToModelMessages(messages, {
+      tools,
+      ignoreIncompleteToolCalls: true,
+    }),
     tools,
     stopWhen: isStepCount(maxRounds),
     maxOutputTokens,

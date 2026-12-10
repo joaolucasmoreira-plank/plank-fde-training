@@ -421,6 +421,32 @@ describe("streamReply", () => {
     ).toEqual(["Hello", ", world"]);
   });
 
+  it("leaves out a tool call that was stopped before its result", async () => {
+    const model = fakeModel(textReply("Hi"));
+    const stopped: UIMessage[] = [
+      ...question,
+      {
+        id: "m2",
+        role: "assistant",
+        parts: [
+          {
+            type: "tool-calculator",
+            toolCallId: "call-1",
+            state: "input-available",
+            input: { expression: "6 * 7" },
+          },
+        ],
+      },
+      { id: "m3", role: "user", parts: [{ type: "text", text: "Go on" }] },
+    ];
+
+    await (await streamReply({ messages: stopped, tools, model })).text();
+
+    const [call] = model.doStreamCalls;
+    expect(JSON.stringify(call.prompt)).not.toContain("call-1");
+    expect(JSON.stringify(call.prompt)).toContain("Go on");
+  });
+
   it("sends the system prompt, the tools and the output cap with each request", async () => {
     const model = fakeModel(textReply("Hi"));
 

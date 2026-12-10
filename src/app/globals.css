@@ -128,3 +128,39 @@
     @apply font-sans;
   }
 }
+
+/* Highlighted code in chat replies (rehype-highlight's hljs classes): a few
+   token colours, readable on the muted code background in light and dark. */
+@layer components {
+  .hljs-comment,
+  .hljs-quote {
+    @apply text-muted-foreground italic;
+  }
+  .hljs-keyword,
+  .hljs-selector-tag,
+  .hljs-built_in,
+  .hljs-literal {
+    @apply text-purple-700 dark:text-purple-300;
+  }
+  .hljs-string,
+  .hljs-regexp,
+  .hljs-attr,
+  .hljs-symbol {
+    @apply text-emerald-700 dark:text-emerald-300;
+  }
+  .hljs-number,
+  .hljs-variable,
+  .hljs-template-variable {
+    @apply text-amber-700 dark:text-amber-300;
+  }
+  .hljs-title,
+  .hljs-section,
+  .hljs-name,
+  .hljs-type {
+    @apply text-sky-700 dark:text-sky-300;
+  }
+  .hljs-meta,
+  .hljs-attribute {
+    @apply text-rose-700 dark:text-rose-300;
+  }
+}

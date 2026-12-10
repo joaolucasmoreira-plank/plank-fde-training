@@ -1,0 +1,136 @@
+import type { UIMessage } from "ai";
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it } from "vitest";
+
+import { Message } from "./message";
+
+const render = (message: UIMessage, live = true) =>
+  renderToStaticMarkup(<Message message={message} live={live} />);
+
+const calculator = (part: Record<string, unknown>) =>
+  ({
+    type: "tool-calculator",
+    toolCallId: "call-1",
+    input: { expression: "1234 * 5678" },
+    ...part,
+  }) as unknown as UIMessage["parts"][number];
+
+describe("Message", () => {
+  it("shows the person's message as a bubble on the right", () => {
+    const markup = render({
+      id: "u1",
+      role: "user",
+      parts: [{ type: "text", text: "What is 1234 * 5678?" }],
+    });
+
+    expect(markup).toContain("justify-end");
+    expect(markup).toContain("bg-muted");
+    expect(markup).toContain(">What is 1234 * 5678?</p>");
+  });
+
+  it("renders WorkBot's text as Markdown, after the tool call, in order", () => {
+    const markup = render({
+      id: "a1",
+      role: "assistant",
+      parts: [
+        { type: "step-start" },
+        calculator({ state: "output-available", output: 7006652 }),
+        { type: "text", text: "It's **7,006,652**." },
+      ],
+    });
+
+    expect(markup).toContain(
+      '<strong class="font-semibold">7,006,652</strong>',
+    );
+    expect(markup.indexOf("calculator")).toBeLessThan(
+      markup.indexOf("7,006,652"),
+    );
+  });
+
+  it("shows the input while the tool runs", () => {
+    const markup = render({
+      id: "a2",
+      role: "assistant",
+      parts: [calculator({ state: "input-available" })],
+    });
+
+    expect(markup).toContain(">calculator</span>");
+    expect(markup).toContain(">Running</span>");
+    expect(markup).toContain(">Input</p>");
+    expect(markup).toContain("&quot;expression&quot;: &quot;1234 * 5678&quot;");
+  });
+
+  it("shows the output once the tool is done", () => {
+    const markup = render({
+      id: "a3",
+      role: "assistant",
+      parts: [calculator({ state: "output-available", output: 7006652 })],
+    });
+
+    expect(markup).toContain(">Done</span>");
+    expect(markup).toContain(">Output</p>");
+    expect(markup).toContain(">7006652</pre>");
+  });
+
+  it("shows the error when the tool fails", () => {
+    const markup = render({
+      id: "a4",
+      role: "assistant",
+      parts: [
+        calculator({
+          state: "output-error",
+          errorText: "Division by zero",
+        }),
+      ],
+    });
+
+    expect(markup).toContain("Failed</span>");
+    expect(markup).toContain(">Error</p>");
+    expect(markup).toContain("Division by zero</pre>");
+    expect(markup).not.toContain("1234 * 5678");
+  });
+
+  it("shows a call the reply ended without as Stopped, with its input", () => {
+    const markup = render(
+      {
+        id: "a6",
+        role: "assistant",
+        parts: [calculator({ state: "input-available" })],
+      },
+      false,
+    );
+
+    expect(markup).toContain(">Stopped</span>");
+    expect(markup).not.toContain("animate-pulse");
+    expect(markup).toContain(">Input</p>");
+  });
+
+  it("says so when a finished tool has no output", () => {
+    const markup = render({
+      id: "a7",
+      role: "assistant",
+      parts: [calculator({ state: "output-available", output: undefined })],
+    });
+
+    expect(markup).toContain(">No output.</pre>");
+  });
+
+  it("names a dynamic tool by its toolName", () => {
+    const markup = render({
+      id: "a5",
+      role: "assistant",
+      parts: [
+        {
+          type: "dynamic-tool",
+          toolName: "web_search",
+          toolCallId: "call-2",
+          state: "input-streaming",
+          input: undefined,
+        },
+      ],
+    });
+
+    expect(markup).toContain(">web_search</span>");
+    expect(markup).toContain(">Running</span>");
+  });
+});
