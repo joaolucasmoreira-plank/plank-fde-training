@@ -33,3 +33,11 @@ export type InvalidRequestResponse = z.infer<typeof InvalidRequestResponse>;
 /** A body refused before it is read: wrong content type (415) or too large (413). */
 export const RejectedRequestResponse = z.object({ error: z.string() });
 export type RejectedRequestResponse = z.infer<typeof RejectedRequestResponse>;
+
+/** The database didn't answer (503). Says only that, never why. */
+export const UnavailableRequestsResponse = z.object({
+  error: z.literal("The database didn't answer"),
+});
+export type UnavailableRequestsResponse = z.infer<
+  typeof UnavailableRequestsResponse
+>;

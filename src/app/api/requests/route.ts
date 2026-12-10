@@ -1,5 +1,5 @@
 import { connection } from "next/server";
-import type { z } from "zod";
+import { z } from "zod";
 
 import { createRequest, listRequests } from "@/lib/requests/store";
 
@@ -10,6 +10,7 @@ import {
   type InvalidRequestResponse,
   type PostRequestsResponse,
   type RejectedRequestResponse,
+  type UnavailableRequestsResponse,
 } from "./types";
 
 /** A valid request body is under 3 KB; anything past this is refused unread. */
@@ -38,6 +39,35 @@ function refuse(status: 413 | 415, error: string) {
     status,
     headers: noStore,
   });
+}
+
+/**
+ * Runs a read or write on the store, or answers 503 when the database fails.
+ * The reason is logged on the server, as its message only, and kept out of the
+ * answer. A stored row the schema refuses is a bug, not an outage, so its
+ * ZodError still ends as a 500.
+ */
+async function withDatabase<T>(
+  work: () => Promise<T>,
+): Promise<{ ok: true; value: T } | { ok: false; response: Response }> {
+  try {
+    return { ok: true, value: await work() };
+  } catch (error) {
+    if (error instanceof z.ZodError) throw error;
+    console.error(
+      "The requests API couldn't reach the database:",
+      error instanceof Error ? error.message : String(error),
+    );
+    return {
+      ok: false,
+      response: Response.json(
+        {
+          error: "The database didn't answer",
+        } satisfies UnavailableRequestsResponse,
+        { status: 503, headers: noStore },
+      ),
+    };
+  }
 }
 
 /** Reads at most `limit` bytes of the body, or null if it is longer. */
@@ -97,8 +127,11 @@ export async function GET(request: Request) {
   const parsed = GetRequestsRequest.safeParse(query);
   if (!parsed.success) return invalid(parsed.error.issues);
 
+  const listed = await withDatabase(() => listRequests());
+  if (!listed.ok) return listed.response;
+
   return Response.json(
-    { requests: await listRequests() } satisfies GetRequestsResponse,
+    { requests: listed.value } satisfies GetRequestsResponse,
     { headers: noStore },
   );
 }
@@ -110,10 +143,11 @@ export async function POST(request: Request) {
   const parsed = PostRequestsRequest.safeParse(json.body);
   if (!parsed.success) return invalid(parsed.error.issues);
 
+  const created = await withDatabase(() => createRequest(parsed.data));
+  if (!created.ok) return created.response;
+
   return Response.json(
-    {
-      request: await createRequest(parsed.data),
-    } satisfies PostRequestsResponse,
+    { request: created.value } satisfies PostRequestsResponse,
     { status: 201, headers: noStore },
   );
 }
