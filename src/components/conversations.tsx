@@ -14,10 +14,14 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import {
+  type Conversation,
+  differs,
   getConversations,
   getServerConversations,
   saveConversation,
   subscribe,
+  upsertConversation,
+  withUnsaved,
 } from "@/lib/conversations";
 
 /**
@@ -30,11 +34,15 @@ export function Conversations({ owner }: { owner: string }) {
   // bake one id into the HTML that every visitor shares.
   use(io());
   const [activeId, setActiveId] = useState(() => crypto.randomUUID());
-  const conversations = useSyncExternalStore(
+  const stored = useSyncExternalStore(
     subscribe,
     () => getConversations(owner),
     getServerConversations,
   );
+  // Conversations the browser wouldn't store (storage blocked or full), kept
+  // in the list for this visit so they can still be opened.
+  const [unsaved, setUnsaved] = useState<readonly Conversation[]>([]);
+  const conversations = withUnsaved(stored, unsaved);
   const active = conversations.find(
     (conversation) => conversation.id === activeId,
   );
@@ -49,13 +57,38 @@ export function Conversations({ owner }: { owner: string }) {
     chat = createChat({
       id,
       messages: active?.messages,
-      onMessages: (messages) => saveConversation(owner, id, messages),
+      onMessages: (messages) => {
+        const saved = saveConversation(owner, id, messages);
+        setUnsaved((list) =>
+          saved
+            ? list.filter((conversation) => conversation.id !== id)
+            : upsertConversation(list, id, messages, Date.now()),
+        );
+      },
     });
     chats.set(id, chat);
   }
 
   function startNew() {
     setActiveId(crypto.randomUUID());
+  }
+
+  function open(id: string) {
+    // A chat kept from earlier in this visit may be behind the stored copy,
+    // when the conversation went on in another tab. Unless it's still
+    // replying, drop it, so the stored messages show and a new question
+    // doesn't save over them.
+    const kept = chats.get(id);
+    const saved = stored.find((conversation) => conversation.id === id);
+    if (
+      kept &&
+      saved &&
+      kept.status !== "submitted" &&
+      kept.status !== "streaming" &&
+      differs(saved.messages, kept.messages)
+    )
+      chats.delete(id);
+    setActiveId(id);
   }
 
   return (
@@ -73,7 +106,7 @@ export function Conversations({ owner }: { owner: string }) {
               <button
                 type="button"
                 aria-current={conversation.id === activeId ? "true" : undefined}
-                onClick={() => setActiveId(conversation.id)}
+                onClick={() => open(conversation.id)}
                 title={conversation.title}
                 className={cn(
                   "w-full truncate rounded-full px-2.5 text-left text-[0.8rem] leading-5 font-medium transition-colors outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50",
@@ -85,13 +118,19 @@ export function Conversations({ owner }: { owner: string }) {
             </li>
           ))}
         </ul>
+        {unsaved.length > 0 && <UnsavedNotice />}
       </aside>
 
+      {unsaved.length > 0 && (
+        <div className="border-b px-4 py-2 md:hidden">
+          <UnsavedNotice />
+        </div>
+      )}
       <div className="flex gap-2 border-b px-4 py-2 md:hidden">
         <Select
           value={active ? activeId : null}
           onValueChange={(id) => {
-            if (typeof id === "string") setActiveId(id);
+            if (typeof id === "string") open(id);
           }}
           items={conversations.map((conversation) => ({
             value: conversation.id,
@@ -124,5 +163,13 @@ export function Conversations({ owner }: { owner: string }) {
 
       <Chat key={activeId} chat={chat} />
     </div>
+  );
+}
+
+function UnsavedNotice() {
+  return (
+    <p role="status" className="px-2.5 text-xs text-muted-foreground">
+      History couldn&apos;t be saved in this browser.
+    </p>
   );
 }

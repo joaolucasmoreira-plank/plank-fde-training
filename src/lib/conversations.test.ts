@@ -8,10 +8,12 @@ import {
   parseConversations,
   saveConversation,
   saveConversations,
+  differs,
   storageKey,
   subscribe,
   titleFrom,
   upsertConversation,
+  withUnsaved,
 } from "./conversations";
 
 /** A localStorage stand-in; `limit` makes setItem throw past that many characters. */
@@ -226,5 +228,47 @@ describe("the store", () => {
   it("serves the same empty list to the server render every time", () => {
     expect(getServerConversations()).toEqual([]);
     expect(getServerConversations()).toBe(getServerConversations());
+  });
+});
+
+describe("withUnsaved", () => {
+  it("keeps the stored list when every conversation was saved", () => {
+    const stored = [conversation("a", "A", 2)];
+
+    expect(withUnsaved(stored, [conversation("a", "A", 1)])).toBe(stored);
+  });
+
+  it("adds the ones that weren't saved, newest first", () => {
+    const stored = [conversation("a", "A", 3), conversation("b", "B", 1)];
+
+    const list = withUnsaved(stored, [conversation("c", "C", 2)]);
+
+    expect(list.map((c) => c.id)).toEqual(["a", "c", "b"]);
+  });
+});
+
+describe("differs", () => {
+  it("tells whether a chat's messages match the stored ones", () => {
+    const messages = [ask("1", "Hi?"), answer("2", "Hello")];
+
+    expect(differs(messages, structuredClone(messages))).toBe(false);
+    expect(differs([...messages, ask("3", "More?")], messages)).toBe(true);
+  });
+});
+
+describe("saveConversation", () => {
+  it("counts a conversation with no question as nothing to save", () => {
+    expect(saveConversation("ana@example.com", "a", [])).toBe(true);
+    expect(getConversations("ana@example.com")).toEqual([]);
+  });
+
+  it("says when the browser wouldn't store it", () => {
+    storage.setItem = () => {
+      throw new Error("QuotaExceededError");
+    };
+
+    expect(saveConversation("ana@example.com", "a", [ask("1", "A?")])).toBe(
+      false,
+    );
   });
 });

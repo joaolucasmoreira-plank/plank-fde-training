@@ -190,7 +190,9 @@ export function saveConversations(
 
 /**
  * Saves a conversation's messages into the newest stored list, so a reply that
- * finishes after a switch doesn't undo a save made meanwhile.
+ * finishes after a switch doesn't undo a save made meanwhile. Returns false
+ * only when the browser wouldn't store it; a conversation with no question has
+ * nothing to save, which counts as done.
  */
 export function saveConversation(
   owner: string,
@@ -200,5 +202,31 @@ export function saveConversation(
 ): boolean {
   const list = getConversations(owner);
   const next = upsertConversation(list, id, messages, now);
-  return next === list ? false : saveConversations(owner, next);
+  return next === list ? true : saveConversations(owner, next);
+}
+
+/**
+ * The stored list plus the conversations this visit couldn't store, newest
+ * first. A stored copy wins over an unsaved one with the same id.
+ */
+export function withUnsaved(
+  stored: readonly Conversation[],
+  unsaved: readonly Conversation[],
+): readonly Conversation[] {
+  const extra = unsaved.filter(
+    (conversation) => !stored.some((saved) => saved.id === conversation.id),
+  );
+  if (extra.length === 0) return stored;
+  return [...stored, ...extra].sort((a, b) => b.updatedAt - a.updatedAt);
+}
+
+/**
+ * Whether the stored messages differ from the ones a chat holds, as when the
+ * conversation went on in another tab.
+ */
+export function differs(
+  stored: readonly UIMessage[],
+  held: readonly UIMessage[],
+): boolean {
+  return JSON.stringify(stored) !== JSON.stringify(held);
 }
