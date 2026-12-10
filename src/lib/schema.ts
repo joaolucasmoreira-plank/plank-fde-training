@@ -1,4 +1,4 @@
-import { priorities, statuses, teams } from "@/lib/requests/options";
+import { priorities, statuses, teams } from "./requests/options.ts";
 
 // The database schema, run in order every time the database opens. Each
 // statement must be idempotent: safe to run again on a database that already
@@ -23,4 +23,10 @@ export const schema: readonly string[] = [
   )`,
   `create index if not exists requests_created_at_idx
     on requests (created_at desc, seq desc)`,
+  // Notes the save_note tool keeps for the model.
+  `create table if not exists notes (
+    id uuid primary key default gen_random_uuid(),
+    content text not null check (char_length(content) between 1 and 10000),
+    created_at timestamptz not null default now()
+  )`,
 ];

@@ -3,8 +3,8 @@ import "server-only";
 import { mkdir } from "node:fs/promises";
 import path from "node:path";
 
-import { config } from "@/lib/config";
-import { schema } from "@/lib/schema";
+import { config } from "./config.ts";
+import { schema } from "./schema.ts";
 
 /** One row of a result, keyed by column name. */
 export type Row = Record<string, unknown>;

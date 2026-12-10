@@ -106,3 +106,17 @@ describe("config.anthropicApiKey", () => {
     expect((await loadConfig()).anthropicApiKey).toBe(' "sk-ant-api03-test"');
   });
 });
+
+describe("config.braveSearchApiKey", () => {
+  it("is undefined when BRAVE_SEARCH_API_KEY is unset or empty", async () => {
+    vi.stubEnv("BRAVE_SEARCH_API_KEY", "");
+
+    expect((await loadConfig()).braveSearchApiKey).toBeUndefined();
+  });
+
+  it("reads the key as it is", async () => {
+    vi.stubEnv("BRAVE_SEARCH_API_KEY", "BSA-test");
+
+    expect((await loadConfig()).braveSearchApiKey).toBe("BSA-test");
+  });
+});
