@@ -49,3 +49,9 @@ export const UnauthorizedRequestsResponse = z.object({
 export type UnauthorizedRequestsResponse = z.infer<
   typeof UnauthorizedRequestsResponse
 >;
+
+/** The person created too many requests lately (429). `Retry-After` says when to try again. */
+export const TooManyRequestsResponse = z.object({
+  error: z.literal("Too many requests"),
+});
+export type TooManyRequestsResponse = z.infer<typeof TooManyRequestsResponse>;

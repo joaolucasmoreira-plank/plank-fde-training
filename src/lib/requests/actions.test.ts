@@ -60,6 +60,7 @@ const valid = {
 
 beforeEach(async () => {
   await query("truncate requests");
+  await query("truncate rate_limits");
   redirect.mockClear();
   refresh.mockClear();
   track.mockClear();
@@ -209,6 +210,39 @@ describe("submitRequest", () => {
 
     expect((await listRequests())[0]).toMatchObject({ status: "open" });
     expect((await listRequests())[0].id).not.toBe("forged");
+  });
+});
+
+describe("submitRequest rate limit", () => {
+  it("refuses the 11th request in 10 minutes, keeps what was typed, saves and tracks nothing", async () => {
+    for (let i = 0; i < 10; i++) {
+      await expect(submitRequest({}, form(valid))).rejects.toThrow(
+        "NEXT_REDIRECT /requests",
+      );
+    }
+    track.mockClear();
+
+    const state = await submitRequest(
+      {},
+      form({ ...valid, title: "The eleventh" }),
+    );
+
+    expect(state.formError).toMatch(
+      /^You've filed too many requests\. Try again in \d+ minutes?\.$/,
+    );
+    expect(state.values).toMatchObject({ title: "The eleventh" });
+    expect(await listRequests()).toHaveLength(10);
+    expect(track).not.toHaveBeenCalled();
+  });
+
+  it("doesn't count a form with mistakes", async () => {
+    for (let i = 0; i < 10; i++) {
+      await submitRequest({}, form({ ...valid, title: "" }));
+    }
+
+    await expect(submitRequest({}, form(valid))).rejects.toThrow(
+      "NEXT_REDIRECT /requests",
+    );
   });
 });
 

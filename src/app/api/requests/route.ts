@@ -3,6 +3,7 @@ import { connection } from "next/server";
 import { currentUser } from "@/lib/auth";
 import { databaseUnavailable, reasonOf } from "@/lib/db";
 import { invalid, readJson } from "@/lib/json-body";
+import { requestCreationLimit, takeRateLimit } from "@/lib/rate-limit";
 import { createRequest, listRequests } from "@/lib/requests/store";
 
 import {
@@ -10,6 +11,7 @@ import {
   PostRequestsRequest,
   type GetRequestsResponse,
   type PostRequestsResponse,
+  type TooManyRequestsResponse,
   type UnauthorizedRequestsResponse,
   type UnavailableRequestsResponse,
 } from "./types";
@@ -75,12 +77,31 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
-  if (!(await currentUser())) return unauthorized();
+  const user = await currentUser();
+  if (!user) return unauthorized();
   const json = await readJson(request, MAX_BODY_BYTES);
   if (!json.ok) return json.response;
 
   const parsed = PostRequestsRequest.safeParse(json.body);
   if (!parsed.success) return invalid(parsed.error.issues);
+
+  // Counted only once the request is valid, shared with the intake form.
+  const limited = await withDatabase(() =>
+    takeRateLimit(requestCreationLimit, user.email),
+  );
+  if (!limited.ok) return limited.response;
+  if (!limited.value.allowed) {
+    return Response.json(
+      { error: "Too many requests" } satisfies TooManyRequestsResponse,
+      {
+        status: 429,
+        headers: {
+          ...noStore,
+          "Retry-After": String(limited.value.retryAfter),
+        },
+      },
+    );
+  }
 
   const created = await withDatabase(() => createRequest(parsed.data));
   if (!created.ok) return created.response;

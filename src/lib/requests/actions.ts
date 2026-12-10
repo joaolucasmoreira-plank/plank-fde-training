@@ -6,6 +6,11 @@ import { z } from "zod";
 
 import { requestProperties, track } from "@/lib/analytics";
 import { requireUser } from "@/lib/auth";
+import {
+  minutesToWait,
+  requestCreationLimit,
+  takeRateLimit,
+} from "@/lib/rate-limit";
 
 import { requestInputSchema, statuses, type Status } from "./model";
 import {
@@ -24,13 +29,20 @@ export type SubmitRequestState = {
   errors?: Partial<Record<Field, string>>;
   /** What was typed, so the form can show it again. */
   values?: Partial<Record<Field, string>>;
+  /** A problem with the whole form, such as too many requests lately. */
+  formError?: string;
 };
 
-/** The form's fields, or the state to send back if any of them is invalid. */
-function readForm(
-  formData: FormData,
-):
-  | { ok: true; input: z.output<typeof requestInputSchema> }
+/**
+ * The form's fields, or the state to send back if any of them is invalid.
+ * Either way, what was typed, to show again.
+ */
+function readForm(formData: FormData):
+  | {
+      ok: true;
+      input: z.output<typeof requestInputSchema>;
+      values: Partial<Record<Field, string>>;
+    }
   | { ok: false; state: SubmitRequestState } {
   const values: Partial<Record<Field, string>> = {};
   for (const field of fields) {
@@ -41,7 +53,7 @@ function readForm(
   }
 
   const parsed = requestInputSchema.safeParse(values);
-  if (parsed.success) return { ok: true, input: parsed.data };
+  if (parsed.success) return { ok: true, input: parsed.data, values };
 
   const { fieldErrors } = z.flattenError(parsed.error);
   const errors: SubmitRequestState["errors"] = {};
@@ -56,9 +68,18 @@ export async function submitRequest(
   _previous: SubmitRequestState,
   formData: FormData,
 ): Promise<SubmitRequestState> {
-  await requireUser("/requests/new");
+  const user = await requireUser("/requests/new");
   const form = readForm(formData);
   if (!form.ok) return form.state;
+
+  // Counted only once the form is valid, shared with POST /api/requests.
+  const limit = await takeRateLimit(requestCreationLimit, user.email);
+  if (!limit.allowed) {
+    return {
+      values: form.values,
+      formError: `You've filed too many requests. Try again in ${minutesToWait(limit.retryAfter)}.`,
+    };
+  }
 
   const request = await createRequest(form.input);
   await track("request_submitted", requestProperties(request));

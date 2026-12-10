@@ -36,9 +36,12 @@ export type InvalidChatResponse = z.infer<typeof InvalidChatResponse>;
 export const RejectedChatResponse = z.object({ error: z.string() });
 export type RejectedChatResponse = z.infer<typeof RejectedChatResponse>;
 
-/** No Anthropic key is set (503). Says only that the model isn't available. */
+/**
+ * No Anthropic key is set, or the database that counts replies didn't
+ * answer (503). Says only which, never why.
+ */
 export const UnavailableChatResponse = z.object({
-  error: z.literal("The model isn't available"),
+  error: z.enum(["The model isn't available", "The database didn't answer"]),
 });
 export type UnavailableChatResponse = z.infer<typeof UnavailableChatResponse>;
 
@@ -47,3 +50,9 @@ export const UnauthorizedChatResponse = z.object({
   error: z.literal("Sign in first"),
 });
 export type UnauthorizedChatResponse = z.infer<typeof UnauthorizedChatResponse>;
+
+/** The person asked for too many replies lately (429). `Retry-After` says when to try again. */
+export const TooManyChatResponse = z.object({
+  error: z.literal("Too many requests"),
+});
+export type TooManyChatResponse = z.infer<typeof TooManyChatResponse>;

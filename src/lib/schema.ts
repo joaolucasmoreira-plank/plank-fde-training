@@ -29,4 +29,12 @@ export const schema: readonly string[] = [
     content text not null check (char_length(content) between 1 and 10000),
     created_at timestamptz not null default now()
   )`,
+  // How many times each person did something rate-limited in a window
+  // (src/lib/rate-limit.ts). Old windows are deleted as new ones start.
+  `create table if not exists rate_limits (
+    key text not null,
+    window_start timestamptz not null,
+    count integer not null check (count > 0),
+    primary key (key, window_start)
+  )`,
 ];

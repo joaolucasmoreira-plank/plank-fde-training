@@ -3,12 +3,15 @@ import { MockLanguageModelV4 } from "ai/test";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { currentUser } from "@/lib/auth";
+import { query } from "@/lib/db";
+import { chatReplyLimit, takeRateLimit } from "@/lib/rate-limit";
 
 import { POST } from "./route";
 import {
   InvalidChatResponse,
   PostChatResponse,
   RejectedChatResponse,
+  TooManyChatResponse,
   UnauthorizedChatResponse,
   UnavailableChatResponse,
 } from "./types";
@@ -101,6 +104,12 @@ function fakeModel() {
   });
 }
 
+// The real limiter runs on the in-memory database; a test can make it fail.
+vi.mock("@/lib/rate-limit", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/rate-limit")>();
+  return { ...actual, takeRateLimit: vi.fn(actual.takeRateLimit) };
+});
+
 const url = "http://localhost/api/chat";
 
 function post(body: unknown, headers: Record<string, string> = {}) {
@@ -131,7 +140,8 @@ async function issues(response: Response) {
   return InvalidChatResponse.parse(await response.json()).issues;
 }
 
-beforeEach(() => {
+beforeEach(async () => {
+  await query("truncate rate_limits");
   settings.anthropicApiKey = "sk-ant-api03-test";
   settings.chatModel = "claude-sonnet-5-5";
   anthropic.settings = [];
@@ -409,4 +419,67 @@ describe("/api/chat", () => {
       expect(anthropic.modelIds).toEqual([]);
     },
   );
+
+  describe("rate limit", () => {
+    /** Uses up Ana's 30 replies, as earlier requests would have. */
+    async function useUpReplies() {
+      for (let i = 0; i < 30; i++) {
+        expect((await takeRateLimit(chatReplyLimit, ana.email)).allowed).toBe(
+          true,
+        );
+      }
+    }
+
+    it("POST answers 429 after 30 replies in 10 minutes, never calling the model", async () => {
+      await useUpReplies();
+
+      const response = await post(valid);
+
+      expect(response.status).toBe(429);
+      expect(response.headers.get("cache-control")).toBe("no-store");
+      const retryAfter = Number(response.headers.get("retry-after"));
+      expect(retryAfter).toBeGreaterThanOrEqual(1);
+      expect(retryAfter).toBeLessThanOrEqual(600);
+      expect(TooManyChatResponse.parse(await response.json())).toEqual({
+        error: "Too many requests",
+      });
+      expect(anthropic.modelIds).toEqual([]);
+    });
+
+    it("counts each person apart", async () => {
+      await useUpReplies();
+      vi.mocked(currentUser).mockResolvedValue({
+        ...ana,
+        email: "bruno@example.com",
+      });
+
+      expect((await post(valid)).status).toBe(200);
+    });
+
+    it("doesn't count a request it refuses as invalid", async () => {
+      for (let i = 0; i < 30; i++) await post({ ...valid, id: undefined });
+
+      expect((await post(valid)).status).toBe(200);
+    });
+
+    it("POST answers 503 when the count can't be checked, never calling the model", async () => {
+      const down = Object.assign(
+        new Error("connect ECONNREFUSED 10.0.0.5:5432"),
+        { code: "ECONNREFUSED" },
+      );
+      vi.mocked(takeRateLimit).mockRejectedValueOnce(down);
+      const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+
+      const response = await post(valid);
+
+      expect(response.status).toBe(503);
+      const body = await response.json();
+      expect(UnavailableChatResponse.parse(body)).toEqual({
+        error: "The database didn't answer",
+      });
+      expect(JSON.stringify(body)).not.toContain("10.0.0.5");
+      expect(anthropic.modelIds).toEqual([]);
+      logged.mockRestore();
+    });
+  });
 });

@@ -29,6 +29,7 @@ Rules for every route under `src/app/api/`. Scaffold new routes with `/api-route
 | 401  | No one is signed in, or the person isn't allowed. Checked first, before the body.      | `{ error: "Sign in first" }`, with `Cache-Control: no-store`.              |
 | 413  | The body is over the route's size limit. Refused before it is read.                    | `{ error }`                                                                |
 | 415  | A body method was sent without `Content-Type: application/json`.                       | `{ error }`                                                                |
+| 429  | The person went over a rate limit from `@/lib/rate-limit`.                             | `{ error: "Too many requests" }`, with `Retry-After` and `no-store`.       |
 | 404  | The route doesn't exist, or a route with a dynamic segment doesn't find what it names. | `{ error }` for a route's own 404.                                         |
 | 405  | A method the route doesn't export. Next.js answers this itself.                        | None.                                                                      |
 | 503  | Something the route depends on, such as the database, didn't answer.                   | The route's error schema, saying what didn't answer and nothing more.      |
@@ -38,6 +39,8 @@ Every 400 has the same shape, so clients handle all of them one way. Body method
 Answers that depend on stored data send `Cache-Control: no-store`.
 
 Every route that reads or changes requests, or costs money to answer (`/api/chat`), checks `currentUser()` from `@/lib/auth` first and answers 401 without it; the proxy doesn't run on `/api`, so the route is the only check. `/api/health` stays open, but names the deployed commit only to a signed-in person.
+
+A route that creates something or costs money to answer also takes a rate limit from `@/lib/rate-limit` (`takeRateLimit`), per signed-in person and counted in Postgres, after the input is valid and just before the work: `POST /api/requests` shares `requestCreationLimit` with the intake form, and `/api/chat` has `chatReplyLimit`. Invalid input doesn't count. When the count can't be read, the route answers 503 rather than skipping the limit.
 
 A route that streams, such as `/api/chat`, answers 200 with its stream once the input is valid. Everything checkable is checked before the stream starts, so a bad request gets a 400, never a stream that fails partway.
 
