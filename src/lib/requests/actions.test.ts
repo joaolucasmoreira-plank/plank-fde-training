@@ -1,3 +1,4 @@
+import type { User } from "@/lib/auth";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { query } from "@/lib/db";
@@ -27,6 +28,23 @@ vi.mock("@/lib/analytics", async (importOriginal) => ({
   track,
 }));
 
+// Signed in unless a test says otherwise; src/lib/auth.test.ts tests the check.
+const requireUser = vi.hoisted(() =>
+  vi.fn<(path: string) => Promise<User>>(async () => ({
+    email: "ana@example.com",
+    name: "Ana",
+    admin: false,
+  })),
+);
+vi.mock("@/lib/auth", () => ({ requireUser }));
+
+/** What requireUser does without a session: redirect to sign in. */
+function signedOut() {
+  requireUser.mockImplementationOnce(async (path: string) => {
+    throw new Error(`NEXT_REDIRECT /sign-in?next=${path}`);
+  });
+}
+
 function form(fields: Record<string, string>) {
   const data = new FormData();
   for (const [name, value] of Object.entries(fields)) data.set(name, value);
@@ -45,6 +63,46 @@ beforeEach(async () => {
   redirect.mockClear();
   refresh.mockClear();
   track.mockClear();
+  requireUser.mockClear();
+});
+
+describe("signed out", () => {
+  it("submitRequest saves nothing and sends the visit to sign in", async () => {
+    signedOut();
+
+    await expect(submitRequest({}, form(valid))).rejects.toThrow(
+      "NEXT_REDIRECT /sign-in?next=/requests/new",
+    );
+    expect(await listRequests()).toEqual([]);
+    expect(track).not.toHaveBeenCalled();
+  });
+
+  it("changeStatus, editRequest and deleteRequest change nothing", async () => {
+    const request = await createRequest({ title: "Keep", details: "Details" });
+
+    signedOut();
+    await expect(changeStatus(request.id, "done")).rejects.toThrow(
+      "NEXT_REDIRECT /sign-in",
+    );
+    signedOut();
+    await expect(
+      editRequest(request.id, {}, form({ ...valid, title: "Changed" })),
+    ).rejects.toThrow("NEXT_REDIRECT /sign-in");
+    signedOut();
+    await expect(deleteRequest(request.id)).rejects.toThrow(
+      "NEXT_REDIRECT /sign-in",
+    );
+
+    expect(await getRequest(request.id)).toMatchObject({
+      title: "Keep",
+      status: "open",
+    });
+    expect(requireUser.mock.calls).toEqual([
+      [`/requests/${request.id}`],
+      [`/requests/${request.id}/edit`],
+      [`/requests/${request.id}`],
+    ]);
+  });
 });
 
 describe("submitRequest", () => {

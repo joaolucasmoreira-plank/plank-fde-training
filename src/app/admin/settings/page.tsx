@@ -1,51 +1,20 @@
 import type { Metadata } from "next";
+import { Suspense } from "react";
 
-import { Badge } from "@/components/ui/badge";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
-import { config, type Environment } from "@/lib/config";
+import { DeploymentCard } from "@/components/deployment-card";
 
 export const metadata: Metadata = {
   title: "Settings",
   description: "The environment and commit this deployment runs.",
 };
 
-const badgeVariant = {
-  production: "default",
-  preview: "secondary",
-  development: "outline",
-} as const satisfies Record<Environment, string>;
-
 export default function SettingsPage() {
   return (
     <>
       <h1 className="text-2xl font-semibold tracking-tight">Settings</h1>
-
-      <Card>
-        <CardHeader>
-          <CardTitle>Deployment</CardTitle>
-          <CardDescription>
-            Where this copy of {config.name} is running.
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <dl className="grid grid-cols-[auto_1fr] items-center gap-x-6 gap-y-3">
-            <dt className="text-muted-foreground">Environment</dt>
-            <dd>
-              <Badge variant={badgeVariant[config.environment]}>
-                {config.environment}
-              </Badge>
-            </dd>
-            <dt className="text-muted-foreground">Commit</dt>
-            <dd className="font-mono">{config.commit}</dd>
-          </dl>
-        </CardContent>
-      </Card>
+      <Suspense fallback={<p className="text-muted-foreground">Loading…</p>}>
+        <DeploymentCard />
+      </Suspense>
     </>
   );
 }

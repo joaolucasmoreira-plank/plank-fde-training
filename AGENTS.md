@@ -70,3 +70,7 @@ A Server Component renders on the server and sends no JavaScript to the browser.
 `src/lib/config.ts` is the only module that reads `process.env`. It validates each value and exports a typed `config` object; everything else imports `config` from `@/lib/config`. Add new settings there, never read `process.env` anywhere else. It imports `server-only`, so it can't be used from Client Components.
 
 The one exception is the entry points in `mcp/`: Node runs them outside Next.js, where `config.ts` can't load, so each reads the variables it needs itself. They write only to stderr, because stdout carries the MCP protocol, and never print a value that may hold a secret.
+
+### Sign-in guards every request and admin page
+
+`src/lib/auth.ts` decides who is signed in, through Neon Auth, and only emails in `AUTH_ALLOWED_EMAILS` get in; `ADMIN_EMAILS` names the admins. Every Server Component that reads requests calls `requireUser(path)`, every admin one `requireAdmin(path)`, every Server Action that changes requests `requireUser` before it changes anything, and every API route that reads or changes them answers 401 without `currentUser()`. Put the check in the component that reads the data, inside its `<Suspense>`: a layout alone doesn't guard what renders under it, and the proxy's redirect only looks for the cookie.

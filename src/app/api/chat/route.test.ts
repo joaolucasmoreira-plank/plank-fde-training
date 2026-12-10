@@ -2,13 +2,20 @@ import { simulateReadableStream } from "ai";
 import { MockLanguageModelV4 } from "ai/test";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { currentUser } from "@/lib/auth";
+
 import { POST } from "./route";
 import {
   InvalidChatResponse,
   PostChatResponse,
   RejectedChatResponse,
+  UnauthorizedChatResponse,
   UnavailableChatResponse,
 } from "./types";
+
+// Signed in unless a test says otherwise; src/lib/auth.test.ts tests the check.
+vi.mock("@/lib/auth", () => ({ currentUser: vi.fn() }));
+const ana = { email: "ana@example.com", name: "Ana", admin: false };
 
 const settings = vi.hoisted(() => ({
   anthropicApiKey: "sk-ant-api03-test" as string | undefined,
@@ -130,9 +137,23 @@ beforeEach(() => {
   anthropic.settings = [];
   anthropic.modelIds = [];
   anthropic.model = fakeModel();
+  vi.mocked(currentUser).mockResolvedValue(ana);
 });
 
 describe("/api/chat", () => {
+  it("POST answers 401 when no one is signed in, never calling the model", async () => {
+    vi.mocked(currentUser).mockResolvedValue(null);
+
+    const response = await post(valid);
+
+    expect(response.status).toBe(401);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(UnauthorizedChatResponse.parse(await response.json())).toEqual({
+      error: "Sign in first",
+    });
+    expect(anthropic.modelIds).toEqual([]);
+  });
+
   it("POST streams the reply, with a calculator round, as a UI message stream", async () => {
     const response = await post(valid);
 

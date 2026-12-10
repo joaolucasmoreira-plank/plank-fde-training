@@ -1,5 +1,6 @@
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { currentUser } from "@/lib/auth";
 import { config } from "@/lib/config";
 import { databaseReachable } from "@/lib/db";
 
@@ -17,12 +18,30 @@ vi.mock("@/lib/db", async (importOriginal) => {
   return { ...actual, databaseReachable: vi.fn(actual.databaseReachable) };
 });
 
+vi.mock("@/lib/auth", () => ({ currentUser: vi.fn() }));
+const ana = { email: "ana@example.com", name: "Ana", admin: false };
+
+beforeEach(() => {
+  vi.mocked(currentUser).mockResolvedValue(null);
+});
+
 describe("/api/health", () => {
-  it("answers 200 with the commit when the database answers", async () => {
+  it("answers 200 without the commit when no one is signed in", async () => {
     const response = await GET();
 
     expect(response.status).toBe(200);
     expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(GetHealthResponse.parse(await response.json())).toStrictEqual({
+      status: "ok",
+      database: "ok",
+    });
+  });
+
+  it("answers 200 with the commit to a signed-in person", async () => {
+    vi.mocked(currentUser).mockResolvedValue(ana);
+
+    const response = await GET();
+
     expect(GetHealthResponse.parse(await response.json())).toEqual({
       status: "ok",
       commit: config.commit,
@@ -37,6 +56,18 @@ describe("/api/health", () => {
 
     expect(response.status).toBe(503);
     expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(
+      UnavailableHealthResponse.parse(await response.json()),
+    ).toStrictEqual({ status: "error", database: "unreachable" });
+  });
+
+  it("answers 503 with the commit to a signed-in person", async () => {
+    vi.mocked(currentUser).mockResolvedValue(ana);
+    vi.mocked(databaseReachable).mockResolvedValueOnce(false);
+
+    const response = await GET();
+
+    expect(response.status).toBe(503);
     expect(UnavailableHealthResponse.parse(await response.json())).toEqual({
       status: "error",
       commit: config.commit,

@@ -103,6 +103,6 @@ Before pushing a fix to the PR later, run `gh pr view <n> --json state` and make
 Merging to `main` deploys to production on Vercel. When the user says the PR is merged:
 
 1. Run `git switch main && git pull`.
-2. Wait for the production deploy: `https://plank-fde-training-fawn.vercel.app/api/health` returns the merge commit's short SHA (`git rev-parse --short=7 HEAD`). Check every 15 seconds, for up to 5 minutes.
+2. Wait for the production deploy: the merge commit's `Vercel` status turns `success` in `gh api repos/<owner>/<repo>/commits/$(git rev-parse HEAD)/status --jq '.statuses[] | select(.context == "Vercel") | .state'`. Check every 15 seconds, for up to 5 minutes. (`/api/health` names the commit only to a signed-in person, so it can't tell from outside.)
 3. Check each acceptance criterion on production, where it can be checked from outside.
 4. If the deploy is live and every criterion passes, move the ticket to **Done** in Linear and tell the user. Otherwise leave it **In Progress**, and tell the user what failed: a deploy that didn't show up within 5 minutes, or the criteria that failed.

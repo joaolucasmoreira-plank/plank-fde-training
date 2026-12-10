@@ -5,12 +5,15 @@ import { Suspense } from "react";
 
 import { RequestDetail } from "@/components/request-detail";
 import { requestProperties, Track } from "@/lib/analytics";
+import { currentUser, requireUser } from "@/lib/auth";
 import { getRequest } from "@/lib/requests/store";
 
 export async function generateMetadata({
   params,
 }: PageProps<"/requests/[id]">): Promise<Metadata> {
   await connection();
+  // Signed out, the title would say what the request is.
+  if (!(await currentUser())) return { title: "Request" };
   const request = await getRequest((await params).id);
   return request
     ? { title: request.title, description: "A request submitted to WorkBot." }
@@ -26,8 +29,10 @@ async function RequestContent({
 }: {
   params: PageProps<"/requests/[id]">["params"];
 }) {
+  const { id } = await params;
+  await requireUser(`/requests/${encodeURIComponent(id)}`);
   await connection();
-  const request = await getRequest((await params).id);
+  const request = await getRequest(id);
   if (!request) notFound();
   return (
     <>

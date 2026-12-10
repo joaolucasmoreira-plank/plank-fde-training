@@ -1,12 +1,25 @@
 import type { Metadata } from "next";
+import { Suspense } from "react";
 
 import { RequestForm } from "@/components/request-form";
 import { Track } from "@/lib/analytics";
+import { requireUser } from "@/lib/auth";
 
 export const metadata: Metadata = {
   title: "New request",
   description: "Describe what you need and which team should pick it up.",
 };
+
+/** The form, once the visitor is signed in. */
+async function NewRequestForm() {
+  await requireUser("/requests/new");
+  return (
+    <>
+      <RequestForm />
+      <Track event="request_form_viewed" properties={{}} />
+    </>
+  );
+}
 
 export default function NewRequestPage() {
   return (
@@ -18,8 +31,11 @@ export default function NewRequestPage() {
         </p>
       </div>
 
-      <RequestForm />
-      <Track event="request_form_viewed" properties={{}} />
+      <Suspense
+        fallback={<p className="text-sm text-muted-foreground">Loading…</p>}
+      >
+        <NewRequestForm />
+      </Suspense>
     </main>
   );
 }

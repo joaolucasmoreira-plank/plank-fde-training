@@ -41,3 +41,11 @@ export const UnavailableRequestsResponse = z.object({
 export type UnavailableRequestsResponse = z.infer<
   typeof UnavailableRequestsResponse
 >;
+
+/** No one is signed in, or the person isn't allowed (401). */
+export const UnauthorizedRequestsResponse = z.object({
+  error: z.literal("Sign in first"),
+});
+export type UnauthorizedRequestsResponse = z.infer<
+  typeof UnauthorizedRequestsResponse
+>;

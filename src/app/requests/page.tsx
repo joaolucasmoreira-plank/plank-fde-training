@@ -6,6 +6,7 @@ import { Suspense } from "react";
 import { RequestFilters } from "@/components/request-filters";
 import { RequestsTable } from "@/components/requests-table";
 import { buttonVariants } from "@/components/ui/button";
+import { requireUser } from "@/lib/auth";
 import { filterRequests, parseFilters } from "@/lib/requests/filter";
 import { parseSort, sortRequests } from "@/lib/requests/sort";
 import { listRequests } from "@/lib/requests/store";
@@ -21,6 +22,7 @@ async function RequestsList({
 }: {
   searchParams: PageProps<"/requests">["searchParams"];
 }) {
+  await requireUser("/requests");
   await connection();
   const params = await searchParams;
   const sort = parseSort(params);

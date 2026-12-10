@@ -41,3 +41,9 @@ export const UnavailableChatResponse = z.object({
   error: z.literal("The model isn't available"),
 });
 export type UnavailableChatResponse = z.infer<typeof UnavailableChatResponse>;
+
+/** No one is signed in, or the person isn't allowed (401). */
+export const UnauthorizedChatResponse = z.object({
+  error: z.literal("Sign in first"),
+});
+export type UnauthorizedChatResponse = z.infer<typeof UnauthorizedChatResponse>;

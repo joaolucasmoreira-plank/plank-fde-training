@@ -1,21 +1,67 @@
 import { renderToStaticMarkup } from "react-dom/server";
-import { expect, test } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
+import { AccountNav } from "@/components/account-nav";
 import { SiteHeader } from "@/components/site-header";
+import { currentUser, type User } from "@/lib/auth";
 
-test("SiteHeader links home, to requests, policies and the admin area", () => {
-  const markup = renderToStaticMarkup(<SiteHeader />);
+vi.mock("@/lib/auth", () => ({ currentUser: vi.fn() }));
+vi.mock("@/lib/auth-actions", () => ({ signOut: async () => {} }));
 
-  expect(markup).toContain("WorkBot");
-  expect(markup).toContain('href="/"');
-  expect(markup).toMatch(/href="\/requests"[^>]*>Requests</);
-  expect(markup).toMatch(/href="\/policies"[^>]*>Policies</);
-  expect(markup).toMatch(/href="\/admin"[^>]*>Admin</);
-  expect(markup.indexOf('href="/requests"')).toBeLessThan(
-    markup.indexOf('href="/policies"'),
-  );
-  expect(markup.indexOf('href="/policies"')).toBeLessThan(
-    markup.indexOf('href="/admin"'),
-  );
-  expect(markup).not.toContain("Settings");
+const ana: User = { email: "ana@example.com", name: "Ana", admin: false };
+const ada: User = { email: "ada@example.com", name: "Ada", admin: true };
+
+const account = async (user: User | null) => {
+  vi.mocked(currentUser).mockResolvedValueOnce(user);
+  return renderToStaticMarkup(await AccountNav());
+};
+
+describe("SiteHeader", () => {
+  it("links home, and leaves every other link to the account links", () => {
+    const markup = renderToStaticMarkup(<SiteHeader />);
+
+    expect(markup).toContain("WorkBot");
+    expect(markup).toContain('href="/"');
+    expect(markup).not.toContain('href="/requests"');
+    expect(markup).not.toContain('href="/policies"');
+    expect(markup).not.toContain("Settings");
+  });
+});
+
+describe("AccountNav", () => {
+  it("offers only to sign in when no one is", async () => {
+    const markup = await account(null);
+
+    expect(markup).toMatch(/href="\/sign-in"[^>]*>Sign in</);
+    expect(markup).not.toContain('href="/requests"');
+    expect(markup).not.toContain('href="/policies"');
+    expect(markup).not.toContain('href="/admin"');
+    expect(markup).not.toContain("Sign out");
+  });
+
+  it("offers to sign out, without the admin link, to a signed-in person", async () => {
+    const markup = await account(ana);
+
+    expect(markup).toMatch(/href="\/requests"[^>]*>Requests</);
+    expect(markup).toMatch(/href="\/policies"[^>]*>Policies</);
+    expect(markup.indexOf('href="/requests"')).toBeLessThan(
+      markup.indexOf('href="/policies"'),
+    );
+    expect(markup.indexOf('href="/policies"')).toBeLessThan(
+      markup.indexOf("Sign out"),
+    );
+    expect(markup).toContain("Sign out");
+    expect(markup).toContain('title="ana@example.com"');
+    expect(markup).not.toContain('href="/admin"');
+    expect(markup).not.toContain('href="/sign-in"');
+  });
+
+  it("links to the admin area for an admin", async () => {
+    const markup = await account(ada);
+
+    expect(markup).toMatch(/href="\/admin"[^>]*>Admin</);
+    expect(markup.indexOf('href="/admin"')).toBeLessThan(
+      markup.indexOf("Sign out"),
+    );
+  });
 });

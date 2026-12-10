@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 
 import { requestProperties, track } from "@/lib/analytics";
+import { requireUser } from "@/lib/auth";
 
 import { requestInputSchema, statuses, type Status } from "./model";
 import {
@@ -55,6 +56,7 @@ export async function submitRequest(
   _previous: SubmitRequestState,
   formData: FormData,
 ): Promise<SubmitRequestState> {
+  await requireUser("/requests/new");
   const form = readForm(formData);
   if (!form.ok) return form.state;
 
@@ -75,6 +77,7 @@ export async function editRequest(
 ): Promise<SubmitRequestState> {
   // The bound id still comes from the browser, so check it.
   if (!z.uuid().safeParse(id).success) throw new Error("Invalid request id.");
+  await requireUser(`/requests/${id}/edit`);
 
   const form = readForm(formData);
   if (!form.ok) return form.state;
@@ -98,6 +101,7 @@ export async function changeStatus(id: string, status: Status): Promise<void> {
   // Bound arguments still come from the browser, so check them.
   const parsed = statusChangeSchema.safeParse({ id, status });
   if (!parsed.success) throw new Error("Invalid status change.");
+  await requireUser(`/requests/${parsed.data.id}`);
 
   // A request that no longer exists re-renders as the not-found page.
   const request = await updateRequestStatus(parsed.data.id, parsed.data.status);
@@ -115,6 +119,7 @@ export async function changeStatus(id: string, status: Status): Promise<void> {
 export async function deleteRequest(id: string): Promise<void> {
   // The bound id still comes from the browser, so check it.
   if (!z.uuid().safeParse(id).success) throw new Error("Invalid request id.");
+  await requireUser(`/requests/${id}`);
 
   const request = await removeRequest(id);
   if (request) {
