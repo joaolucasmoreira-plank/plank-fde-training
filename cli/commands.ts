@@ -13,6 +13,11 @@ import {
   type Provider,
   type Stop,
 } from "../src/lib/providers.ts";
+import {
+  research,
+  type ResearchOptions,
+  type ResearchResult,
+} from "../src/lib/research.ts";
 import { Session, type Cost } from "../src/lib/session.ts";
 import type { ToolCall } from "../src/lib/tools.ts";
 
@@ -136,6 +141,7 @@ export const help = `Commands:
   /model <provider> [model]   switch provider, to its first model or the one named
   /system                     show the system prompt
   /system <text>              replace the system prompt
+  /research <question>        answer from the policies and the web, citing each fact
   /cost                       tokens and dollars so far
   /help                       this list
   /exit                       leave the chat (Ctrl+D or Ctrl+C work too)
@@ -145,8 +151,15 @@ Start-up flags: --effort applies to anthropic only, --temperature to qwen
 only, --max-tokens to both. After /model switches provider, a flag it doesn't
 take is left out.`;
 
-/** What a command prints, and whether the chat should end. */
-export type CommandResult = { output: string; exit?: boolean };
+/**
+ * What a command prints, and whether the chat should end. For /research, the
+ * question for the chat to research: the chain streams, so the chat runs it.
+ */
+export type CommandResult = {
+  output: string;
+  exit?: boolean;
+  research?: string;
+};
 
 /** Runs one slash command against the session. */
 export function runCommand(
@@ -165,6 +178,9 @@ export function runCommand(
       if (rest === "") return { output: session.system };
       session.system = rest;
       return { output: "System prompt replaced." };
+    case "/research":
+      if (rest === "") return { output: "Usage: /research <question>" };
+      return { output: "", research: rest };
     case "/cost":
       return { output: cost(session) };
     case "/help":
@@ -228,6 +244,36 @@ function costLine(turns: number, cost: Cost): string {
   return `${turns} ${turns === 1 ? "turn" : "turns"}: ${cost.inputTokens} input tokens, ${cost.outputTokens} output tokens, $${cost.dollars.toFixed(4)}`;
 }
 
+/** What the chat shows while research runs. */
+export type ResearchOutput = {
+  step(message: string): void;
+  text(delta: string): void;
+};
+
+/**
+ * Researches a question with the session's provider, counting each of the
+ * chain's requests in the session's cost, even when a later one fails. The
+ * answer stays out of the conversation.
+ */
+export function runResearch(
+  question: string,
+  session: Session,
+  output: ResearchOutput,
+  options?: ResearchOptions,
+): Promise<ResearchResult> {
+  const { provider } = session;
+  return research(
+    question,
+    provider,
+    {
+      step: output.step,
+      text: output.text,
+      spend: (model, usage) => session.record(model, usage, provider.name),
+    },
+    options,
+  );
+}
+
 /** A tool call as the chat shows it: the tool's name and input and, when it failed, why. */
 export function describeCall(call: ToolCall): string {
   const failure = call.failed ? ` failed: ${shown(call.result)}` : "";
@@ -243,10 +289,14 @@ function shown(text: string): string {
 
 // The model chooses a call's name, and a failure can quote its input: control
 // characters, such as escape sequences that clear the screen or fake a prompt,
-// show as \u escapes instead of reaching the terminal.
-function printable(text: string): string {
+// show as \u escapes instead of reaching the terminal. With keepLines, line
+// breaks and tabs stay, for text read as paragraphs, such as a research answer
+// that can quote a web page.
+export function printable(text: string, { keepLines = false } = {}): string {
   return text.replace(
-    /[\u0000-\u001f\u007f-\u009f]/g,
+    keepLines
+      ? /[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g
+      : /[\u0000-\u001f\u007f-\u009f]/g,
     (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`,
   );
 }

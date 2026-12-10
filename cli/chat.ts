@@ -1,6 +1,6 @@
 // WorkBot's chat in the terminal: a conversation with a model that keeps its
-// history, with slash commands to switch models, change the system prompt and
-// see the cost.
+// history, with slash commands to switch models, change the system prompt,
+// research a question and see the cost.
 //
 //   pnpm chat [--provider anthropic|qwen] [--model <id>] [--effort low|medium|high]
 //             [--temperature <0-2>] [--max-tokens <n>]
@@ -22,7 +22,9 @@ import {
   describeCall,
   FlagError,
   parseFlags,
+  printable,
   runCommand,
+  runResearch,
   stopNote,
   type Providers,
 } from "./commands.ts";
@@ -76,8 +78,12 @@ for await (const line of input) {
 
   if (text.startsWith("/")) {
     const result = runCommand(text, session, providers);
-    console.log(result.output);
-    if (result.exit) process.exit(0);
+    if (result.research !== undefined) {
+      await research(result.research);
+    } else {
+      console.log(result.output);
+      if (result.exit) process.exit(0);
+    }
     prompt();
     continue;
   }
@@ -111,6 +117,28 @@ console.log(runCommand("/cost", session, providers).output);
 // A saved note leaves a database connection open, which would keep Node
 // running after the input ended.
 process.exit(0);
+
+// Runs /research: each step dimmed on a line of its own, then the answer
+// streamed. The chat goes on whether it succeeds or fails.
+async function research(question: string): Promise<void> {
+  let answering = false;
+  process.stdout.write("\n");
+  try {
+    const { stop } = await runResearch(question, session, {
+      step: (message) => console.log(dim(printable(message))),
+      text: (piece) => {
+        if (!answering) process.stdout.write("\nworkbot> ");
+        answering = true;
+        // The answer and its sources can quote a web page.
+        process.stdout.write(printable(piece, { keepLines: true }));
+      },
+    });
+    process.stdout.write("\n");
+    if (stop !== "done") console.log(dim(stopNote(stop)));
+  } catch (error) {
+    console.error(`\nError: ${printable((error as Error).message)}`);
+  }
+}
 
 function dim(text: string): string {
   // Plain text when the output isn't a terminal, such as a pipe or a file.

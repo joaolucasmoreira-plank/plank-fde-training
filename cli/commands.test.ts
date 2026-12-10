@@ -8,7 +8,9 @@ import {
   FlagError,
   help,
   parseFlags,
+  printable,
   runCommand,
+  runResearch,
   stopNote,
 } from "./commands";
 
@@ -266,6 +268,63 @@ describe("runCommand", () => {
     expect(runCommand("/quit", session, providers)).toEqual({
       output: "Unknown command /quit. Try /help.",
     });
+  });
+});
+
+describe("printable", () => {
+  it("escapes control characters, keeping line breaks and tabs only when asked", () => {
+    const text = "a\u001b[2Jb\nc\td\u0007";
+    expect(printable(text)).toBe("a\\u001b[2Jb\\u000ac\\u0009d\\u0007");
+    expect(printable(text, { keepLines: true })).toBe(
+      "a\\u001b[2Jb\nc\td\\u0007",
+    );
+  });
+});
+
+describe("/research", () => {
+  it("hands the chat the question, or says how to ask one, and is in /help", () => {
+    const session = new Session({ provider: providers.anthropic });
+
+    expect(
+      runCommand("/research  How much can I refund?  ", session, providers),
+    ).toEqual({ output: "", research: "How much can I refund?" });
+    expect(runCommand("/research", session, providers)).toEqual({
+      output: "Usage: /research <question>",
+    });
+    expect(help).toContain("/research <question>");
+  });
+
+  it("counts every request of the chain in /cost, keeping it out of the conversation", async () => {
+    const chain = fakeProvider("Anthropic", ["small", "large"]);
+    const replies = [
+      '{"policies": ["customer-refunds"], "searches": []}',
+      "- Up to $200.",
+      "Up to $200 [1].",
+    ];
+    chain.stream = vi.fn(async (_completion, events) => {
+      events.text(replies.shift()!);
+      const usage = { inputTokens: 1000, outputTokens: 100 };
+      events.usage?.(usage);
+      return { usage: [usage], stop: "done" as const };
+    });
+    const session = new Session({ provider: chain });
+    const steps: string[] = [];
+    let answer = "";
+
+    await runResearch(
+      "How much can I refund?",
+      session,
+      { step: (step) => steps.push(step), text: (piece) => (answer += piece) },
+      { braveSearchApiKey: null },
+    );
+
+    expect(steps).toHaveLength(4);
+    expect(answer).toContain("[1] Customer refunds (customer-refunds)");
+    expect(session.messages).toEqual([]);
+    // 3 requests, each 1000 × $1 + 100 × $5 per million tokens.
+    expect(runCommand("/cost", session, providers).output).toBe(
+      "0 turns: 3000 input tokens, 300 output tokens, $0.0045",
+    );
   });
 });
 
