@@ -3,7 +3,14 @@ import { describe, expect, it, vi } from "vitest";
 import type { Option, Provider } from "../src/lib/providers";
 import { Session } from "../src/lib/session";
 import { systemPrompt } from "../src/lib/system-prompt";
-import { FlagError, help, parseFlags, runCommand } from "./commands";
+import {
+  describeCall,
+  FlagError,
+  help,
+  parseFlags,
+  runCommand,
+  stopNote,
+} from "./commands";
 
 function fakeProvider(
   name: string,
@@ -14,9 +21,12 @@ function fakeProvider(
     name,
     options,
     models: ids.map((id) => ({ id, price: { input: 1, output: 5 } })),
-    stream: vi.fn(async (_completion, onText) => {
+    stream: vi.fn(async (_completion, { text: onText }) => {
       onText("OK");
-      return { inputTokens: 1000, outputTokens: 100 };
+      return {
+        usage: [{ inputTokens: 1000, outputTokens: 100 }],
+        stop: "done" as const,
+      };
     }),
   };
 }
@@ -193,7 +203,7 @@ describe("runCommand", () => {
       "0 turns: 0 input tokens, 0 output tokens, $0.0000",
     );
 
-    await session.send("Hi", () => {});
+    await session.send("Hi", { text() {} });
 
     // 1000 × $1 + 100 × $5 per million tokens = $0.0015
     expect(runCommand("/cost", session, providers).output).toBe(
@@ -208,9 +218,9 @@ describe("runCommand", () => {
     };
     const session = new Session({ provider: providers.anthropic });
 
-    await session.send("Hi", () => {});
+    await session.send("Hi", { text() {} });
     session.use(free);
-    await session.send("Hi again", () => {});
+    await session.send("Hi again", { text() {} });
 
     expect(runCommand("/cost", session, providers).output).toBe(
       [
@@ -223,14 +233,17 @@ describe("runCommand", () => {
 
   it("gives a provider whose only reply came back empty its own /cost line", async () => {
     const empty = fakeProvider("Empty", ["silent"]);
-    empty.stream = vi.fn(async () => ({ inputTokens: 300, outputTokens: 20 }));
+    empty.stream = vi.fn(async () => ({
+      usage: [{ inputTokens: 300, outputTokens: 20 }],
+      stop: "done" as const,
+    }));
     const session = new Session({ provider: empty });
 
-    await expect(session.send("Hi", () => {})).rejects.toThrow(
+    await expect(session.send("Hi", { text() {} })).rejects.toThrow(
       "The model sent no text.",
     );
     session.use(providers.anthropic);
-    await session.send("Hi again", () => {});
+    await session.send("Hi again", { text() {} });
 
     expect(runCommand("/cost", session, providers).output).toBe(
       [
@@ -253,5 +266,64 @@ describe("runCommand", () => {
     expect(runCommand("/quit", session, providers)).toEqual({
       output: "Unknown command /quit. Try /help.",
     });
+  });
+});
+
+describe("describeCall", () => {
+  it("shows the tool's name and input, and why it failed", () => {
+    expect(
+      describeCall({
+        name: "calculator",
+        input: { expression: "1234 * 5678" },
+        result: "7006652",
+        failed: false,
+      }),
+    ).toBe('calculator {"expression":"1234 * 5678"}');
+    expect(
+      describeCall({
+        name: "calculator",
+        input: { expression: "1/0" },
+        result: "Division by zero.",
+        failed: true,
+      }),
+    ).toBe('calculator {"expression":"1/0"} failed: Division by zero.');
+  });
+
+  it("cuts a long input or failure to a line, and shows a missing input as {}", () => {
+    const line = describeCall({
+      name: "save_note",
+      input: { content: "x".repeat(500) },
+      result: "y".repeat(500),
+      failed: true,
+    });
+    expect(line).toBe(
+      `save_note ${`{"content":"${"x".repeat(500)}"}`.slice(0, 199)}… failed: ${"y".repeat(199)}…`,
+    );
+    expect(
+      describeCall({
+        name: "calculator",
+        input: undefined,
+        result: "",
+        failed: false,
+      }),
+    ).toBe("calculator {}");
+  });
+
+  it("escapes control characters the model put in the name or the failure", () => {
+    expect(
+      describeCall({
+        name: "\u001b[2J",
+        input: {},
+        result: 'No tool named "\u001b[2J".\nworkbot> ',
+        failed: true,
+      }),
+    ).toBe('\\u001b[2J {} failed: No tool named "\\u001b[2J".\\u000aworkbot> ');
+  });
+});
+
+describe("stopNote", () => {
+  it("says why a reply ended early", () => {
+    expect(stopNote("cut_off")).toBe("(cut off at the token limit)");
+    expect(stopNote("rounds")).toBe("(stopped after 8 rounds of tool calls)");
   });
 });

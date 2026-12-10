@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { Completion, Option, Provider, Usage } from "./providers";
 import { Session } from "./session";
 import { systemPrompt } from "./system-prompt";
+import { calculator, type ToolCall } from "./tools";
 
 // A provider that answers each turn with the next reply in the list and
 // records every completion it was asked for. A reply that is an Error fails
@@ -20,15 +21,18 @@ function fakeProvider(
       { id: "small", price: { input: 1, output: 5 } },
       { id: "large", price: { input: 10, output: 50 } },
     ],
-    stream: vi.fn(async (completion, onText) => {
-      completions.push(structuredClone(completion));
+    stream: vi.fn(async (completion, { text: onText }) => {
+      completions.push({
+        ...completion,
+        messages: structuredClone(completion.messages),
+      });
       const reply = replies.shift() ?? "OK";
       if (reply instanceof Error) {
         onText("Partial");
         throw reply;
       }
       for (const word of reply.split(/(?<= )/)) onText(word);
-      return usage;
+      return { usage: [usage], stop: "done" as const };
     }),
   };
   return { provider, completions };
@@ -47,9 +51,9 @@ function longPromptProvider(usages: Usage[]): Provider {
         longPrompt: { over: 100_000, price: { input: 2, output: 10 } },
       },
     ],
-    stream: vi.fn(async (_completion, onText) => {
+    stream: vi.fn(async (_completion, { text: onText }) => {
       onText("OK");
-      return usages.shift()!;
+      return { usage: [usages.shift()!], stop: "done" as const };
     }),
   };
 }
@@ -73,8 +77,10 @@ describe("Session", () => {
     const session = new Session({ provider, effort: "low", maxTokens: 500 });
     const pieces: string[] = [];
 
-    await session.send("My name is Ana.", (text) => pieces.push(text));
-    await session.send("What's my name?", () => {});
+    await session.send("My name is Ana.", {
+      text: (text) => pieces.push(text),
+    });
+    await session.send("What's my name?", { text() {} });
 
     expect(pieces.join("")).toBe("Hello Ana.");
     expect(completions[1]).toEqual({
@@ -99,9 +105,9 @@ describe("Session", () => {
       "Still here.",
     ]);
     const session = new Session({ provider });
-    await session.send("Hi", () => {});
+    await session.send("Hi", { text() {} });
 
-    await expect(session.send("Are you there?", () => {})).rejects.toThrow(
+    await expect(session.send("Are you there?", { text() {} })).rejects.toThrow(
       "overloaded",
     );
 
@@ -111,7 +117,7 @@ describe("Session", () => {
     ]);
     expect(session.turns).toHaveLength(1);
 
-    await session.send("Try again", () => {});
+    await session.send("Try again", { text() {} });
     expect(completions[2].messages.map((message) => message.content)).toEqual([
       "Hi",
       "Hello.",
@@ -123,13 +129,149 @@ describe("Session", () => {
     const { provider } = fakeProvider([""]);
     const session = new Session({ provider });
 
-    await expect(session.send("Hi", () => {})).rejects.toThrow(
+    await expect(session.send("Hi", { text() {} })).rejects.toThrow(
       "The model sent no text.",
     );
     expect(session.messages).toEqual([]);
     expect(session.turns).toEqual([]);
     // Its tokens were still billed.
     expect(session.cost().outputTokens).toBe(100);
+  });
+
+  it("returns the stop, keeping nothing, when a reply is cut off before any text", async () => {
+    const provider: Provider = {
+      name: "Fake",
+      options: [],
+      models: [{ id: "small", price: { input: 1, output: 5 } }],
+      stream: vi.fn(async () => ({
+        usage: [{ inputTokens: 100, outputTokens: 20 }],
+        stop: "cut_off" as const,
+      })),
+    };
+    const session = new Session({ provider });
+
+    await expect(session.send("Hi", { text() {} })).resolves.toEqual({
+      usage: [{ inputTokens: 100, outputTokens: 20 }],
+      stop: "cut_off",
+    });
+    expect(session.messages).toEqual([]);
+    expect(session.turns).toEqual([]);
+    expect(session.cost().outputTokens).toBe(20);
+  });
+
+  it("still counts the requests that ended before a later one failed", async () => {
+    const provider: Provider = {
+      name: "Fake",
+      options: [],
+      models: [{ id: "small", price: { input: 1, output: 5 } }],
+      stream: vi.fn(async (_completion, events) => {
+        events.usage?.({ inputTokens: 1000, outputTokens: 100 });
+        throw new Error("overloaded");
+      }),
+    };
+    const session = new Session({ provider, tools: [calculator] });
+
+    await expect(session.send("Hi", { text() {} })).rejects.toThrow(
+      "overloaded",
+    );
+    expect(session.messages).toEqual([]);
+    expect(session.turns).toEqual([]);
+    expect(session.cost()).toMatchObject({
+      inputTokens: 1000,
+      outputTokens: 100,
+    });
+  });
+
+  it("sends its tools with each turn, and none when it has none", async () => {
+    const withTools = fakeProvider(["One."]);
+    const without = fakeProvider(["Two."]);
+
+    await new Session({
+      provider: withTools.provider,
+      tools: [calculator],
+    }).send("Hi", { text() {} });
+    await new Session({ provider: without.provider }).send("Hi", {
+      text() {},
+    });
+
+    expect(withTools.completions[0].tools).toEqual([calculator]);
+    expect(without.completions[0]).not.toHaveProperty("tools");
+  });
+
+  it("passes on the tool calls and how the reply stopped, and keeps only the reply's text, a paragraph per round", async () => {
+    const call: ToolCall = {
+      name: "calculator",
+      input: { expression: "1234 * 5678" },
+      result: "7006652",
+      failed: false,
+    };
+    const provider: Provider = {
+      name: "Fake",
+      options: [],
+      models: [{ id: "small", price: { input: 1, output: 5 } }],
+      stream: vi.fn(async (_completion, events) => {
+        events.text("Let me work it out.");
+        events.tool?.(call);
+        events.tool?.(call);
+        events.text("It's 7,006,652.");
+        return {
+          usage: [
+            { inputTokens: 100, outputTokens: 20 },
+            { inputTokens: 200, outputTokens: 10 },
+          ],
+          stop: "rounds" as const,
+        };
+      }),
+    };
+    const session = new Session({ provider, tools: [calculator] });
+    const pieces: string[] = [];
+    const calls: ToolCall[] = [];
+
+    const reply = await session.send("What is 1234 * 5678?", {
+      text: (text) => pieces.push(text),
+      tool: (toolCall) => calls.push(toolCall),
+    });
+
+    expect(reply.stop).toBe("rounds");
+    expect(pieces).toEqual(["Let me work it out.", "It's 7,006,652."]);
+    expect(calls).toEqual([call, call]);
+    expect(session.messages).toEqual([
+      { role: "user", content: "What is 1234 * 5678?" },
+      { role: "assistant", content: "Let me work it out.\n\nIt's 7,006,652." },
+    ]);
+    expect(session.cost()).toMatchObject({
+      inputTokens: 300,
+      outputTokens: 30,
+    });
+  });
+
+  it("keeps a reply that only called tools, saying which ran", async () => {
+    const provider: Provider = {
+      name: "Fake",
+      options: [],
+      models: [{ id: "small", price: { input: 1, output: 5 } }],
+      stream: vi.fn(async (_completion, events) => {
+        events.tool?.({
+          name: "save_note",
+          input: { content: "Milk" },
+          result: "Saved the note.",
+          failed: false,
+        });
+        return {
+          usage: [{ inputTokens: 100, outputTokens: 10 }],
+          stop: "done" as const,
+        };
+      }),
+    };
+    const session = new Session({ provider, tools: [calculator] });
+
+    await session.send("Note: milk", { text() {} });
+
+    expect(session.messages).toEqual([
+      { role: "user", content: "Note: milk" },
+      { role: "assistant", content: "(Called save_note, with no reply.)" },
+    ]);
+    expect(session.turns).toHaveLength(1);
   });
 
   it("sends the temperature, and leaves out the options a provider doesn't take", async () => {
@@ -141,9 +283,9 @@ describe("Session", () => {
       temperature: 0.2,
     });
 
-    await session.send("Hi", () => {});
+    await session.send("Hi", { text() {} });
     session.use(onlyTemperature.provider);
-    await session.send("Hi again", () => {});
+    await session.send("Hi again", { text() {} });
 
     expect(both.completions[0]).toMatchObject({
       effort: "high",
@@ -159,16 +301,19 @@ describe("Session", () => {
       name: "Free",
       options: [],
       models: [{ id: "local", price: { input: 0, output: 0 } }],
-      stream: vi.fn(async (_completion, onText) => {
+      stream: vi.fn(async (_completion, { text: onText }) => {
         onText("Free.");
-        return { inputTokens: 5000, outputTokens: 500 };
+        return {
+          usage: [{ inputTokens: 5000, outputTokens: 500 }],
+          stop: "done" as const,
+        };
       }),
     };
     const session = new Session({ provider: paid.provider });
 
-    await session.send("Hi", () => {});
+    await session.send("Hi", { text() {} });
     session.use(free);
-    await session.send("Hi again", () => {});
+    await session.send("Hi again", { text() {} });
 
     expect(session.turns.map((turn) => turn.provider)).toEqual([
       "Fake",
@@ -191,7 +336,7 @@ describe("Session", () => {
     const { provider } = fakeProvider(["Hello."]);
     const session = new Session({ provider });
 
-    const turn = session.send("Hi", () => {});
+    const turn = session.send("Hi", { text() {} });
     session.use(provider, "large");
     await turn;
 
@@ -201,10 +346,10 @@ describe("Session", () => {
   it("switches models mid-conversation, sending the same history to the new one", async () => {
     const { provider, completions } = fakeProvider(["One.", "Two."]);
     const session = new Session({ provider });
-    await session.send("First", () => {});
+    await session.send("First", { text() {} });
 
     session.use(provider, "large");
-    await session.send("Second", () => {});
+    await session.send("Second", { text() {} });
 
     expect(completions.map((completion) => completion.model)).toEqual([
       "small",
@@ -221,10 +366,10 @@ describe("Session", () => {
     const first = fakeProvider(["One."]);
     const second = fakeProvider(["Two."]);
     const session = new Session({ provider: first.provider });
-    await session.send("First", () => {});
+    await session.send("First", { text() {} });
 
     session.use(second.provider);
-    await session.send("Second", () => {});
+    await session.send("Second", { text() {} });
 
     expect(second.completions[0].messages).toHaveLength(3);
     expect(session.provider).toBe(second.provider);
@@ -251,9 +396,9 @@ describe("Session", () => {
       dollars: 0,
     });
 
-    await session.send("First", () => {});
+    await session.send("First", { text() {} });
     session.use(provider, "large");
-    await session.send("Second", () => {});
+    await session.send("Second", { text() {} });
 
     // small: 1000 × $1 + 100 × $5 per million = $0.0015
     // large: 1000 × $10 + 100 × $50 per million = $0.015
@@ -270,12 +415,32 @@ describe("Session", () => {
     ]);
     const session = new Session({ provider });
 
-    await session.send("First", () => {});
+    await session.send("First", { text() {} });
     // At the threshold, the base price: 100,000 × $1 + 1,000 × $5 = $0.105
     expect(session.cost().dollars).toBeCloseTo(0.105, 10);
 
-    await session.send("Second", () => {});
+    await session.send("Second", { text() {} });
     // Over it, every token at the higher price: 100,001 × $2 + 1,000 × $10 = $0.210002
     expect(session.cost().dollars).toBeCloseTo(0.105 + 0.210002, 10);
+  });
+
+  it("prices each request of a turn on its own prompt, so tool rounds don't add up to a long prompt", async () => {
+    const provider = longPromptProvider([]);
+    provider.stream = vi.fn(async (_completion, events) => {
+      events.text("OK");
+      return {
+        usage: [
+          { inputTokens: 60_000, outputTokens: 1000 },
+          { inputTokens: 60_000, outputTokens: 1000 },
+        ],
+        stop: "done" as const,
+      };
+    });
+    const session = new Session({ provider });
+
+    await session.send("Hi", { text() {} });
+
+    // Each at the base price: 2 × (60,000 × $1 + 1,000 × $5) = $0.13
+    expect(session.cost().dollars).toBeCloseTo(0.13, 10);
   });
 });

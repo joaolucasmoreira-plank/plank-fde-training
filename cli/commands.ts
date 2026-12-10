@@ -6,12 +6,15 @@ import { parseArgs } from "node:util";
 
 import {
   efforts,
+  maxRounds,
   maxTemperature,
   type Effort,
   type Option,
   type Provider,
+  type Stop,
 } from "../src/lib/providers.ts";
 import { Session, type Cost } from "../src/lib/session.ts";
+import type { ToolCall } from "../src/lib/tools.ts";
 
 /** The providers the chat can use, by the name its flags and commands take. */
 export type Providers = Record<string, Provider>;
@@ -223,4 +226,34 @@ function cost(session: Session): string {
 
 function costLine(turns: number, cost: Cost): string {
   return `${turns} ${turns === 1 ? "turn" : "turns"}: ${cost.inputTokens} input tokens, ${cost.outputTokens} output tokens, $${cost.dollars.toFixed(4)}`;
+}
+
+/** A tool call as the chat shows it: the tool's name and input and, when it failed, why. */
+export function describeCall(call: ToolCall): string {
+  const failure = call.failed ? ` failed: ${shown(call.result)}` : "";
+  const input = shown(JSON.stringify(call.input) ?? "{}");
+  return `${printable(call.name)} ${input}${failure}`;
+}
+
+// At most a line's worth, so a long note or error doesn't fill the screen.
+function shown(text: string): string {
+  const line = printable(text);
+  return line.length > 200 ? `${line.slice(0, 199)}…` : line;
+}
+
+// The model chooses a call's name, and a failure can quote its input: control
+// characters, such as escape sequences that clear the screen or fake a prompt,
+// show as \u escapes instead of reaching the terminal.
+function printable(text: string): string {
+  return text.replace(
+    /[\u0000-\u001f\u007f-\u009f]/g,
+    (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`,
+  );
+}
+
+/** Why a reply ended early, said after it. */
+export function stopNote(stop: Exclude<Stop, "done">): string {
+  return stop === "cut_off"
+    ? "(cut off at the token limit)"
+    : `(stopped after ${maxRounds} rounds of tool calls)`;
 }

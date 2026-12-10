@@ -2,11 +2,22 @@
 // prompt, the messages so far and the tokens each turn used. cli/chat.ts runs
 // this file in Node, outside Next.js, so it imports by relative path.
 
-import type { Effort, Message, Model, Provider, Usage } from "./providers.ts";
+import type {
+  Effort,
+  Message,
+  Model,
+  Provider,
+  Reply,
+  Usage,
+} from "./providers.ts";
 import { systemPrompt } from "./system-prompt.ts";
+import type { Tool, ToolCall } from "./tools.ts";
 
-/** One question and its reply, with the model that answered and what it used. */
-export type Turn = { provider: string; model: Model; usage: Usage };
+/**
+ * One question and its reply, with the model that answered and what each of
+ * its requests used: one, or more when the model called tools.
+ */
+export type Turn = { provider: string; model: Model; usage: Usage[] };
 
 /** What a conversation has used so far. */
 export type Cost = {
@@ -24,6 +35,14 @@ export type SessionOptions = {
   maxTokens?: number;
   effort?: Effort;
   temperature?: number;
+  /** The tools the model may call. None when left out. */
+  tools?: readonly Tool[];
+};
+
+/** What the session reports while a reply streams. */
+export type TurnEvents = {
+  text(delta: string): void;
+  tool?(call: ToolCall): void;
 };
 
 export class Session {
@@ -33,10 +52,11 @@ export class Session {
   maxTokens: number | undefined;
   effort: Effort | undefined;
   temperature: number | undefined;
+  readonly tools: readonly Tool[];
   readonly messages: Message[] = [];
   readonly turns: Turn[] = [];
-  // Replies that came back with no text: they keep nothing in the
-  // conversation, but their tokens were billed.
+  // Turns that kept nothing in the conversation, because the reply had no
+  // text or a request failed, but whose tokens were billed.
   readonly #empty: Turn[] = [];
 
   constructor(options: SessionOptions) {
@@ -46,6 +66,7 @@ export class Session {
     this.maxTokens = options.maxTokens;
     this.effort = options.effort;
     this.temperature = options.temperature;
+    this.tools = options.tools ?? [];
   }
 
   /** Switches the provider and model for the turns that follow; the conversation carries over. */
@@ -56,46 +77,85 @@ export class Session {
   }
 
   /**
-   * Sends text with the whole conversation so far and streams the reply to
-   * onText. Both messages are kept only when the reply arrives in full: a turn
-   * that fails leaves the conversation as it was, and its error reaches the caller.
+   * Sends text with the whole conversation so far, streams the reply's text
+   * and tool calls to events, and resolves with how it ended. The conversation
+   * keeps the question and the reply's text, not the tool calls in between.
+   * Both are kept only when the reply arrives: a turn that fails leaves the
+   * conversation as it was, and its error reaches the caller.
    */
-  async send(text: string, onText: (text: string) => void): Promise<Usage> {
+  async send(text: string, events: TurnEvents): Promise<Reply> {
     // The provider and model that answer this turn, even if use() runs
     // while the reply streams.
     const { provider, model } = this;
     const question: Message = { role: "user", content: text };
     let reply = "";
+    // Text after a tool call starts a new paragraph in the kept reply, as the
+    // tool call's line split it in the chat.
+    let afterTool = false;
+    // The tools that ran, in order, for a reply that is only tool calls.
+    const called: string[] = [];
+    // Each request's tokens as it ends, kept even if a later request fails.
+    const spent: Usage[] = [];
 
-    const usage = await provider.stream(
-      {
-        messages: [...this.messages, question],
-        model: model.id,
-        system: this.system,
-        maxTokens: this.maxTokens,
-        // Only the options this provider takes, so a start-up --effort
-        // isn't sent to a provider switched to later.
-        ...(provider.options.includes("effort") ? { effort: this.effort } : {}),
-        ...(provider.options.includes("temperature")
-          ? { temperature: this.temperature }
-          : {}),
-      },
-      (piece) => {
-        reply += piece;
-        onText(piece);
-      },
-    );
+    let ended: Reply;
+    try {
+      ended = await provider.stream(
+        {
+          messages: [...this.messages, question],
+          model: model.id,
+          system: this.system,
+          maxTokens: this.maxTokens,
+          // Only the options this provider takes, so a start-up --effort
+          // isn't sent to a provider switched to later.
+          ...(provider.options.includes("effort")
+            ? { effort: this.effort }
+            : {}),
+          ...(provider.options.includes("temperature")
+            ? { temperature: this.temperature }
+            : {}),
+          ...(this.tools.length === 0 ? {} : { tools: this.tools }),
+        },
+        {
+          text: (piece) => {
+            if (afterTool && reply !== "") reply += "\n\n";
+            afterTool = false;
+            reply += piece;
+            events.text(piece);
+          },
+          tool: (call) => {
+            afterTool = true;
+            called.push(call.name);
+            events.tool?.(call);
+          },
+          usage: (used) => spent.push(used),
+        },
+      );
+    } catch (error) {
+      // The turn failed, but the requests before the failure were paid for.
+      if (spent.length > 0) {
+        this.#empty.push({ provider: provider.name, model, usage: spent });
+      }
+      throw error;
+    }
+    const { usage, stop } = ended;
+    // A reply that only called tools still did something, such as saving a
+    // note, so it stays in the conversation, saying which tools ran.
+    if (reply === "" && called.length > 0) {
+      reply = `(Called ${called.join(", ")}, with no reply.)`;
+    }
     // The API refuses an empty assistant message, so keeping one would break
     // every later turn.
     const turn = { provider: provider.name, model, usage };
     if (reply === "") {
       this.#empty.push(turn);
+      // Cut off before any text: the caller says so, instead of an error.
+      if (stop === "cut_off") return { usage, stop };
       throw new Error("The model sent no text.");
     }
 
     this.messages.push(question, { role: "assistant", content: reply });
     this.turns.push(turn);
-    return usage;
+    return { usage, stop };
   }
 
   /** The names of the providers that have answered, counting replies that came back empty. */
@@ -105,8 +165,8 @@ export class Session {
   }
 
   /**
-   * The tokens and dollars of every turn, each priced by the model that
-   * answered it at the price for its prompt's length, counting replies that
+   * The tokens and dollars of every turn, each request priced by the model
+   * that answered it at the price for its prompt's length, counting replies that
    * came back empty. Only the turns of the provider named, when one is.
    */
   cost(provider?: string): Cost {
@@ -115,17 +175,20 @@ export class Session {
     let dollars = 0;
     for (const turn of [...this.turns, ...this.#empty]) {
       if (provider !== undefined && turn.provider !== provider) continue;
-      const { model, usage } = turn;
-      inputTokens += usage.inputTokens;
-      outputTokens += usage.outputTokens;
-      const price =
-        model.longPrompt !== undefined &&
-        usage.inputTokens > model.longPrompt.over
-          ? model.longPrompt.price
-          : model.price;
-      dollars +=
-        (usage.inputTokens * price.input + usage.outputTokens * price.output) /
-        1_000_000;
+      const { model } = turn;
+      for (const usage of turn.usage) {
+        inputTokens += usage.inputTokens;
+        outputTokens += usage.outputTokens;
+        const price =
+          model.longPrompt !== undefined &&
+          usage.inputTokens > model.longPrompt.over
+            ? model.longPrompt.price
+            : model.price;
+        dollars +=
+          (usage.inputTokens * price.input +
+            usage.outputTokens * price.output) /
+          1_000_000;
+      }
     }
     return { inputTokens, outputTokens, dollars };
   }

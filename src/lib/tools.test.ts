@@ -9,8 +9,10 @@ import {
   calculator,
   readUrl,
   registeredTools,
+  runTool,
   saveNoteTool,
   tool,
+  toolSchema,
   webSearch,
 } from "./tools";
 
@@ -140,6 +142,82 @@ describe("the tools", () => {
   it("schemas refuse input that doesn't fit", () => {
     expect(saveNoteTool.input.safeParse({ content: "" }).success).toBe(false);
     expect(calculator.input.safeParse({ expression: 2 }).success).toBe(false);
+  });
+});
+
+describe("toolSchema", () => {
+  it("turns the input into a JSON Schema object, without the $schema key", () => {
+    expect(toolSchema(calculator)).toEqual({
+      type: "object",
+      properties: {
+        expression: {
+          type: "string",
+          description: "The expression to work out.",
+        },
+      },
+      required: ["expression"],
+      additionalProperties: false,
+    });
+  });
+});
+
+describe("runTool", () => {
+  const boom = tool({
+    name: "boom",
+    description: "Always fails.",
+    input: z.object({}),
+    async run() {
+      throw new Error("It broke.");
+    },
+  });
+  const tools = [calculator, boom];
+
+  it("runs the tool with the parsed input and answers its result", async () => {
+    expect(
+      await runTool(tools, "calculator", { expression: "1234 * 5678" }),
+    ).toEqual({
+      name: "calculator",
+      input: { expression: "1234 * 5678" },
+      result: "7006652",
+      failed: false,
+    });
+  });
+
+  it("answers an unknown tool as a failure that names the tools", async () => {
+    expect(await runTool(tools, "weather", {})).toEqual({
+      name: "weather",
+      input: {},
+      result: 'No tool named "weather". The tools are: calculator, boom.',
+      failed: true,
+    });
+    expect((await runTool([], "weather", {})).result).toBe(
+      'No tool named "weather". The tools are: none.',
+    );
+  });
+
+  it("answers input the schema refuses as a failure, without running the tool", async () => {
+    const run = vi.spyOn(calculator, "run");
+
+    const call = await runTool(tools, "calculator", { expression: 2 });
+
+    expect(call).toMatchObject({ failed: true, input: { expression: 2 } });
+    expect(call.result).toBe(
+      "Invalid input:\n✖ Invalid input: expected string, received number\n  → at expression",
+    );
+    expect(run).not.toHaveBeenCalled();
+    run.mockRestore();
+  });
+
+  it("answers what the tool throws as a failure, never throwing itself", async () => {
+    expect(await runTool(tools, "boom", {})).toEqual({
+      name: "boom",
+      input: {},
+      result: "It broke.",
+      failed: true,
+    });
+    expect(
+      (await runTool(tools, "calculator", { expression: "1/0" })).result,
+    ).toBe("Division by zero.");
   });
 });
 
