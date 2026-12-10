@@ -57,7 +57,7 @@ export function ChatInput({
         value={text}
         onChange={(event) => setText(event.target.value)}
         onKeyDown={keyDown}
-        className="max-h-52 min-h-11 resize-none text-sm"
+        className="max-h-52 min-h-11 resize-none overflow-x-hidden text-sm"
       />
       {busy ? (
         <Button type="button" variant="outline" onClick={onStop}>
