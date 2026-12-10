@@ -122,9 +122,10 @@ export async function checkMessages(
  * What the SDK accepts but this chat can't answer. File parts carry a URL the
  * SDK would download on the server, past read_url's guard against internal
  * addresses, and the chat takes no uploads. The model takes no system
- * messages but ours, a tool call without its result (as when the user stopped
- * a reply mid-call), or a conversation that doesn't end with the user's
- * message: each would fail after the stream had started.
+ * messages but ours, a tool call waiting on an approval this chat never gives,
+ * or a conversation that doesn't end with the user's message: each would fail
+ * after the stream had started. A call the user stopped before its result is
+ * fine: streamReply leaves it out of the prompt.
  */
 function conversationIssues(messages: UIMessage[]): Issue[] {
   const issues: Issue[] = [];
@@ -140,7 +141,8 @@ function conversationIssues(messages: UIMessage[]): Issue[] {
       if (
         (part.type === "dynamic-tool" || part.type.startsWith("tool-")) &&
         "state" in part &&
-        !finished.has(part.state)
+        !finished.has(part.state) &&
+        !stopped.has(part.state)
       ) {
         issues.push({
           path: [...at, "state"],
@@ -179,6 +181,12 @@ const finished: ReadonlySet<unknown> = new Set([
   "output-available",
   "output-error",
   "output-denied",
+]);
+
+/** Tool call states a stopped reply leaves behind; streamReply drops these calls. */
+const stopped: ReadonlySet<unknown> = new Set([
+  "input-streaming",
+  "input-available",
 ]);
 
 function zodIssues(

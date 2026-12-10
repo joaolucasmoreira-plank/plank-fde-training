@@ -300,7 +300,7 @@ describe("checkMessages", () => {
   });
 
   it.each(["input-streaming", "input-available"])(
-    "refuses an earlier tool call left in %s, as a stopped reply leaves it",
+    "accepts an earlier tool call left in %s, as a stopped reply leaves it",
     async (state) => {
       const result = await checkMessages(
         [
@@ -322,14 +322,39 @@ describe("checkMessages", () => {
         tools,
       );
 
-      expect(!result.ok && result.issues).toEqual([
-        {
-          path: ["messages", 1, "parts", 0, "state"],
-          message: "This tool call has no result",
-        },
-      ]);
+      expect(result.ok).toBe(true);
     },
   );
+
+  it("refuses a tool call waiting on an approval", async () => {
+    const result = await checkMessages(
+      [
+        question[0],
+        {
+          id: "m2",
+          role: "assistant",
+          parts: [
+            {
+              type: "tool-calculator",
+              toolCallId: "c1",
+              state: "approval-requested",
+              input: { expression: "6 * 7" },
+              approval: { id: "a1" },
+            },
+          ],
+        },
+        { id: "m3", role: "user", parts: [{ type: "text", text: "Go on" }] },
+      ],
+      tools,
+    );
+
+    expect(!result.ok && result.issues).toEqual([
+      {
+        path: ["messages", 1, "parts", 0, "state"],
+        message: "This tool call has no result",
+      },
+    ]);
+  });
 
   it("accepts earlier tool calls that ended, in a result or an error", async () => {
     const result = await checkMessages(
