@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 
-import { Chat } from "@/components/chat";
+import { Conversations } from "@/components/conversations";
 import { requireUser } from "@/lib/auth";
 
 export const metadata: Metadata = {
@@ -9,10 +9,10 @@ export const metadata: Metadata = {
   description: "Ask WorkBot, and watch each tool it calls.",
 };
 
-/** The chat, once the visitor is signed in. */
+/** The chat and the person's saved conversations, once they're signed in. */
 async function SignedInChat() {
-  await requireUser("/chat");
-  return <Chat />;
+  const user = await requireUser("/chat");
+  return <Conversations owner={user.email} />;
 }
 
 export default function ChatPage() {

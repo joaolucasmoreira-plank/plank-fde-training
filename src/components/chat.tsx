@@ -1,7 +1,7 @@
 "use client";
 
-import { useChat } from "@ai-sdk/react";
-import { DefaultChatTransport } from "ai";
+import { Chat as ChatState, useChat } from "@ai-sdk/react";
+import { DefaultChatTransport, type UIMessage } from "ai";
 import Link from "next/link";
 import { useEffect, useRef } from "react";
 
@@ -13,12 +13,36 @@ import { signInUrl } from "@/lib/auth-paths";
 const transport = new DefaultChatTransport({ api: "/api/chat" });
 
 /**
- * A conversation with WorkBot through /api/chat. Nothing is saved: reloading
- * the page starts a new one.
+ * One conversation with WorkBot through /api/chat, starting from `messages`.
+ * It hands its messages to `onMessages` once each request ends (finished,
+ * stopped or failed), not once per streamed chunk. It lives apart from the
+ * component that shows it, so a reply goes on streaming into its own
+ * conversation while another one is open.
  */
-export function Chat() {
-  const { messages, sendMessage, status, stop, error, clearError } = useChat({
+export function createChat({
+  id,
+  messages,
+  onMessages,
+}: {
+  id: string;
+  messages?: UIMessage[];
+  onMessages: (messages: UIMessage[]) => void;
+}): ChatState<UIMessage> {
+  return new ChatState({
+    id,
+    messages,
     transport,
+    onFinish: ({ messages }) => onMessages(messages),
+  });
+}
+
+/**
+ * Shows a conversation made by `createChat`. Key it by the conversation's
+ * id, so switching conversations remounts it and one hook never holds two.
+ */
+export function Chat({ chat }: { chat: ChatState<UIMessage> }) {
+  const { messages, sendMessage, status, stop, error, clearError } = useChat({
+    chat,
     // At most about 20 renders a second while a reply streams, so a long
     // reply isn't re-parsed as Markdown on every chunk.
     throttle: 50,
@@ -43,7 +67,7 @@ export function Chat() {
   }
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col">
       <div
         ref={list}
         onScroll={(event) => {

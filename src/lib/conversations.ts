@@ -1,0 +1,232 @@
+import type { UIMessage } from "ai";
+
+/**
+ * Conversations with WorkBot, kept in this browser's localStorage, one list
+ * per signed-in person. Nothing here reaches the server.
+ */
+export type Conversation = {
+  id: string;
+  /** The first question, cut to TITLE_LENGTH characters. */
+  title: string;
+  messages: UIMessage[];
+  /** When the conversation last got a reply, in milliseconds. */
+  updatedAt: number;
+};
+
+export const TITLE_LENGTH = 60;
+
+const empty: readonly Conversation[] = Object.freeze([]);
+
+/** The storage key of one person's list. */
+export function storageKey(owner: string): string {
+  return `workbot:conversations:${owner.toLowerCase()}`;
+}
+
+/**
+ * The title for a conversation: its first question's text, on one line, cut
+ * to TITLE_LENGTH characters with "…". Empty when there's no question yet.
+ */
+export function titleFrom(messages: readonly UIMessage[]): string {
+  const first = messages.find((message) => message.role === "user");
+  if (!first) return "";
+  const text = first.parts
+    .map((part) => (part.type === "text" ? part.text : ""))
+    .join(" ")
+    .replace(/\s+/g, " ")
+    .trim();
+  return text.length > TITLE_LENGTH
+    ? `${text.slice(0, TITLE_LENGTH - 1).trimEnd()}…`
+    : text;
+}
+
+/**
+ * The list with this conversation saved at the front: an existing one keeps
+ * its title and takes the new messages; a new one takes its title from its
+ * first question. A conversation with no question isn't saved.
+ */
+export function upsertConversation(
+  list: readonly Conversation[],
+  id: string,
+  messages: UIMessage[],
+  now: number,
+): readonly Conversation[] {
+  const existing = list.find((conversation) => conversation.id === id);
+  const title = existing?.title || titleFrom(messages);
+  if (!title) return list;
+  return [
+    { id, title, messages, updatedAt: now },
+    ...list.filter((conversation) => conversation.id !== id),
+  ];
+}
+
+function isMessage(value: unknown): value is UIMessage {
+  if (typeof value !== "object" || value === null) return false;
+  const message = value as Record<string, unknown>;
+  return (
+    typeof message.id === "string" &&
+    (message.role === "user" ||
+      message.role === "assistant" ||
+      message.role === "system") &&
+    Array.isArray(message.parts) &&
+    message.parts.every(
+      (part) =>
+        typeof part === "object" &&
+        part !== null &&
+        typeof (part as Record<string, unknown>).type === "string",
+    )
+  );
+}
+
+function isConversation(value: unknown): value is Conversation {
+  if (typeof value !== "object" || value === null) return false;
+  const conversation = value as Record<string, unknown>;
+  return (
+    typeof conversation.id === "string" &&
+    typeof conversation.title === "string" &&
+    typeof conversation.updatedAt === "number" &&
+    Array.isArray(conversation.messages) &&
+    conversation.messages.every(isMessage)
+  );
+}
+
+/** The stored text as a list; anything it can't read gives an empty one. */
+export function parseConversations(
+  raw: string | null,
+): readonly Conversation[] {
+  if (!raw) return empty;
+  try {
+    const value: unknown = JSON.parse(raw);
+    return Array.isArray(value) && value.every(isConversation) ? value : empty;
+  } catch {
+    return empty;
+  }
+}
+
+function storage(): Storage | undefined {
+  try {
+    return typeof localStorage === "undefined" ? undefined : localStorage;
+  } catch {
+    // Reading localStorage throws when the browser blocks storage.
+    return undefined;
+  }
+}
+
+function read(owner: string): string | null {
+  try {
+    return storage()?.getItem(storageKey(owner)) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+const listeners = new Set<() => void>();
+
+/**
+ * Calls `listener` when a list changes, in this tab or another one. Returns
+ * the function that stops it, as useSyncExternalStore expects.
+ */
+export function subscribe(listener: () => void): () => void {
+  listeners.add(listener);
+  const fromOtherTab = (event: StorageEvent) => {
+    if (event.key === null || event.key.startsWith("workbot:conversations:"))
+      listener();
+  };
+  if (typeof window !== "undefined")
+    window.addEventListener("storage", fromOtherTab);
+  return () => {
+    listeners.delete(listener);
+    if (typeof window !== "undefined")
+      window.removeEventListener("storage", fromOtherTab);
+  };
+}
+
+// The last list parsed for each person, by its stored text: unchanged text
+// gives the same array, so useSyncExternalStore doesn't render again.
+const cache = new Map<
+  string,
+  { raw: string | null; list: readonly Conversation[] }
+>();
+
+/** One person's conversations, newest first. */
+export function getConversations(owner: string): readonly Conversation[] {
+  const raw = read(owner);
+  const cached = cache.get(owner);
+  if (cached && cached.raw === raw) return cached.list;
+  const list = parseConversations(raw);
+  cache.set(owner, { raw, list });
+  return list;
+}
+
+/**
+ * The list the server renders, and the browser's first render with it: always
+ * the same empty one, so they agree. The stored list arrives after hydration.
+ */
+export function getServerConversations(): readonly Conversation[] {
+  return empty;
+}
+
+/**
+ * Stores one person's list. When the browser's storage is full, drops the
+ * oldest conversations until it fits; when it still doesn't, keeps what was
+ * stored before. Returns whether anything was stored.
+ */
+export function saveConversations(
+  owner: string,
+  list: readonly Conversation[],
+): boolean {
+  const store = storage();
+  if (!store) return false;
+  for (let kept = list.length; kept > 0; kept--) {
+    try {
+      store.setItem(storageKey(owner), JSON.stringify(list.slice(0, kept)));
+      for (const listener of listeners) listener();
+      return true;
+    } catch {
+      // Full, or storage is blocked: try again with one conversation fewer.
+    }
+  }
+  return false;
+}
+
+/**
+ * Saves a conversation's messages into the newest stored list, so a reply that
+ * finishes after a switch doesn't undo a save made meanwhile. Returns false
+ * only when the browser wouldn't store it; a conversation with no question has
+ * nothing to save, which counts as done.
+ */
+export function saveConversation(
+  owner: string,
+  id: string,
+  messages: UIMessage[],
+  now = Date.now(),
+): boolean {
+  const list = getConversations(owner);
+  const next = upsertConversation(list, id, messages, now);
+  return next === list ? true : saveConversations(owner, next);
+}
+
+/**
+ * The stored list plus the conversations this visit couldn't store, newest
+ * first. A stored copy wins over an unsaved one with the same id.
+ */
+export function withUnsaved(
+  stored: readonly Conversation[],
+  unsaved: readonly Conversation[],
+): readonly Conversation[] {
+  const extra = unsaved.filter(
+    (conversation) => !stored.some((saved) => saved.id === conversation.id),
+  );
+  if (extra.length === 0) return stored;
+  return [...stored, ...extra].sort((a, b) => b.updatedAt - a.updatedAt);
+}
+
+/**
+ * Whether the stored messages differ from the ones a chat holds, as when the
+ * conversation went on in another tab.
+ */
+export function differs(
+  stored: readonly UIMessage[],
+  held: readonly UIMessage[],
+): boolean {
+  return JSON.stringify(stored) !== JSON.stringify(held);
+}
