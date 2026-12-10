@@ -130,7 +130,10 @@ export function posthogServer(api: PostHogApi): McpServer {
     return body.results ?? [];
   }
 
-  /** The `where` conditions for an event name, a visitor and a window. */
+  /**
+   * The `where` conditions for an event name, a visitor and a window. Without
+   * a name, PostHog's own `$` events are left out, before any limit.
+   */
   function conditionsFor(
     filters: { event?: string; visitor?: string; minutes: number },
     values: Record<string, unknown>,
@@ -142,6 +145,8 @@ export function posthogServer(api: PostHogApi): McpServer {
     if (filters.event !== undefined) {
       conditions.push("event = {event}");
       values.event = filters.event;
+    } else {
+      conditions.push("not startsWith(event, '$')");
     }
     if (filters.visitor !== undefined) {
       conditions.push("distinct_id = {visitor}");
@@ -154,7 +159,7 @@ export function posthogServer(api: PostHogApi): McpServer {
     "get-events",
     {
       title: "Get events",
-      description: `Lists the events PostHog captured, newest first: up to ${MAX_EVENTS}, with \`truncated: true\` when there were more. Filter by event name, visitor and how many minutes back to look. Each event has its id, name, visitor, timestamp and properties, without PostHog's own \`$\` properties.`,
+      description: `Lists the events PostHog captured, newest first: up to ${MAX_EVENTS}, with \`truncated: true\` when there were more. Filter by event name, visitor and how many minutes back to look. Without an event name, PostHog's own \`$\` events are left out. Each event has its id, name, visitor, timestamp and properties, without PostHog's own \`$\` properties.`,
       inputSchema: z.object({
         event: eventName.optional(),
         visitor: visitor.optional(),
@@ -205,22 +210,27 @@ export function posthogServer(api: PostHogApi): McpServer {
     {
       title: "Get event definitions",
       description:
-        "Lists the event names PostHog has seen in this project, with when each was last seen, most recent first. PostHog's own `$` events are left out.",
+        "Lists the event names PostHog has seen in this project, with when each was last seen, most recent first: the first 200, with `truncated: true` when PostHog has more. PostHog's own `$` events are left out.",
       annotations: readOnly,
     },
     async () => {
       try {
         const body = (await request(
           "/event_definitions/?event_type=event_custom&limit=200",
-        )) as { results?: { name: string; last_seen_at: string | null }[] };
-        return result(
-          (body.results ?? [])
+        )) as {
+          results?: { name: string; last_seen_at: string | null }[];
+          next?: string | null;
+        };
+        return result({
+          definitions: (body.results ?? [])
             .filter(({ name }) => !name.startsWith("$"))
             .map(({ name, last_seen_at }) => ({
               name,
               lastSeenAt: last_seen_at,
             })),
-        );
+          // PostHog links the next page when there are more definitions.
+          truncated: Boolean(body.next),
+        });
       } catch (error) {
         return failure(
           `Getting the event definitions failed: ${messageOf(error)}`,
