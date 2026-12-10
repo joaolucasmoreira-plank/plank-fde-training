@@ -4,18 +4,27 @@ import { priorities, statuses, teams } from "./options";
 
 export { priorities, statuses, teams };
 
+// Postgres can't store a null character in a text column, so text holding one
+// is refused here, as invalid input, instead of failing when it's saved.
+const noNullCharacter = [
+  (value: string) => !value.includes("\0"),
+  "Remove the null character.",
+] as const;
+
 /** What someone submits when they file a request. */
 export const requestInputSchema = z.object({
   title: z
     .string({ error: "Enter a title." })
     .trim()
     .min(1, "Enter a title.")
-    .max(120, "Keep the title to 120 characters or fewer."),
+    .max(120, "Keep the title to 120 characters or fewer.")
+    .refine(...noNullCharacter),
   details: z
     .string({ error: "Describe what you need." })
     .trim()
     .min(1, "Describe what you need.")
-    .max(2000, "Keep the details to 2,000 characters or fewer."),
+    .max(2000, "Keep the details to 2,000 characters or fewer.")
+    .refine(...noNullCharacter),
   team: z.enum(teams, { error: "Choose a team." }).default("operations"),
   priority: z
     .enum(priorities, { error: "Choose a priority." })
