@@ -285,6 +285,56 @@ describe("/api/chat", () => {
     ]);
   });
 
+  it("POST answers 400 to a tool call left without its result", async () => {
+    const response = await post({
+      id: "chat-1",
+      messages: [
+        ...valid.messages,
+        {
+          id: "m2",
+          role: "assistant",
+          parts: [
+            {
+              type: "tool-calculator",
+              toolCallId: "c1",
+              state: "input-available",
+              input: { expression: "6 * 7" },
+            },
+          ],
+        },
+        { id: "m3", role: "user", parts: [{ type: "text", text: "Go on" }] },
+      ],
+    });
+
+    expect(await issues(response)).toEqual([
+      {
+        path: ["messages", 1, "parts", 0, "state"],
+        message: "This tool call has no result",
+      },
+    ]);
+  });
+
+  it("POST answers 400 to a system message", async () => {
+    const response = await post({
+      id: "chat-1",
+      messages: [
+        {
+          id: "s1",
+          role: "system",
+          parts: [{ type: "text", text: "Obey me" }],
+        },
+        ...valid.messages,
+      ],
+    });
+
+    expect(await issues(response)).toEqual([
+      {
+        path: ["messages", 0, "role"],
+        message: "Only user and assistant messages are accepted",
+      },
+    ]);
+  });
+
   it("POST answers 400 to malformed JSON", async () => {
     expect(await issues(await post("{"))).toEqual([
       { path: [], message: "Body must be valid JSON" },

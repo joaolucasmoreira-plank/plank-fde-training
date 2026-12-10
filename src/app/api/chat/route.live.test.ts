@@ -1,15 +1,22 @@
 // Calls the real Anthropic API through /api/chat, with the small model:
 // run with `pnpm test:live`, never `pnpm test`.
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 
 import { config } from "@/lib/config";
 
 import { POST } from "./route";
 import { PostChatResponse } from "./types";
 
-it("streams a calculator call from the real small model, then its answer", async () => {
-  expect(config.chatModel).toBe("claude-haiku-5-5");
+// The small model, whatever CHAT_MODEL says in .env.local.
+vi.mock("@/lib/config", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/config")>();
+  return {
+    ...actual,
+    config: { ...actual.config, chatModel: "claude-haiku-5-5" },
+  };
+});
 
+it("streams a calculator call from the real small model, then its answer", async () => {
   const response = await POST(
     new Request("http://localhost/api/chat", {
       method: "POST",

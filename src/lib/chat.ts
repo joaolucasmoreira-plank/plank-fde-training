@@ -121,15 +121,32 @@ export async function checkMessages(
 /**
  * What the SDK accepts but this chat can't answer. File parts carry a URL the
  * SDK would download on the server, past read_url's guard against internal
- * addresses, and the chat takes no uploads. A conversation that doesn't end
- * with the user's message leaves the model nothing to answer, and would fail
- * after the stream had started.
+ * addresses, and the chat takes no uploads. The model takes no system
+ * messages but ours, a tool call without its result (as when the user stopped
+ * a reply mid-call), or a conversation that doesn't end with the user's
+ * message: each would fail after the stream had started.
  */
 function conversationIssues(messages: UIMessage[]): Issue[] {
   const issues: Issue[] = [];
   messages.forEach((message, m) => {
+    if (message.role !== "user" && message.role !== "assistant") {
+      issues.push({
+        path: ["messages", m, "role"],
+        message: "Only user and assistant messages are accepted",
+      });
+    }
     message.parts.forEach((part, p) => {
       const at = ["messages", m, "parts", p];
+      if (
+        (part.type === "dynamic-tool" || part.type.startsWith("tool-")) &&
+        "state" in part &&
+        !finished.has(part.state)
+      ) {
+        issues.push({
+          path: [...at, "state"],
+          message: "This tool call has no result",
+        });
+      }
       if (part.type === "file" || part.type === "reasoning-file") {
         issues.push({ path: [...at, "type"], message: noFiles });
       }
@@ -156,6 +173,13 @@ function conversationIssues(messages: UIMessage[]): Issue[] {
 }
 
 const noFiles = "Files aren't accepted";
+
+/** Tool call states that carry a result; any other leaves the model a call it can't answer. */
+const finished: ReadonlySet<unknown> = new Set([
+  "output-available",
+  "output-error",
+  "output-denied",
+]);
 
 function zodIssues(
   cause: unknown,
