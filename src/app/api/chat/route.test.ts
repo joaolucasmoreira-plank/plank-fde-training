@@ -6,6 +6,7 @@ import { currentUser } from "@/lib/auth";
 import { query } from "@/lib/db";
 import { chatReplyLimit, takeRateLimit } from "@/lib/rate-limit";
 
+import * as route from "./route";
 import { POST } from "./route";
 import {
   InvalidChatResponse,
@@ -481,5 +482,10 @@ describe("/api/chat", () => {
       expect(anthropic.modelIds).toEqual([]);
       logged.mockRestore();
     });
+  });
+
+  it("exports maxDuration 60 and no runtime, so it stays on Node.js", () => {
+    expect(route.maxDuration).toBe(60);
+    expect("runtime" in route).toBe(false);
   });
 });
