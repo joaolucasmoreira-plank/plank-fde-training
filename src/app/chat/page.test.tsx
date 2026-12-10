@@ -13,8 +13,13 @@ const requireUser = vi.hoisted(() =>
 );
 vi.mock("@/lib/auth", () => ({ requireUser }));
 vi.mock("@/components/chat", () => ({
-  Chat: () => <div data-chat />,
+  createChat: ({ id }: { id: string }) => ({ id }),
+  Chat: ({ chat }: { chat: { id: string } }) => (
+    <div data-chat data-id={chat.id} />
+  ),
 }));
+// Outside Next.js there's no prerender to hold back: io() resolves at once.
+vi.mock("next/cache", () => ({ io: async () => {} }));
 
 async function render() {
   // A rejected requireUser would log as a render error: keep it quiet.
@@ -28,6 +33,18 @@ describe("/chat", () => {
 
     expect(requireUser).toHaveBeenLastCalledWith("/chat");
     expect(markup).toContain("data-chat");
+    expect(markup).toContain('aria-label="Conversations"');
+    expect(markup).toContain("New chat");
+  });
+
+  it("opens on a new conversation, with a fresh id for each visit", async () => {
+    const id = (markup: string) => /data-id="([^"]+)"/.exec(markup)?.[1];
+
+    const first = id(await render());
+    const second = id(await render());
+
+    expect(first).toMatch(/^[0-9a-f-]{36}$/);
+    expect(second).not.toBe(first);
   });
 
   it("shows nothing to a visitor, whom requireUser sends to sign in", async () => {
