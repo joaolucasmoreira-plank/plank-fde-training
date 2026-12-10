@@ -109,7 +109,7 @@ describe("the PostHog MCP server", () => {
             query: {
               kind: "HogQLQuery",
               query:
-                "select uuid, event, distinct_id, timestamp, properties from events where timestamp > now() - toIntervalMinute(60) order by timestamp desc limit 51",
+                "select uuid, event, distinct_id, timestamp, properties from events where timestamp > now() - toIntervalMinute(60) and not startsWith(event, '$') order by timestamp desc limit 51",
               values: {},
             },
           },
@@ -150,6 +150,21 @@ describe("the PostHog MCP server", () => {
       });
     });
 
+    it("leaves out PostHog's own $ events only when no event is named", async () => {
+      answer({ results: [] });
+      answer({ results: [] });
+
+      await callJson("get-events");
+      await callJson("get-events", { event: "$pageview" });
+
+      const [unnamed, named] = sent().map(({ body }) => body.query);
+      expect(unnamed.query).toContain(
+        "where timestamp > now() - toIntervalMinute(60) and not startsWith(event, '$') order by",
+      );
+      expect(named.query).not.toContain("startsWith");
+      expect(named.values).toEqual({ event: "$pageview" });
+    });
+
     it("says when there were more events than the limit", async () => {
       answer({ results: [submitted, submitted, submitted] });
 
@@ -183,7 +198,7 @@ describe("the PostHog MCP server", () => {
   });
 
   describe("get-event-definitions", () => {
-    it("lists the project's own event names", async () => {
+    it("lists the project's own event names, saying when there were no more", async () => {
       answer({
         count: 3,
         results: [
@@ -193,7 +208,9 @@ describe("the PostHog MCP server", () => {
         ],
       });
 
-      const names = await callJson("get-event-definitions");
+      const { definitions, truncated } = await callJson(
+        "get-event-definitions",
+      );
 
       expect(sent()).toEqual([
         {
@@ -203,10 +220,23 @@ describe("the PostHog MCP server", () => {
           body: undefined,
         },
       ]);
-      expect(names).toEqual([
+      expect(definitions).toEqual([
         { name: "request_viewed", lastSeenAt: "2026-12-08T18:01:00Z" },
         { name: "request_form_viewed", lastSeenAt: null },
       ]);
+      expect(truncated).toBe(false);
+    });
+
+    it("says when PostHog has more definitions than the first 200", async () => {
+      answer({
+        count: 250,
+        next: `${project}/event_definitions/?event_type=event_custom&limit=200&offset=200`,
+        results: [{ name: "request_viewed", last_seen_at: null }],
+      });
+
+      const { truncated } = await callJson("get-event-definitions");
+
+      expect(truncated).toBe(true);
     });
   });
 
