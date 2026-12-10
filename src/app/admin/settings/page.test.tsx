@@ -54,4 +54,11 @@ describe("SettingsPage", () => {
       expect(part).toMatch(/href="\/admin\/settings"[^>]*>Settings</);
     }
   });
+
+  it("puts Chat first on the landing page", () => {
+    const markup = renderToStaticMarkup(<Home />);
+
+    expect(markup).toMatch(/href="\/chat"[^>]*>Chat</);
+    expect(markup.indexOf(">Chat<")).toBeLessThan(markup.indexOf(">Settings<"));
+  });
 });

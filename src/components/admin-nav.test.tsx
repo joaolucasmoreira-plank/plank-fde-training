@@ -18,7 +18,20 @@ describe("AdminNav", () => {
 
     expect(markup).toMatch(/href="\/admin\/overview"[^>]*>Overview</);
     expect(markup).toMatch(/href="\/admin\/settings"[^>]*>Settings</);
+    expect(markup).toMatch(/href="\/admin\/assistant"[^>]*>Assistant</);
     expect(markup.indexOf("Overview")).toBeLessThan(markup.indexOf("Settings"));
+    expect(markup.indexOf("Settings")).toBeLessThan(
+      markup.indexOf("Assistant"),
+    );
+  });
+
+  it("marks the assistant as current on its page", () => {
+    usePathname.mockReturnValue("/admin/assistant");
+
+    const markup = renderToStaticMarkup(<AdminNav />);
+
+    expect(markup).toMatch(currentLink("/admin/assistant"));
+    expect(markup.match(/aria-current/g)).toHaveLength(1);
   });
 
   it("marks only the section being viewed as current", () => {
