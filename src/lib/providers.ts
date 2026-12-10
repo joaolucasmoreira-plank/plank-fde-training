@@ -5,18 +5,17 @@ import Anthropic from "@anthropic-ai/sdk";
 // A relative path with its extension, not "@/lib/config": cli/chat.ts runs
 // this file in Node, outside Next.js, where the alias doesn't resolve.
 import { config } from "./config.ts";
+import {
+  anthropicModels,
+  qwenModels,
+  type Model,
+  type Price,
+} from "./models.ts";
 import { runTool, toolSchema, type Tool, type ToolCall } from "./tools.ts";
 
-/** A price in dollars per million tokens. */
-export type Price = { input: number; output: number };
-
-/** A model a provider serves, with its published price. */
-export type Model = {
-  id: string;
-  price: Price;
-  /** A higher price for every token of a reply whose prompt is over a number of input tokens. */
-  longPrompt?: { over: number; price: Price };
-};
+// The model lists live in models.ts, which config.ts can import without a
+// cycle. Exported from here too, as they always were.
+export { anthropicModels, qwenModels, type Model, type Price };
 
 /** One message of a conversation. */
 export type Message = { role: "user" | "assistant"; content: string };
@@ -90,15 +89,6 @@ export type Provider = {
 };
 
 export const defaultMaxTokens = 16_000;
-
-export const anthropicModels = [
-  {
-    id: "claude-haiku-5-5",
-    price: { input: 0.1, output: 0.5 },
-    longPrompt: { over: 100_000, price: { input: 0.5, output: 2.5 } },
-  },
-  { id: "claude-sonnet-5-5", price: { input: 2, output: 10 } },
-] as const satisfies readonly Model[];
 
 export type AnthropicOptions = {
   /** Defaults to config.anthropicApiKey. */
@@ -222,11 +212,6 @@ export const contextTokens = 32_768;
 
 /** The highest temperature Ollama takes. */
 export const maxTemperature = 2;
-
-/** Open models run on this machine by Ollama, so their tokens cost nothing. */
-export const qwenModels = [
-  { id: "qwen3.5:9b", price: { input: 0, output: 0 } },
-] as const satisfies readonly Model[];
 
 export type QwenOptions = {
   /** Where Ollama listens. Defaults to its own default, http://localhost:11434. */

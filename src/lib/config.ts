@@ -1,5 +1,8 @@
 import "server-only";
 
+// A relative path with its extension: cli/chat.ts runs this file in Node.
+import { anthropicModels } from "./models.ts";
+
 // The only module that reads process.env. Everything else imports `config`.
 // Vercel sets these variables on every deployment; on your machine they're
 // unset, so each value has a local fallback.
@@ -98,6 +101,23 @@ function readBraveSearchApiKey(): string | undefined {
   return value;
 }
 
+export type ChatModel = (typeof anthropicModels)[number]["id"];
+
+// CHAT_MODEL picks the Claude model the web chat (/api/chat) runs. Unset, it
+// runs the first in the list, the terminal's default too. Any id not in the
+// list stops the app at startup, rather than failing every chat.
+function readChatModel(): ChatModel {
+  const value = process.env.CHAT_MODEL;
+  if (value === undefined || value === "") return anthropicModels[0].id;
+  const model = anthropicModels.find(({ id }) => id === value);
+  if (model === undefined) {
+    throw new Error(
+      `Invalid CHAT_MODEL "${value}". Expected one of: ${anthropicModels.map(({ id }) => id).join(", ")}.`,
+    );
+  }
+  return model.id;
+}
+
 export const config = {
   name: "WorkBot",
   environment: readEnvironment(),
@@ -107,6 +127,7 @@ export const config = {
   posthog: readPostHog(),
   anthropicApiKey: readAnthropicApiKey(),
   braveSearchApiKey: readBraveSearchApiKey(),
+  chatModel: readChatModel(),
 } as const;
 
 export type Config = typeof config;

@@ -1,0 +1,65 @@
+// Calls the real Anthropic API through /api/chat, with the small model:
+// run with `pnpm test:live`, never `pnpm test`.
+import { expect, it, vi } from "vitest";
+
+import { config } from "@/lib/config";
+
+import { POST } from "./route";
+import { PostChatResponse } from "./types";
+
+// The small model, whatever CHAT_MODEL says in .env.local.
+vi.mock("@/lib/config", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/config")>();
+  return {
+    ...actual,
+    config: { ...actual.config, chatModel: "claude-haiku-5-5" },
+  };
+});
+
+it("streams a calculator call from the real small model, then its answer", async () => {
+  const response = await POST(
+    new Request("http://localhost/api/chat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        id: "live-chat",
+        messages: [
+          {
+            id: "m1",
+            role: "user",
+            parts: [{ type: "text", text: "What is 1234 * 5678?" }],
+          },
+        ],
+      }),
+    }),
+  );
+
+  expect(response.status).toBe(200);
+  const parts = (await response.text())
+    .split("\n")
+    .filter((line) => line.startsWith("data: ") && line !== "data: [DONE]")
+    .map((line) => PostChatResponse.parse(JSON.parse(line.slice(6))));
+  const answer = parts
+    .filter(({ type }) => type === "text-delta")
+    .map(({ delta }) => delta)
+    .join("");
+  console.log(
+    `${config.chatModel} streamed ${parts.length} parts and answered: ${answer}`,
+  );
+
+  expect(parts).not.toContainEqual(expect.objectContaining({ type: "error" }));
+  const call = parts.find(
+    (part) =>
+      part.type === "tool-input-available" && part.toolName === "calculator",
+  );
+  expect(call).toBeDefined();
+  expect(parts).toContainEqual(
+    expect.objectContaining({
+      type: "tool-output-available",
+      toolCallId: call!.toolCallId,
+      output: "7006652",
+    }),
+  );
+  expect(answer.replace(/[,\s]/g, "")).toContain("7006652");
+  expect(parts.at(-1)?.type).toBe("finish");
+});

@@ -120,3 +120,28 @@ describe("config.braveSearchApiKey", () => {
     expect((await loadConfig()).braveSearchApiKey).toBe("BSA-test");
   });
 });
+
+describe("config.chatModel", () => {
+  it("is the first Anthropic model, the terminal's default, when CHAT_MODEL is unset or empty", async () => {
+    vi.stubEnv("CHAT_MODEL", "");
+
+    expect((await loadConfig()).chatModel).toBe("claude-haiku-5-5");
+  });
+
+  it("takes another model from the list", async () => {
+    vi.stubEnv("CHAT_MODEL", "claude-sonnet-5-5");
+
+    expect((await loadConfig()).chatModel).toBe("claude-sonnet-5-5");
+  });
+
+  it.each(["claude-opus-5-5", "qwen3.5:9b", "Claude-Haiku-5-5"])(
+    "refuses %s, naming the setting and the models it takes",
+    async (model) => {
+      vi.stubEnv("CHAT_MODEL", model);
+
+      await expect(loadConfig()).rejects.toThrow(
+        `Invalid CHAT_MODEL "${model}". Expected one of: claude-haiku-5-5, claude-sonnet-5-5.`,
+      );
+    },
+  );
+});

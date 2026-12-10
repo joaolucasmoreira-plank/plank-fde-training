@@ -1,0 +1,235 @@
+import "server-only";
+
+// The web chat: Claude through the AI SDK, with the same tools the terminal
+// uses, streamed as a UI message stream, the format the AI SDK's useChat reads.
+// /api/chat checks the request and calls this; the terminal keeps its own
+// loop in providers.ts. Anthropic only: Qwen runs on this machine, which the
+// deployed app can't reach.
+
+import { createAnthropic } from "@ai-sdk/anthropic";
+import {
+  convertToModelMessages,
+  createUIMessageStreamResponse,
+  isStepCount,
+  safeValidateUIMessages,
+  streamText,
+  toUIMessageStream,
+  tool,
+  type LanguageModel,
+  type ToolSet,
+  type UIMessage,
+} from "ai";
+
+import { config } from "./config.ts";
+import { maxRounds } from "./providers.ts";
+import { systemPrompt } from "./system-prompt.ts";
+import { registeredTools, type Tool } from "./tools.ts";
+import type { Issue } from "./json-body.ts";
+
+/**
+ * The most tokens each request to the model may write. A reply makes up to
+ * 8 requests, one per round of tools, so it writes at most 8 times this.
+ */
+export const maxOutputTokens = 4096;
+
+/** What the client sees when the model fails partway: the reason stays in the server's log. */
+export const modelFailed = "The model didn't answer.";
+
+// Tools the public chat leaves out. save_note writes to the database, and the
+// chat has no sign-in to say whose note it is yet (WB-41).
+const leftOut = new Set(["save_note"]);
+
+/**
+ * The tools the chat offers, from the same definitions as the terminal's:
+ * each keeps its description, its input schema and what it runs. A tool that
+ * throws hands its error to the model, as in the terminal.
+ */
+export function chatTools(tools: readonly Tool[] = registeredTools()): ToolSet {
+  return Object.fromEntries(
+    tools
+      .filter(({ name }) => !leftOut.has(name))
+      .map((definition) => [
+        definition.name,
+        tool({
+          description: definition.description,
+          inputSchema: definition.input,
+          execute: (input) => definition.run(input),
+        }),
+      ]),
+  );
+}
+
+/** Whether the chat can call Claude: a key that looks like Anthropic's is set. */
+export function chatAvailable(apiKey = config.anthropicApiKey): boolean {
+  return apiKey?.startsWith("sk-ant-") ?? false;
+}
+
+/** The configured Claude model, through the AI SDK's Anthropic adapter. */
+export function chatModel(): LanguageModel {
+  return createAnthropic({ apiKey: config.anthropicApiKey })(config.chatModel);
+}
+
+/**
+ * Checks a conversation against the parts the AI SDK knows and the chat's
+ * tools' input schemas. Returns the messages, or where and what is wrong,
+ * with paths from the request body's `messages`.
+ */
+export async function checkMessages(
+  messages: unknown[],
+  tools: ToolSet,
+): Promise<
+  { ok: true; messages: UIMessage[] } | { ok: false; issues: Issue[] }
+> {
+  const result = await safeValidateUIMessages({ messages, tools });
+  if (result.success) {
+    const issues = conversationIssues(result.data);
+    return issues.length === 0
+      ? { ok: true, messages: result.data }
+      : { ok: false, issues };
+  }
+
+  const { cause, context } = result.error as {
+    cause?: unknown;
+    context?: { field?: string };
+  };
+  // A tool's input or output names the field it failed in, such as
+  // messages[0].parts[1].input; the issues' paths start inside it.
+  const base: Issue["path"] = context?.field
+    ? (context.field.match(/[^.[\]]+/g) ?? []).map((key) =>
+        /^\d+$/.test(key) ? Number(key) : key,
+      )
+    : ["messages"];
+  const issues = zodIssues(cause);
+  if (issues === undefined) {
+    return {
+      ok: false,
+      issues: [{ path: base, message: "Messages are invalid" }],
+    };
+  }
+  return {
+    ok: false,
+    issues: issues.map(({ path, message }) => ({
+      path: [
+        ...base,
+        ...path.map((key) => (typeof key === "symbol" ? String(key) : key)),
+      ],
+      message,
+    })),
+  };
+}
+
+/**
+ * What the SDK accepts but this chat can't answer. File parts carry a URL the
+ * SDK would download on the server, past read_url's guard against internal
+ * addresses, and the chat takes no uploads. The model takes no system
+ * messages but ours, a tool call without its result (as when the user stopped
+ * a reply mid-call), or a conversation that doesn't end with the user's
+ * message: each would fail after the stream had started.
+ */
+function conversationIssues(messages: UIMessage[]): Issue[] {
+  const issues: Issue[] = [];
+  messages.forEach((message, m) => {
+    if (message.role !== "user" && message.role !== "assistant") {
+      issues.push({
+        path: ["messages", m, "role"],
+        message: "Only user and assistant messages are accepted",
+      });
+    }
+    message.parts.forEach((part, p) => {
+      const at = ["messages", m, "parts", p];
+      if (
+        (part.type === "dynamic-tool" || part.type.startsWith("tool-")) &&
+        "state" in part &&
+        !finished.has(part.state)
+      ) {
+        issues.push({
+          path: [...at, "state"],
+          message: "This tool call has no result",
+        });
+      }
+      if (part.type === "file" || part.type === "reasoning-file") {
+        issues.push({ path: [...at, "type"], message: noFiles });
+      }
+      if (part.type === "steering-message") {
+        part.parts.forEach((inner, i) => {
+          if (inner.type === "file") {
+            issues.push({
+              path: [...at, "parts", i, "type"],
+              message: noFiles,
+            });
+          }
+        });
+      }
+    });
+  });
+  const last = messages.length - 1;
+  if (messages[last].role !== "user") {
+    issues.push({
+      path: ["messages", last, "role"],
+      message: "The last message must be the user's",
+    });
+  }
+  return issues;
+}
+
+const noFiles = "Files aren't accepted";
+
+/** Tool call states that carry a result; any other leaves the model a call it can't answer. */
+const finished: ReadonlySet<unknown> = new Set([
+  "output-available",
+  "output-error",
+  "output-denied",
+]);
+
+function zodIssues(
+  cause: unknown,
+): { path: PropertyKey[]; message: string }[] | undefined {
+  if (typeof cause !== "object" || cause === null || !("issues" in cause)) {
+    return undefined;
+  }
+  const { issues } = cause as { issues: unknown };
+  return Array.isArray(issues) && issues.length > 0 ? issues : undefined;
+}
+
+export type ReplyOptions = {
+  messages: UIMessage[];
+  tools: ToolSet;
+  /** Defaults to the configured Claude model. */
+  model?: LanguageModel;
+  /** Stops the model when the client goes away. */
+  abortSignal?: AbortSignal;
+  /** Where a model error is logged. Defaults to console.error. */
+  log?: (message: string, error: unknown) => void;
+};
+
+/** Streams the model's reply to a checked conversation, as a UI message stream. */
+export async function streamReply({
+  messages,
+  tools,
+  model = chatModel(),
+  abortSignal,
+  log = console.error,
+}: ReplyOptions): Promise<Response> {
+  const result = streamText({
+    model,
+    instructions: systemPrompt,
+    messages: await convertToModelMessages(messages, { tools }),
+    tools,
+    stopWhen: isStepCount(maxRounds),
+    maxOutputTokens,
+    abortSignal,
+  });
+
+  return createUIMessageStreamResponse({
+    headers: { "Cache-Control": "no-store" },
+    stream: toUIMessageStream({
+      stream: result.stream,
+      // A tool's own error goes to the model and the client as it is; this
+      // only sees the model's, which may name the API or the account.
+      onError: (error) => {
+        log("The chat's model failed:", error);
+        return modelFailed;
+      },
+    }),
+  });
+}

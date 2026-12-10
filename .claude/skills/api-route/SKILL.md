@@ -52,49 +52,16 @@ Export one `async function` per method, named exactly as the method. Each one:
 1. Reads its input: `Object.fromEntries(new URL(request.url).searchParams)` for query methods, `await readJson(request)` for body methods.
 2. Validates it with `safeParse`. On failure, answers 400 with the issues.
 
-Both failures go through shared helpers, so every 400 has the same shape, `{ error, issues }`, and each issue keeps only `path` and `message` (a Zod issue can carry the input back). A body without a JSON content type is refused with 415 before it is read. Malformed JSON is rejected before validation, so a schema that accepts `undefined` can't let it through:
+Both failures go through the shared helpers in `src/lib/json-body.ts`, so every 400 has the same shape, `{ error, issues }`, and each issue keeps only `path` and `message` (a Zod issue can carry the input back). `readJson` refuses a body without a JSON content type with 415 and one over the route's limit with 413, both before reading it, and malformed JSON with a 400 before validation, so a schema that accepts `undefined` can't let it through:
 
 ```ts
-type Issue = { path: PropertyKey[]; message: string };
+import { invalid, readJson } from "@/lib/json-body";
 
-function invalid(issues: Issue[]) {
-  return Response.json(
-    {
-      error: "Invalid request",
-      issues: issues.map(({ path, message }) => ({
-        path: path.map((key) => (typeof key === "symbol" ? String(key) : key)),
-        message,
-      })),
-    },
-    { status: 400 },
-  );
-}
-
-async function readJson(
-  request: Request,
-): Promise<{ ok: true; body: unknown } | { ok: false; response: Response }> {
-  const type = request.headers.get("content-type") ?? "";
-  if (type.split(";")[0].trim().toLowerCase() !== "application/json") {
-    return {
-      ok: false,
-      response: Response.json(
-        { error: "Content-Type must be application/json" },
-        { status: 415 },
-      ),
-    };
-  }
-  try {
-    return { ok: true, body: await request.json() };
-  } catch {
-    return {
-      ok: false,
-      response: invalid([{ path: [], message: "Body must be valid JSON" }]),
-    };
-  }
-}
+/** What the largest valid body needs, with room to spare; past it, refused unread. */
+const MAX_BODY_BYTES = 16 * 1024;
 
 export async function POST(request: Request) {
-  const json = await readJson(request);
+  const json = await readJson(request, MAX_BODY_BYTES);
   if (!json.ok) return json.response;
   const parsed = PostEchoRequest.safeParse(json.body);
   if (!parsed.success) return invalid(parsed.error.issues);
@@ -112,7 +79,7 @@ Import the handlers from `./route` and the response schemas from `./types`, and 
 
 - One test per method: send valid input, expect status 201 for a `POST` that creates something and 200 otherwise, and check the body with `<Method><Name>Response.parse(await response.json())` plus `toEqual` on the expected values.
 - One test with invalid input (on a body method if there is one): expect status 400, `error` to be `"Invalid request"`, and the issue paths to name the bad fields.
-- If there is a body method, one more test sends malformed JSON (`body: "{"`) with `Content-Type: application/json` and expects status 400, and one sends a valid body with no `Content-Type` and expects 415.
+- If there is a body method, one more test sends malformed JSON (`body: "{"`) with `Content-Type: application/json` and expects status 400, one sends a valid body with no `Content-Type` and expects 415, and one sends a body over the limit and expects 413.
 
 If a handler calls `connection()`, calling it directly throws "called outside a request scope", because only a running Next.js server sets that scope. Mock it at the top of the test file:
 
