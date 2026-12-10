@@ -380,6 +380,90 @@ describe("research", () => {
     ]);
   });
 
+  it("downloads a page that two searches found once, citing it once", async () => {
+    const fetch = vi.fn(async (input: string | URL | Request) =>
+      String(input).includes("brave.com")
+        ? Response.json({
+            web: { results: [{ title: "Same", url: "https://same.example/" }] },
+          })
+        : new Response("<p>Same page</p>", {
+            headers: { "content-type": "text/html" },
+          }),
+    );
+    const { provider } = scriptedProvider({
+      plans: ['{"searches": ["refund law", "refund rules"]}'],
+    });
+
+    const result = await research("Refunds?", provider, recorder().on, {
+      policies,
+      braveSearchApiKey: "brave-key",
+      fetch,
+    });
+
+    const pages = fetch.mock.calls.filter(
+      ([input]) => !String(input).includes("brave.com"),
+    );
+    expect(pages).toHaveLength(1);
+    expect(result.sources.map((source) => source.number)).toEqual([1]);
+  });
+
+  it("says when a source's notes were cut off, and still answers", async () => {
+    const { provider } = scriptedProvider({
+      plans: ['{"policies": ["customer-refunds", "remote-work"]}'],
+    });
+    const stream = provider.stream;
+    provider.stream = vi.fn(async (completion, events) => {
+      const reply = await stream(completion, events);
+      return completion.messages[0].content.includes("Remote work")
+        ? { ...reply, stop: "cut_off" as const }
+        : reply;
+    });
+    const { on, steps } = recorder();
+
+    const result = await research("Refunds?", provider, on, {
+      policies,
+      braveSearchApiKey: null,
+    });
+
+    expect(steps).toContain(
+      "The notes on remote-work were cut off at the token limit, so they may miss a fact",
+    );
+    expect(result.sources).toHaveLength(2);
+  });
+
+  it("waits for every notes request, and records its spend, before failing", async () => {
+    const { provider } = scriptedProvider({
+      plans: ['{"policies": ["customer-refunds", "remote-work"]}'],
+    });
+    const stream = provider.stream;
+    let slowEnded = false;
+    provider.stream = vi.fn(async (completion, events) => {
+      const content = completion.messages[0].content;
+      if (
+        stepOf(completion) === "notes" &&
+        content.includes("Customer refunds")
+      ) {
+        throw new Error("The API is down.");
+      }
+      if (stepOf(completion) === "notes") {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        slowEnded = true;
+      }
+      return stream(completion, events);
+    });
+    const { on, spent } = recorder();
+
+    await expect(
+      research("Refunds?", provider, on, {
+        policies,
+        braveSearchApiKey: null,
+      }),
+    ).rejects.toThrow("The API is down.");
+    expect(slowEnded).toBe(true);
+    // The plan and the notes that finished.
+    expect(spent.map(({ model }) => model)).toEqual(["small", "large"]);
+  });
+
   it("says no source answers without asking for an answer", async () => {
     const { provider, requests } = scriptedProvider({
       plans: [refundsPlan],
