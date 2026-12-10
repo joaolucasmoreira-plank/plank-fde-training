@@ -448,13 +448,16 @@ describe("anthropic", () => {
     it(`stops after ${maxRounds} requests, without running the last round's calls`, async () => {
       const { fetch } = fakeFetch(calculatorCall("toolu_1"));
       const tool = vi.fn();
+      const usage = vi.fn();
 
       const reply = await anthropic({ apiKey: "sk-ant-test", fetch }).stream(
         { messages: question, tools: [calculator] },
-        { text() {}, tool },
+        { text() {}, tool, usage },
       );
 
       expect(fetch).toHaveBeenCalledTimes(maxRounds);
+      // Each request's usage is reported as it ends.
+      expect(usage).toHaveBeenCalledTimes(maxRounds);
       expect(tool).toHaveBeenCalledTimes(maxRounds - 1);
       expect(reply).toEqual({
         usage: Array(maxRounds).fill({ inputTokens: 100, outputTokens: 20 }),
@@ -861,13 +864,16 @@ describe("qwen", () => {
     it(`stops after ${maxRounds} requests, without running the last round's calls`, async () => {
       const { fetch } = ollamaFetch([calculatorCall()]);
       const tool = vi.fn();
+      const usage = vi.fn();
 
       const reply = await qwen({ fetch }).stream(
         { messages: question, tools: [calculator] },
-        { text() {}, tool },
+        { text() {}, tool, usage },
       );
 
       expect(fetch).toHaveBeenCalledTimes(maxRounds);
+      // Each request's usage is reported as it ends.
+      expect(usage).toHaveBeenCalledTimes(maxRounds);
       expect(tool).toHaveBeenCalledTimes(maxRounds - 1);
       expect(reply).toEqual({
         usage: Array(maxRounds).fill({ inputTokens: 100, outputTokens: 20 }),

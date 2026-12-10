@@ -46,6 +46,11 @@ export type StreamEvents = {
   text(delta: string): void;
   /** Each tool call, once it has run. */
   tool?(call: ToolCall): void;
+  /**
+   * Each request's tokens, as soon as it ends: a later request that fails
+   * doesn't take back what the earlier ones cost.
+   */
+  usage?(usage: Usage): void;
 };
 
 /**
@@ -154,10 +159,12 @@ export function anthropic(options: AnthropicOptions = {}): Provider {
 
         // The final message carries the usage from the last message_delta event.
         const message = await stream.finalMessage();
-        usage.push({
+        const spent = {
           inputTokens: message.usage.input_tokens,
           outputTokens: message.usage.output_tokens,
-        });
+        };
+        usage.push(spent);
+        events.usage?.(spent);
 
         // A tool_use block in a reply cut off at the limit may hold half its
         // input: only a reply that stopped to call tools runs them.
@@ -397,6 +404,7 @@ export function qwen(options: QwenOptions = {}): Provider {
           events.text,
         );
         usage.push(reply.usage);
+        events.usage?.(reply.usage);
 
         // Only a reply that ended on its own runs the tools it called: one
         // cut off at the limit may have stopped in the middle of a call.

@@ -138,6 +138,50 @@ describe("Session", () => {
     expect(session.cost().outputTokens).toBe(100);
   });
 
+  it("returns the stop, keeping nothing, when a reply is cut off before any text", async () => {
+    const provider: Provider = {
+      name: "Fake",
+      options: [],
+      models: [{ id: "small", price: { input: 1, output: 5 } }],
+      stream: vi.fn(async () => ({
+        usage: [{ inputTokens: 100, outputTokens: 20 }],
+        stop: "cut_off" as const,
+      })),
+    };
+    const session = new Session({ provider });
+
+    await expect(session.send("Hi", { text() {} })).resolves.toEqual({
+      usage: [{ inputTokens: 100, outputTokens: 20 }],
+      stop: "cut_off",
+    });
+    expect(session.messages).toEqual([]);
+    expect(session.turns).toEqual([]);
+    expect(session.cost().outputTokens).toBe(20);
+  });
+
+  it("still counts the requests that ended before a later one failed", async () => {
+    const provider: Provider = {
+      name: "Fake",
+      options: [],
+      models: [{ id: "small", price: { input: 1, output: 5 } }],
+      stream: vi.fn(async (_completion, events) => {
+        events.usage?.({ inputTokens: 1000, outputTokens: 100 });
+        throw new Error("overloaded");
+      }),
+    };
+    const session = new Session({ provider, tools: [calculator] });
+
+    await expect(session.send("Hi", { text() {} })).rejects.toThrow(
+      "overloaded",
+    );
+    expect(session.messages).toEqual([]);
+    expect(session.turns).toEqual([]);
+    expect(session.cost()).toMatchObject({
+      inputTokens: 1000,
+      outputTokens: 100,
+    });
+  });
+
   it("sends its tools with each turn, and none when it has none", async () => {
     const withTools = fakeProvider(["One."]);
     const without = fakeProvider(["Two."]);

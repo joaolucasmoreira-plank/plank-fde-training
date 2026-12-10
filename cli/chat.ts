@@ -108,6 +108,9 @@ for await (const line of input) {
 
 // The input ended (Ctrl+D, or the end of piped text).
 console.log(runCommand("/cost", session, providers).output);
+// A saved note leaves a database connection open, which would keep Node
+// running after the input ended.
+process.exit(0);
 
 function dim(text: string): string {
   // Plain text when the output isn't a terminal, such as a pipe or a file.
