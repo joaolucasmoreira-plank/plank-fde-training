@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { databaseReachable, query } from "./db";
+import { databaseReachable, databaseUnavailable, query, reasonOf } from "./db";
 import { schema } from "./schema";
 
 describe("query", () => {
@@ -67,5 +67,71 @@ describe("query", () => {
 describe("databaseReachable", () => {
   it("is true when the database answers select 1", async () => {
     expect(await databaseReachable()).toBe(true);
+  });
+});
+
+/** An error as Postgres sends it back, with its SQLSTATE. */
+function serverError(code: string) {
+  return Object.assign(new Error(`server said ${code}`), {
+    severity: "ERROR",
+    code,
+  });
+}
+
+/** An error as Node raises it for a failed connection. */
+function networkError(code: string, message = `connect ${code}`) {
+  return Object.assign(new Error(message), { code });
+}
+
+describe("databaseUnavailable", () => {
+  it("is true for a server that can't be reached", () => {
+    expect(databaseUnavailable(networkError("ECONNREFUSED"))).toBe(true);
+    expect(databaseUnavailable(networkError("ETIMEDOUT"))).toBe(true);
+    expect(databaseUnavailable(networkError("CONNECTION_CLOSED"))).toBe(true);
+    expect(
+      databaseUnavailable(
+        new AggregateError([
+          networkError("ECONNREFUSED"),
+          networkError("ECONNREFUSED"),
+        ]),
+      ),
+    ).toBe(true);
+  });
+
+  it("is true for a server that answers it can't take the query now", () => {
+    expect(databaseUnavailable(serverError("08006"))).toBe(true);
+    expect(databaseUnavailable(serverError("53300"))).toBe(true);
+    expect(databaseUnavailable(serverError("57P01"))).toBe(true);
+    expect(databaseUnavailable(serverError("57P03"))).toBe(true);
+  });
+
+  it("is false for an error from a database that answered", async () => {
+    const missingColumn = await query("select nope from requests").catch(
+      (error: unknown) => error,
+    );
+
+    expect(databaseUnavailable(missingColumn)).toBe(false);
+    expect(databaseUnavailable(serverError("42703"))).toBe(false);
+    expect(databaseUnavailable(serverError("57014"))).toBe(false);
+  });
+
+  it("is false for anything else", () => {
+    expect(databaseUnavailable(new Error("a bug"))).toBe(false);
+    expect(databaseUnavailable(new AggregateError([]))).toBe(false);
+    expect(databaseUnavailable("not an error")).toBe(false);
+  });
+});
+
+describe("reasonOf", () => {
+  it("lists each address a refused connection tried", () => {
+    const refused = new AggregateError([
+      networkError("ECONNREFUSED", "connect ECONNREFUSED ::1:5432"),
+      networkError("ECONNREFUSED", "connect ECONNREFUSED 127.0.0.1:5432"),
+    ]);
+
+    expect(refused.message).toBe("");
+    expect(reasonOf(refused)).toBe(
+      "connect ECONNREFUSED ::1:5432; connect ECONNREFUSED 127.0.0.1:5432",
+    );
   });
 });

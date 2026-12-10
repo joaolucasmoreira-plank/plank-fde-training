@@ -1,6 +1,8 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 
 import { query } from "@/lib/db";
+import { createRequest, listRequests } from "@/lib/requests/store";
 
 import { GET, POST } from "./route";
 import {
@@ -8,12 +10,23 @@ import {
   InvalidRequestResponse,
   PostRequestsResponse,
   RejectedRequestResponse,
+  UnavailableRequestsResponse,
 } from "./types";
 
 vi.mock("next/server", async (importOriginal) => ({
   ...(await importOriginal<typeof import("next/server")>()),
   connection: vi.fn(async () => {}),
 }));
+
+// The real store runs on the in-memory database; a test can make it fail.
+vi.mock("@/lib/requests/store", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/requests/store")>();
+  return {
+    ...actual,
+    createRequest: vi.fn(actual.createRequest),
+    listRequests: vi.fn(actual.listRequests),
+  };
+});
 
 const url = "http://localhost/api/requests";
 
@@ -165,6 +178,101 @@ describe("/api/requests", () => {
     expect(response.status).toBe(413);
     expect(RejectedRequestResponse.parse(await response.json())).toEqual({
       error: "Body is too large",
+    });
+  });
+
+  describe("when the database doesn't answer", () => {
+    const down = Object.assign(
+      new Error("connect ECONNREFUSED 10.0.0.5:5432"),
+      { code: "ECONNREFUSED" },
+    );
+
+    beforeEach(() => {
+      vi.spyOn(console, "error").mockImplementation(() => {});
+    });
+
+    afterEach(() => {
+      vi.mocked(console.error).mockRestore();
+    });
+
+    it("GET answers 503 without saying why, and logs the reason", async () => {
+      vi.mocked(listRequests).mockRejectedValueOnce(down);
+
+      const response = await GET(new Request(url));
+
+      expect(response.status).toBe(503);
+      expect(response.headers.get("cache-control")).toBe("no-store");
+      expect(UnavailableRequestsResponse.parse(await response.json())).toEqual({
+        error: "The database didn't answer",
+      });
+      expect(console.error).toHaveBeenCalledWith(
+        "The requests API couldn't reach the database:",
+        down.message,
+      );
+    });
+
+    it("POST answers 503 to a valid request without saying why", async () => {
+      vi.mocked(createRequest).mockRejectedValueOnce(down);
+
+      const response = await post(valid);
+
+      expect(response.status).toBe(503);
+      expect(response.headers.get("cache-control")).toBe("no-store");
+      const body = await response.json();
+      expect(UnavailableRequestsResponse.parse(body)).toEqual({
+        error: "The database didn't answer",
+      });
+      expect(JSON.stringify(body)).not.toContain("10.0.0.5");
+      expect(console.error).toHaveBeenCalledWith(
+        "The requests API couldn't reach the database:",
+        down.message,
+      );
+    });
+
+    it("logs each address a refused connection to localhost tried", async () => {
+      const refused = (address: string) =>
+        Object.assign(new Error(`connect ECONNREFUSED ${address}`), {
+          code: "ECONNREFUSED",
+        });
+      vi.mocked(listRequests).mockRejectedValueOnce(
+        new AggregateError([refused("::1:5432"), refused("127.0.0.1:5432")]),
+      );
+
+      const response = await GET(new Request(url));
+
+      expect(response.status).toBe(503);
+      expect(console.error).toHaveBeenCalledWith(
+        "The requests API couldn't reach the database:",
+        "connect ECONNREFUSED ::1:5432; connect ECONNREFUSED 127.0.0.1:5432",
+      );
+    });
+
+    it("rethrows an error from a database that answered, so Next.js answers 500, not 503", async () => {
+      const missingColumn = Object.assign(
+        new Error('column "team" does not exist'),
+        { severity: "ERROR", code: "42703" },
+      );
+      vi.mocked(createRequest).mockRejectedValueOnce(missingColumn);
+
+      await expect(post(valid)).rejects.toBe(missingColumn);
+      expect(console.error).not.toHaveBeenCalled();
+    });
+
+    it("rethrows a stored row the schema refuses, so Next.js answers 500, not 503", async () => {
+      const badRow = new z.ZodError([]);
+      vi.mocked(listRequests).mockRejectedValueOnce(badRow);
+
+      await expect(GET(new Request(url))).rejects.toBe(badRow);
+      expect(console.error).not.toHaveBeenCalled();
+    });
+
+    it("POST still answers 400 to invalid input, without touching the database", async () => {
+      vi.mocked(createRequest).mockClear();
+
+      const response = await post({ title: "" });
+
+      expect(response.status).toBe(400);
+      expect(createRequest).not.toHaveBeenCalled();
     });
   });
 });
