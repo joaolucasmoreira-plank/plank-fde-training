@@ -101,9 +101,20 @@ export async function signOut(): Promise<void> {
       error instanceof Error ? error.message : error,
     );
   }
+  // Expired with the attributes Neon Auth sets them with: a browser ignores
+  // any change to a __Secure- cookie that isn't marked Secure, deletion too.
   const cookieStore = await cookies();
   for (const { name } of cookieStore.getAll()) {
-    if (name.startsWith("__Secure-neon-auth.")) cookieStore.delete(name);
+    if (!name.startsWith("__Secure-neon-auth.")) continue;
+    cookieStore.set({
+      name,
+      value: "",
+      path: "/",
+      httpOnly: true,
+      secure: true,
+      sameSite: "lax",
+      maxAge: 0,
+    });
   }
   redirect("/");
 }

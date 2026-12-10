@@ -22,12 +22,24 @@ vi.mock("@/lib/auth", () => {
   };
 });
 
-// The browser's cookies: Neon Auth's, and one of WorkBot's own.
+// The browser's cookies: Neon Auth's, and one of WorkBot's own. Like a
+// browser, the jar ignores a change to a __Secure- cookie that isn't Secure.
 const jar = vi.hoisted(() => new Map<string, string>());
+const written = vi.hoisted(() => [] as Record<string, unknown>[]);
 vi.mock("next/headers", () => ({
   cookies: async () => ({
     getAll: () => [...jar].map(([name, value]) => ({ name, value })),
-    delete: (name: string) => jar.delete(name),
+    set: (cookie: {
+      name: string;
+      value: string;
+      secure?: boolean;
+      maxAge?: number;
+    }) => {
+      written.push(cookie);
+      if (cookie.name.startsWith("__Secure-") && !cookie.secure) return;
+      if (cookie.maxAge === 0) jar.delete(cookie.name);
+      else jar.set(cookie.name, cookie.value);
+    },
   }),
 }));
 
@@ -53,6 +65,7 @@ beforeEach(() => {
   neon.signOut.mockReset().mockResolvedValue({ error: null });
   redirect.mockClear();
   jar.clear();
+  written.length = 0;
   jar.set("__Secure-neon-auth.session_token", "token");
   jar.set("__Secure-neon-auth.local.session_data", "data");
   jar.set("visitor", "0b9c5f0e-4c1a-4f3e-9a51-6f2d8e7b1c2d");
@@ -236,6 +249,9 @@ describe("signOut", () => {
     await expect(signOut()).rejects.toThrow("NEXT_REDIRECT /");
     expect(neon.signOut).toHaveBeenCalled();
     expect([...jar.keys()]).toEqual(["visitor"]);
+    for (const cookie of written) {
+      expect(cookie).toMatchObject({ path: "/", secure: true, maxAge: 0 });
+    }
   });
 
   it("still signs the browser out when Neon Auth fails", async () => {
