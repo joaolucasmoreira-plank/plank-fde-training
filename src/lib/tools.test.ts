@@ -16,8 +16,17 @@ import {
   webSearch,
 } from "./tools";
 
+// readPage fetches through undici, with its own guarded connection, not the
+// global fetch, so its fetch is replaced here to keep the tests offline.
+const undiciFetch = vi.hoisted(() => vi.fn());
+vi.mock("undici", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("undici")>()),
+  fetch: undiciFetch,
+}));
+
 afterEach(() => {
   vi.unstubAllGlobals();
+  undiciFetch.mockReset();
 });
 
 describe("tool", () => {
@@ -103,14 +112,20 @@ describe("the tools", () => {
   });
 
   it("read_url reads the page", async () => {
-    const fetch = vi.fn<typeof globalThis.fetch>(
+    undiciFetch.mockImplementation(
       async () =>
         new Response("<p>Hi</p>", { headers: { "content-type": "text/html" } }),
     );
-    vi.stubGlobal("fetch", fetch);
 
     expect(await readUrl.run({ url: "https://example.com/" })).toBe("Hi");
-    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(undiciFetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("read_url refuses an internal address", async () => {
+    await expect(
+      readUrl.run({ url: "http://169.254.169.254/latest/meta-data/" }),
+    ).rejects.toThrow("is an internal address");
+    expect(undiciFetch).not.toHaveBeenCalled();
   });
 
   it("web_search answers the results as JSON", async () => {

@@ -1,9 +1,15 @@
 import { describe, expect, it, vi } from "vitest";
 
+import type { LookupAddress } from "node:dns";
+
 import {
+  guardedLookup,
   htmlToText,
+  InternalAddressError,
+  isInternalAddress,
   maxPageBytes,
   maxPageChars,
+  maxRedirects,
   readPage,
   searchWeb,
 } from "./web";
@@ -193,6 +199,248 @@ describe("readPage", () => {
 
     expect(text.endsWith("[The page was cut short.]")).toBe(true);
     expect(text.length).toBeLessThan(maxPageChars + 50);
+  });
+});
+
+describe("readPage's limits", () => {
+  it("reads at most 512 KB of a page and hands over at most 8,000 characters", () => {
+    expect(maxPageBytes).toBe(512 * 1024);
+    expect(maxPageChars).toBe(8_000);
+  });
+});
+
+describe("readPage on internal addresses", () => {
+  it.each([
+    "http://localhost:3000/",
+    "http://LOCALHOST./",
+    "http://localhost../",
+    "http://app.localhost/",
+    "http://metadata.google.internal/",
+    "http://127.0.0.1/",
+    "http://127.255.255.254/",
+    "http://10.1.2.3/",
+    "http://172.16.0.1/",
+    "http://172.31.255.255/",
+    "http://192.168.1.1/",
+    "http://100.64.0.1/",
+    "http://100.127.255.255/",
+    "http://169.254.169.254/latest/meta-data/",
+    "http://0.0.0.0/",
+    "http://224.0.0.1/",
+    "http://192.0.0.192/",
+    "http://198.18.0.1/",
+    "http://203.0.113.7/",
+    "http://2130706433/",
+    "http://0x7f.1/",
+    "http://017700000001/",
+    "http://[::1]/",
+    "http://[::]/",
+    "http://[fd00::1]/",
+    "http://[fc00::1]/",
+    "http://[fe80::1]/",
+    "http://[::ffff:127.0.0.1]/",
+    "http://[::ffff:a9fe:a9fe]/",
+    "http://[::7f00:1]/",
+    "http://[64:ff9b::a9fe:a9fe]/",
+    "http://[2002:7f00:1::]/",
+    "http://[2001:0:4136:e378::1]/",
+    "http://[fec0::1]/",
+  ])("refuses %s without fetching it", async (url) => {
+    const fetch = fakeFetch(() => html("<p>secret</p>"));
+
+    await expect(readPage(url, { fetch })).rejects.toThrow(
+      InternalAddressError,
+    );
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("names the address it refused", async () => {
+    await expect(
+      readPage("http://10.0.0.5/admin", { fetch: fakeFetch(() => html("")) }),
+    ).rejects.toThrow("10.0.0.5 is an internal address");
+  });
+
+  it.each([
+    "https://93.184.216.34/",
+    "https://172.32.0.1/",
+    "https://172.15.255.255/",
+    "https://100.128.0.1/",
+    "https://[2606:4700:4700::1111]/",
+    "https://localhost.example.com/",
+  ])("reads the public address %s", async (url) => {
+    const fetch = fakeFetch(() => html("<p>ok</p>"));
+
+    expect(await readPage(url, { fetch })).toBe("ok");
+    expect(fetch).toHaveBeenCalledOnce();
+  });
+
+  it("refuses a hostname whose DNS answer is internal, before connecting", async () => {
+    const resolve = vi.fn(async (): Promise<LookupAddress[]> => [
+      { address: "127.0.0.1", family: 4 },
+    ]);
+
+    // undici's real fetch: the guarded lookup refuses the address, so no
+    // socket is ever opened.
+    await expect(
+      readPage("http://rebind.example/", { resolve }),
+    ).rejects.toThrow("rebind.example (127.0.0.1) is an internal address");
+    expect(resolve).toHaveBeenCalledWith("rebind.example");
+  });
+});
+
+describe("isInternalAddress", () => {
+  it("only matches IP addresses", () => {
+    expect(isInternalAddress("localhost")).toBe(false);
+    expect(isInternalAddress("8.8.8.8")).toBe(false);
+    expect(isInternalAddress("::ffff:8.8.8.8")).toBe(false);
+    expect(isInternalAddress("::ffff:192.168.0.1")).toBe(true);
+  });
+});
+
+describe("guardedLookup", () => {
+  /** Runs the lookup the way net.connect does, and settles with its answer. */
+  function lookUp(
+    addresses: LookupAddress[],
+    options: { all?: boolean; family?: number } = {},
+  ) {
+    const lookup = guardedLookup(async () => addresses);
+    return new Promise<unknown>((resolve, reject) => {
+      lookup("site.example", options, (error, address, family) =>
+        error ? reject(error) : resolve({ address, family }),
+      );
+    });
+  }
+
+  it("refuses a hostname when any of its addresses is internal", async () => {
+    await expect(
+      lookUp([
+        { address: "93.184.216.34", family: 4 },
+        { address: "10.0.0.1", family: 4 },
+      ]),
+    ).rejects.toThrow(InternalAddressError);
+    await expect(lookUp([{ address: "fe80::1", family: 6 }])).rejects.toThrow(
+      "site.example (fe80::1)",
+    );
+  });
+
+  it("passes on public addresses, as one or all", async () => {
+    const addresses = [
+      { address: "93.184.216.34", family: 4 },
+      { address: "2606:2800:220:1::1", family: 6 },
+    ];
+
+    expect(await lookUp(addresses)).toEqual({
+      address: "93.184.216.34",
+      family: 4,
+    });
+    expect(await lookUp(addresses, { all: true })).toEqual({
+      address: addresses,
+      family: undefined,
+    });
+    expect(await lookUp(addresses, { family: 6 })).toEqual({
+      address: "2606:2800:220:1::1",
+      family: 6,
+    });
+  });
+
+  it("passes a DNS failure on", async () => {
+    const lookup = guardedLookup(async () => {
+      throw Object.assign(new Error("getaddrinfo ENOTFOUND"), {
+        code: "ENOTFOUND",
+      });
+    });
+
+    const error = await new Promise((resolve) =>
+      lookup("nowhere.example", {}, resolve),
+    );
+    expect(error).toMatchObject({ code: "ENOTFOUND" });
+  });
+});
+
+describe("readPage redirects", () => {
+  /** A fetch that answers each call with the next response. */
+  function fetchSequence(...responses: (() => Response)[]) {
+    let call = 0;
+    return vi.fn<typeof fetch>(async () => responses[call++]());
+  }
+  const redirect =
+    (location: string, status = 302) =>
+    () =>
+      new Response(null, { status, headers: { location } });
+
+  it("follows redirects itself, relative ones included", async () => {
+    const fetch = fetchSequence(
+      redirect("/moved", 301),
+      redirect("https://other.example/final", 308),
+      () => html("<p>arrived</p>"),
+    );
+
+    expect(await readPage("https://example.com/start", { fetch })).toBe(
+      "arrived",
+    );
+    expect(fetch.mock.calls.map(([url]) => String(url))).toEqual([
+      "https://example.com/start",
+      "https://example.com/moved",
+      "https://other.example/final",
+    ]);
+    expect(fetch.mock.calls[0][1]?.redirect).toBe("manual");
+  });
+
+  it.each([
+    "http://169.254.169.254/latest/meta-data/",
+    "http://localhost:3000/",
+    "http://[::1]/",
+  ])("refuses a redirect to %s", async (location) => {
+    const fetch = fetchSequence(redirect(location), () => html("secret"));
+
+    await expect(readPage("https://example.com/", { fetch })).rejects.toThrow(
+      InternalAddressError,
+    );
+    expect(fetch).toHaveBeenCalledOnce();
+  });
+
+  it("refuses a redirect to a scheme other than http or https", async () => {
+    const fetch = fetchSequence(redirect("file:///etc/passwd"));
+
+    await expect(readPage("https://example.com/", { fetch })).rejects.toThrow(
+      "Only http and https URLs can be read, not file:",
+    );
+    expect(fetch).toHaveBeenCalledOnce();
+  });
+
+  it(`follows ${maxRedirects} redirects, and gives up on one more`, async () => {
+    const hops = (count: number) =>
+      Array.from({ length: count }, (_, i) => redirect(`/hop${i}`));
+
+    expect(
+      await readPage("https://example.com/", {
+        fetch: fetchSequence(...hops(maxRedirects), () => html("<p>end</p>")),
+      }),
+    ).toBe("end");
+
+    const fetch = fetchSequence(...hops(maxRedirects + 1));
+    await expect(readPage("https://example.com/", { fetch })).rejects.toThrow(
+      "too many redirects",
+    );
+    expect(fetch).toHaveBeenCalledTimes(maxRedirects + 1);
+  });
+
+  it("gives every hop the same time limit, not one each", async () => {
+    const fetch = fetchSequence(redirect("/a"), redirect("/b"), () =>
+      html("<p>end</p>"),
+    );
+
+    await readPage("https://example.com/", { fetch });
+    const signals = new Set(fetch.mock.calls.map(([, init]) => init?.signal));
+    expect(signals.size).toBe(1);
+  });
+
+  it("treats a redirect without a Location as a failed request", async () => {
+    const fetch = fetchSequence(() => new Response(null, { status: 302 }));
+
+    await expect(readPage("https://example.com/", { fetch })).rejects.toThrow(
+      "The page answered 302.",
+    );
   });
 });
 
