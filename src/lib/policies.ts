@@ -5,8 +5,8 @@ import path from "node:path";
 
 import { z } from "zod";
 
-import { splitFrontMatter } from "@/lib/front-matter";
-import { policySlugs } from "@/lib/policy-slugs";
+import { splitFrontMatter } from "./front-matter.ts";
+import { policySlugs } from "./policy-slugs.ts";
 
 // The only module that reads the policy files in content/policies. Each file
 // is one policy: front matter on top, Markdown below. The file name, without

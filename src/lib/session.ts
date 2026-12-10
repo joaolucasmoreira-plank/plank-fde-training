@@ -56,7 +56,8 @@ export class Session {
   readonly messages: Message[] = [];
   readonly turns: Turn[] = [];
   // Turns that kept nothing in the conversation, because the reply had no
-  // text or a request failed, but whose tokens were billed.
+  // text or a request failed, and requests made outside the conversation
+  // (record), but whose tokens were billed.
   readonly #empty: Turn[] = [];
 
   constructor(options: SessionOptions) {
@@ -156,6 +157,14 @@ export class Session {
     this.messages.push(question, { role: "assistant", content: reply });
     this.turns.push(turn);
     return { usage, stop };
+  }
+
+  /**
+   * Counts a request made outside the conversation, such as one of a
+   * research chain's, in cost(). It adds nothing to the messages or turns.
+   */
+  record(model: Model, usage: Usage, provider = this.provider.name): void {
+    this.#empty.push({ provider, model, usage: [usage] });
   }
 
   /** The names of the providers that have answered, counting replies that came back empty. */

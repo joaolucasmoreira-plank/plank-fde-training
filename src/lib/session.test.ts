@@ -443,4 +443,30 @@ describe("Session", () => {
     // Each at the base price: 2 × (60,000 × $1 + 1,000 × $5) = $0.13
     expect(session.cost().dollars).toBeCloseTo(0.13, 10);
   });
+
+  it("records a request made outside the conversation in the cost, not the turns", async () => {
+    const { provider } = fakeProvider(["Hello"]);
+    const session = new Session({ provider });
+    await session.send("Hi", { text() {} });
+
+    session.record(provider.models[1], {
+      inputTokens: 2000,
+      outputTokens: 200,
+    });
+
+    expect(session.messages).toHaveLength(2);
+    expect(session.turns).toHaveLength(1);
+    // Small: 1000 × $1 + 100 × $5; large: 2000 × $10 + 200 × $50, per million.
+    expect(session.cost()).toEqual({
+      inputTokens: 3000,
+      outputTokens: 300,
+      dollars: 0.0015 + 0.03,
+    });
+    session.record(
+      provider.models[0],
+      { inputTokens: 5, outputTokens: 0 },
+      "Other",
+    );
+    expect(session.providers()).toEqual(["Fake", "Other"]);
+  });
 });
