@@ -233,6 +233,23 @@ describe("runCommand", () => {
     );
   });
 
+  it("counts a reply that came back empty as a turn in /cost", async () => {
+    const empty = fakeProvider("Empty", ["silent"]);
+    empty.stream = vi.fn(async () => ({
+      usage: [{ inputTokens: 300, outputTokens: 20 }],
+      stop: "done" as const,
+    }));
+    const session = new Session({ provider: empty });
+
+    await expect(session.send("Hi", { text() {} })).rejects.toThrow(
+      "The model sent no text.",
+    );
+
+    expect(runCommand("/cost", session, providers).output).toBe(
+      "1 turn: 300 input tokens, 20 output tokens, $0.0004",
+    );
+  });
+
   it("gives a provider whose only reply came back empty its own /cost line", async () => {
     const empty = fakeProvider("Empty", ["silent"]);
     empty.stream = vi.fn(async () => ({
@@ -249,9 +266,9 @@ describe("runCommand", () => {
 
     expect(runCommand("/cost", session, providers).output).toBe(
       [
-        "1 turn: 1300 input tokens, 120 output tokens, $0.0019",
+        "2 turns: 1300 input tokens, 120 output tokens, $0.0019",
         "  Anthropic: 1 turn: 1000 input tokens, 100 output tokens, $0.0015",
-        "  Empty: 0 turns: 300 input tokens, 20 output tokens, $0.0004",
+        "  Empty: 1 turn: 300 input tokens, 20 output tokens, $0.0004",
       ].join("\n"),
     );
   });
