@@ -33,6 +33,7 @@ describe("AccountNav", () => {
     const markup = await account(null);
 
     expect(markup).toMatch(/href="\/sign-in"[^>]*>Sign in</);
+    expect(markup).not.toContain('href="/chat"');
     expect(markup).not.toContain('href="/requests"');
     expect(markup).not.toContain('href="/policies"');
     expect(markup).not.toContain('href="/admin"');
@@ -42,8 +43,12 @@ describe("AccountNav", () => {
   it("offers to sign out, without the admin link, to a signed-in person", async () => {
     const markup = await account(ana);
 
+    expect(markup).toMatch(/href="\/chat"[^>]*>Chat</);
     expect(markup).toMatch(/href="\/requests"[^>]*>Requests</);
     expect(markup).toMatch(/href="\/policies"[^>]*>Policies</);
+    expect(markup.indexOf('href="/chat"')).toBeLessThan(
+      markup.indexOf('href="/requests"'),
+    );
     expect(markup.indexOf('href="/requests"')).toBeLessThan(
       markup.indexOf('href="/policies"'),
     );

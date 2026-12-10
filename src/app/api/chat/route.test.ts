@@ -316,7 +316,7 @@ describe("/api/chat", () => {
     ]);
   });
 
-  it("POST answers 400 to a tool call left without its result", async () => {
+  it("POST goes on after a reply stopped mid tool call, leaving that call out", async () => {
     const response = await post({
       id: "chat-1",
       messages: [
@@ -337,12 +337,12 @@ describe("/api/chat", () => {
       ],
     });
 
-    expect(await issues(response)).toEqual([
-      {
-        path: ["messages", 1, "parts", 0, "state"],
-        message: "This tool call has no result",
-      },
-    ]);
+    expect(response.status).toBe(200);
+    await response.text();
+    const model = anthropic.model as MockLanguageModelV4;
+    const prompt = JSON.stringify(model.doStreamCalls[0].prompt);
+    expect(prompt).not.toContain('"c1"');
+    expect(prompt).toContain("Go on");
   });
 
   it("POST answers 400 to a system message", async () => {

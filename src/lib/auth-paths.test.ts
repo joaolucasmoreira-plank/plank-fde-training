@@ -4,6 +4,7 @@ import { isGuardedPath, safeNext, signInUrl } from "./auth-paths";
 
 describe("isGuardedPath", () => {
   it.each([
+    "/chat",
     "/requests",
     "/requests/new",
     "/requests/1/edit",
@@ -18,6 +19,8 @@ describe("isGuardedPath", () => {
     "/policies",
     "/sign-in",
     "/requestsx",
+    "/chatter",
+    "/api/chat",
     "/administer",
     "/api/requests",
   ])("leaves %s open", (path) => {

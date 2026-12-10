@@ -4,8 +4,8 @@
 /** The cookie Neon Auth keeps the session in, once someone signs in. */
 export const SESSION_COOKIE = "__Secure-neon-auth.session_token";
 
-/** The paths only a signed-in person may open: requests and the admin area. */
-const guardedRoots = ["/requests", "/admin"];
+/** The paths only a signed-in person may open: chat, requests and the admin area. */
+const guardedRoots = ["/chat", "/requests", "/admin"];
 
 /** Whether `pathname` is one of the guarded paths, or under one. */
 export function isGuardedPath(pathname: string): boolean {
