@@ -32,9 +32,11 @@ Rules for every route under `src/app/api/`. Scaffold new routes with `/api-route
 | 405  | A method the route doesn't export. Next.js answers this itself.                        | None.                                                                      |
 | 503  | Something the route depends on, such as the database, didn't answer.                   | The route's error schema, saying what didn't answer and nothing more.      |
 
-Every 400 has the same shape, so clients handle all of them one way. Its issues keep only `path` and `message`: Zod issues can carry the input back, and the client doesn't need it. Malformed JSON is a 400 with an issue at path `[]`, rejected before validation.
+Every 400 has the same shape, so clients handle all of them one way. Body methods read the body with `readJson(request, maxBytes)` and answer 400 with `invalid(issues)`, both from `@/lib/json-body`, so the 400, 413 and 415 are written in one place. Its issues keep only `path` and `message`: Zod issues can carry the input back, and the client doesn't need it. Malformed JSON is a 400 with an issue at path `[]`, rejected before validation.
 
 Answers that depend on stored data send `Cache-Control: no-store`.
+
+A route that streams, such as `/api/chat`, answers 200 with its stream once the input is valid. Everything checkable is checked before the stream starts, so a bad request gets a 400, never a stream that fails partway.
 
 ## Handlers hold no logic of their own
 

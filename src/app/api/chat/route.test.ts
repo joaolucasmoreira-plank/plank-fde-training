@@ -1,0 +1,341 @@
+import { simulateReadableStream } from "ai";
+import { MockLanguageModelV4 } from "ai/test";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import { POST } from "./route";
+import {
+  InvalidChatResponse,
+  PostChatResponse,
+  RejectedChatResponse,
+  UnavailableChatResponse,
+} from "./types";
+
+const settings = vi.hoisted(() => ({
+  anthropicApiKey: "sk-ant-api03-test" as string | undefined,
+  braveSearchApiKey: undefined as string | undefined,
+  chatModel: "claude-sonnet-5-5",
+}));
+
+vi.mock("@/lib/config", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/config")>();
+  return {
+    ...actual,
+    config: new Proxy(actual.config, {
+      get: (target, key) =>
+        key in settings
+          ? settings[key as keyof typeof settings]
+          : target[key as keyof typeof target],
+    }),
+  };
+});
+
+// The Anthropic adapter hands back a fake model, and notes what it was given.
+const anthropic = vi.hoisted(() => ({
+  settings: [] as unknown[],
+  modelIds: [] as string[],
+  model: undefined as unknown,
+}));
+
+vi.mock("@ai-sdk/anthropic", () => ({
+  createAnthropic: (options: unknown) => {
+    anthropic.settings.push(options);
+    return (modelId: string) => {
+      anthropic.modelIds.push(modelId);
+      return anthropic.model;
+    };
+  },
+}));
+
+const usage = {
+  inputTokens: {
+    total: 10,
+    noCache: 10,
+    cacheRead: undefined,
+    cacheWrite: undefined,
+  },
+  outputTokens: { total: 5, text: 5, reasoning: undefined },
+};
+
+function fakeModel() {
+  return new MockLanguageModelV4({
+    doStream: [
+      {
+        stream: simulateReadableStream({
+          chunks: [
+            {
+              type: "tool-call",
+              toolCallId: "call-1",
+              toolName: "calculator",
+              input: '{"expression":"6 * 7"}',
+            },
+            {
+              type: "finish",
+              finishReason: { unified: "tool-calls", raw: undefined },
+              usage,
+            },
+          ],
+        }),
+      },
+      {
+        stream: simulateReadableStream({
+          chunks: [
+            { type: "text-start", id: "t1" },
+            { type: "text-delta", id: "t1", delta: "It's 42." },
+            { type: "text-end", id: "t1" },
+            {
+              type: "finish",
+              finishReason: { unified: "stop", raw: undefined },
+              usage,
+            },
+          ],
+        }),
+      },
+    ],
+  });
+}
+
+const url = "http://localhost/api/chat";
+
+function post(body: unknown, headers: Record<string, string> = {}) {
+  return POST(
+    new Request(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...headers },
+      body: typeof body === "string" ? body : JSON.stringify(body),
+    }),
+  );
+}
+
+const valid = {
+  id: "chat-1",
+  messages: [
+    {
+      id: "m1",
+      role: "user",
+      parts: [{ type: "text", text: "What is 6 * 7?" }],
+    },
+  ],
+  trigger: "submit-message",
+};
+
+async function issues(response: Response) {
+  expect(response.status).toBe(400);
+  expect(response.headers.get("cache-control")).toBe("no-store");
+  return InvalidChatResponse.parse(await response.json()).issues;
+}
+
+beforeEach(() => {
+  settings.anthropicApiKey = "sk-ant-api03-test";
+  settings.chatModel = "claude-sonnet-5-5";
+  anthropic.settings = [];
+  anthropic.modelIds = [];
+  anthropic.model = fakeModel();
+});
+
+describe("/api/chat", () => {
+  it("POST streams the reply, with a calculator round, as a UI message stream", async () => {
+    const response = await post(valid);
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-type")).toContain("text/event-stream");
+    const events = (await response.text())
+      .split("\n")
+      .filter((line) => line.startsWith("data: "))
+      .map((line) => line.slice("data: ".length));
+    expect(events.at(-1)).toBe("[DONE]");
+    const parts = events
+      .slice(0, -1)
+      .map((event) => PostChatResponse.parse(JSON.parse(event)));
+    const types = parts.map(({ type }) => type);
+    expect(types[0]).toBe("start");
+    expect(types.at(-1)).toBe("finish");
+    expect(types.indexOf("tool-output-available")).toBeLessThan(
+      types.indexOf("text-delta"),
+    );
+    expect(parts).toContainEqual(
+      expect.objectContaining({
+        type: "tool-output-available",
+        toolCallId: "call-1",
+        output: "42",
+      }),
+    );
+  });
+
+  it("POST runs the CHAT_MODEL model with the Anthropic key", async () => {
+    await (await post(valid)).text();
+
+    expect(anthropic.modelIds).toEqual(["claude-sonnet-5-5"]);
+    expect(anthropic.settings).toEqual([{ apiKey: "sk-ant-api03-test" }]);
+  });
+
+  it("POST offers the model every tool but save_note", async () => {
+    settings.braveSearchApiKey = "BSA-test";
+    try {
+      await (await post(valid)).text();
+    } finally {
+      settings.braveSearchApiKey = undefined;
+    }
+
+    const model = anthropic.model as MockLanguageModelV4;
+    expect(model.doStreamCalls[0].tools?.map(({ name }) => name)).toEqual([
+      "calculator",
+      "read_url",
+      "web_search",
+    ]);
+  });
+
+  it("POST answers 400 to a body without an id", async () => {
+    expect(await issues(await post({ messages: valid.messages }))).toEqual([
+      {
+        path: ["id"],
+        message: "Invalid input: expected string, received undefined",
+      },
+    ]);
+  });
+
+  it("POST answers 400 to a body without messages", async () => {
+    expect(await issues(await post({ id: "chat-1", messages: [] }))).toEqual([
+      expect.objectContaining({ path: ["messages"] }),
+    ]);
+  });
+
+  it("POST answers 400 to a message without parts", async () => {
+    expect(
+      await issues(
+        await post({ id: "chat-1", messages: [{ id: "m1", role: "user" }] }),
+      ),
+    ).toEqual([
+      {
+        path: ["messages", 0, "parts"],
+        message: "Invalid input: expected array, received undefined",
+      },
+    ]);
+  });
+
+  it("POST answers 400 to a tool part in the wrong shape, naming the field", async () => {
+    const response = await post({
+      id: "chat-1",
+      messages: [
+        ...valid.messages,
+        {
+          id: "m2",
+          role: "assistant",
+          parts: [
+            {
+              type: "tool-calculator",
+              toolCallId: "c1",
+              state: "output-available",
+              input: { expression: 42 },
+              output: "42",
+            },
+          ],
+        },
+      ],
+    });
+
+    expect(await issues(response)).toEqual([
+      {
+        path: ["messages", 1, "parts", 0, "input", "expression"],
+        message: "Invalid input: expected string, received number",
+      },
+    ]);
+  });
+
+  it("POST answers 400 to a file part, never fetching its URL", async () => {
+    const response = await post({
+      id: "chat-1",
+      messages: [
+        {
+          id: "m1",
+          role: "user",
+          parts: [
+            {
+              type: "file",
+              mediaType: "text/plain",
+              url: "http://169.254.169.254/latest/meta-data/",
+            },
+          ],
+        },
+      ],
+    });
+
+    expect(await issues(response)).toEqual([
+      {
+        path: ["messages", 0, "parts", 0, "type"],
+        message: "Files aren't accepted",
+      },
+    ]);
+    expect(anthropic.modelIds).toEqual([]);
+  });
+
+  it("POST answers 400 unless the last message is the user's", async () => {
+    const response = await post({
+      id: "chat-1",
+      messages: [
+        ...valid.messages,
+        { id: "m2", role: "assistant", parts: [{ type: "text", text: "Hi" }] },
+      ],
+    });
+
+    expect(await issues(response)).toEqual([
+      {
+        path: ["messages", 1, "role"],
+        message: "The last message must be the user's",
+      },
+    ]);
+  });
+
+  it("POST answers 400 to malformed JSON", async () => {
+    expect(await issues(await post("{"))).toEqual([
+      { path: [], message: "Body must be valid JSON" },
+    ]);
+  });
+
+  it("POST never calls the model for a request it refuses", async () => {
+    await post({ messages: valid.messages });
+
+    expect(anthropic.modelIds).toEqual([]);
+  });
+
+  it("POST answers 415 unless the body is sent as JSON", async () => {
+    const response = await post(valid, { "Content-Type": "text/plain" });
+
+    expect(response.status).toBe(415);
+    expect(RejectedChatResponse.parse(await response.json())).toEqual({
+      error: "Content-Type must be application/json",
+    });
+  });
+
+  it("POST answers 413 to a body over 256 KB", async () => {
+    const response = await post({
+      ...valid,
+      messages: [
+        {
+          id: "m1",
+          role: "user",
+          parts: [{ type: "text", text: "a".repeat(257 * 1024) }],
+        },
+      ],
+    });
+
+    expect(response.status).toBe(413);
+    expect(RejectedChatResponse.parse(await response.json())).toEqual({
+      error: "Body is too large",
+    });
+  });
+
+  it.each([undefined, ' "sk-ant-api03-test"'])(
+    "POST answers 503 when the Anthropic key is %j",
+    async (key) => {
+      settings.anthropicApiKey = key;
+
+      const response = await post(valid);
+
+      expect(response.status).toBe(503);
+      expect(UnavailableChatResponse.parse(await response.json())).toEqual({
+        error: "The model isn't available",
+      });
+      expect(anthropic.modelIds).toEqual([]);
+    },
+  );
+});
