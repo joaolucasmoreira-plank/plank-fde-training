@@ -56,9 +56,11 @@ export class Session {
   readonly messages: Message[] = [];
   readonly turns: Turn[] = [];
   // Turns that kept nothing in the conversation, because the reply had no
-  // text or a request failed, and requests made outside the conversation
-  // (record), but whose tokens were billed.
-  readonly #empty: Turn[] = [];
+  // text or a request failed, but whose tokens were billed.
+  readonly #unkept: Turn[] = [];
+  // Requests made outside the conversation (record), such as a research
+  // chain's: billed, but not turns.
+  readonly #recorded: Turn[] = [];
 
   constructor(options: SessionOptions) {
     this.provider = options.provider;
@@ -134,7 +136,7 @@ export class Session {
     } catch (error) {
       // The turn failed, but the requests before the failure were paid for.
       if (spent.length > 0) {
-        this.#empty.push({ provider: provider.name, model, usage: spent });
+        this.#unkept.push({ provider: provider.name, model, usage: spent });
       }
       throw error;
     }
@@ -148,7 +150,7 @@ export class Session {
     // every later turn.
     const turn = { provider: provider.name, model, usage };
     if (reply === "") {
-      this.#empty.push(turn);
+      this.#unkept.push(turn);
       // Cut off before any text: the caller says so, instead of an error.
       if (stop === "cut_off") return { usage, stop };
       throw new Error("The model sent no text.");
@@ -164,25 +166,40 @@ export class Session {
    * research chain's, in cost(). It adds nothing to the messages or turns.
    */
   record(model: Model, usage: Usage, provider = this.provider.name): void {
-    this.#empty.push({ provider, model, usage: [usage] });
+    this.#recorded.push({ provider, model, usage: [usage] });
   }
 
-  /** The names of the providers that have answered, counting replies that came back empty. */
+  /**
+   * How many messages were sent, counting turns that failed or came back
+   * empty after they were billed, but not requests made with record(). Only
+   * the turns of the provider named, when one is.
+   */
+  turnCount(provider?: string): number {
+    return [...this.turns, ...this.#unkept].filter(
+      (turn) => provider === undefined || turn.provider === provider,
+    ).length;
+  }
+
+  /** Every billed request, whether or not it was a turn. */
+  #billed(): Turn[] {
+    return [...this.turns, ...this.#unkept, ...this.#recorded];
+  }
+
+  /** The names of the providers that have been billed, counting replies that came back empty and recorded requests. */
   providers(): string[] {
-    const turns = [...this.turns, ...this.#empty];
-    return [...new Set(turns.map((turn) => turn.provider))];
+    return [...new Set(this.#billed().map((turn) => turn.provider))];
   }
 
   /**
    * The tokens and dollars of every turn, each request priced by the model
    * that answered it at the price for its prompt's length, counting replies that
-   * came back empty. Only the turns of the provider named, when one is.
+   * came back empty and recorded requests. Only the turns of the provider named, when one is.
    */
   cost(provider?: string): Cost {
     let inputTokens = 0;
     let outputTokens = 0;
     let dollars = 0;
-    for (const turn of [...this.turns, ...this.#empty]) {
+    for (const turn of this.#billed()) {
       if (provider !== undefined && turn.provider !== provider) continue;
       const { model } = turn;
       for (const usage of turn.usage) {

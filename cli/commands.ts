@@ -228,15 +228,17 @@ function model(args: string, session: Session, providers: Providers): string {
 }
 
 // The whole conversation's tokens and dollars and, once more than one
-// provider has answered, each provider's share.
+// provider has answered, each provider's share. A turn is a message sent,
+// even one whose reply came back empty; a research chain's requests add
+// tokens and dollars but no turns.
 function cost(session: Session): string {
-  const total = costLine(session.turns.length, session.cost());
+  const total = costLine(session.turnCount(), session.cost());
   const names = session.providers();
   if (names.length < 2) return total;
-  const lines = names.map((name) => {
-    const turns = session.turns.filter((turn) => turn.provider === name);
-    return `  ${name}: ${costLine(turns.length, session.cost(name))}`;
-  });
+  const lines = names.map(
+    (name) =>
+      `  ${name}: ${costLine(session.turnCount(name), session.cost(name))}`,
+  );
   return [total, ...lines].join("\n");
 }
 

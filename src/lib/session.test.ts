@@ -116,6 +116,8 @@ describe("Session", () => {
       { role: "assistant", content: "Hello." },
     ]);
     expect(session.turns).toHaveLength(1);
+    // Nothing was billed for the failed turn, so it isn't counted.
+    expect(session.turnCount()).toBe(1);
 
     await session.send("Try again", { text() {} });
     expect(completions[2].messages.map((message) => message.content)).toEqual([
@@ -134,8 +136,11 @@ describe("Session", () => {
     );
     expect(session.messages).toEqual([]);
     expect(session.turns).toEqual([]);
-    // Its tokens were still billed.
+    // Its tokens were still billed, so it counts as a turn.
     expect(session.cost().outputTokens).toBe(100);
+    expect(session.turnCount()).toBe(1);
+    expect(session.turnCount("Fake")).toBe(1);
+    expect(session.turnCount("Other")).toBe(0);
   });
 
   it("returns the stop, keeping nothing, when a reply is cut off before any text", async () => {
@@ -157,6 +162,7 @@ describe("Session", () => {
     expect(session.messages).toEqual([]);
     expect(session.turns).toEqual([]);
     expect(session.cost().outputTokens).toBe(20);
+    expect(session.turnCount()).toBe(1);
   });
 
   it("still counts the requests that ended before a later one failed", async () => {
@@ -180,6 +186,7 @@ describe("Session", () => {
       inputTokens: 1000,
       outputTokens: 100,
     });
+    expect(session.turnCount()).toBe(1);
   });
 
   it("sends its tools with each turn, and none when it has none", async () => {
@@ -468,5 +475,7 @@ describe("Session", () => {
       "Other",
     );
     expect(session.providers()).toEqual(["Fake", "Other"]);
+    expect(session.turnCount()).toBe(1);
+    expect(session.turnCount("Other")).toBe(0);
   });
 });
