@@ -34,9 +34,35 @@ export function titleFrom(messages: readonly UIMessage[]): string {
     .join(" ")
     .replace(/\s+/g, " ")
     .trim();
-  return text.length > TITLE_LENGTH
-    ? `${text.slice(0, TITLE_LENGTH - 1).trimEnd()}…`
+  // Counted in characters as a reader sees them (graphemes), not UTF-16 units,
+  // so the cut never splits an emoji, a flag or an accented letter. Only the
+  // first TITLE_LENGTH + 1 are read, however long the question is.
+  const characters: string[] = [];
+  for (const segment of charactersOf(text)) {
+    if (characters.push(segment) > TITLE_LENGTH) break;
+  }
+  return characters.length > TITLE_LENGTH
+    ? `${characters
+        .slice(0, TITLE_LENGTH - 1)
+        .join("")
+        .trimEnd()}…`
     : text;
+}
+
+// Intl.Segmenter arrived in Firefox 125, and Next.js supports Firefox 111+.
+// Without it, the cut falls back to code points, which keep a single emoji
+// whole but can still split a flag or a joined emoji.
+const graphemes =
+  typeof Intl.Segmenter === "function"
+    ? new Intl.Segmenter(undefined, { granularity: "grapheme" })
+    : undefined;
+
+function* charactersOf(text: string): Generator<string> {
+  if (!graphemes) {
+    yield* text;
+    return;
+  }
+  for (const { segment } of graphemes.segment(text)) yield segment;
 }
 
 /**
