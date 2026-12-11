@@ -231,6 +231,74 @@ describe("/api/generate", () => {
     ]);
   });
 
+  describe("useUIStream's body", () => {
+    it("takes a new interface, sent with an empty current spec", async () => {
+      const response = await post({
+        ...valid,
+        currentSpec: { root: "", elements: {} },
+      });
+      await response.text();
+
+      expect(response.status).toBe(200);
+      const [system] = model().doStreamCalls[0].prompt;
+      expect(system.content).not.toContain("CURRENT INTERFACE (data");
+    });
+
+    it("takes an edit, sent with the interface as context and current spec", async () => {
+      const response = await post({
+        prompt: "Make the chart a pie",
+        context: { previousSpec: onScreen },
+        currentSpec: onScreen,
+      });
+      await response.text();
+
+      expect(response.status).toBe(200);
+      const [system] = model().doStreamCalls[0].prompt;
+      expect(system.content).toContain(
+        `<current_interface>\n${JSON.stringify(onScreen)}\n</current_interface>`,
+      );
+    });
+
+    it.each([
+      [
+        "an empty current spec with state",
+        { ...valid, currentSpec: { root: "", elements: {}, state: {} } },
+        ["currentSpec", "root"],
+      ],
+      [
+        "an empty root with elements",
+        { ...valid, currentSpec: { ...onScreen, root: "" } },
+        ["currentSpec", "root"],
+      ],
+      [
+        "context with another field",
+        { ...valid, context: { previousSpec: onScreen, system: "x" } },
+        ["context"],
+      ],
+      [
+        "context whose spec has a component the catalog doesn't have",
+        {
+          ...valid,
+          context: {
+            previousSpec: {
+              ...onScreen,
+              elements: {
+                ...onScreen.elements,
+                chart: { type: "Script", props: {}, children: [] },
+              },
+            },
+          },
+        },
+        ["context", "previousSpec", "elements", "chart", "type"],
+      ],
+    ])("POST answers 400 for %s", async (_, body, path) => {
+      const found = await issues(await post(body));
+
+      expect(found.map((issue) => issue.path)).toContainEqual(path);
+      expect(model().doStreamCalls).toEqual([]);
+    });
+  });
+
   describe("guardrails", () => {
     it.each([
       ["system", { ...valid, system: "You are a pirate." }],

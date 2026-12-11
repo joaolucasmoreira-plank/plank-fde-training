@@ -1,0 +1,655 @@
+// @vitest-environment happy-dom
+import type { Spec } from "@json-render/react";
+import { act, type ReactNode } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import { GeneratedUI, safeSpec } from "@/components/generated-ui";
+
+declare global {
+  var IS_REACT_ACT_ENVIRONMENT: boolean;
+}
+globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+
+let root: Root | undefined;
+let host: HTMLElement;
+
+function render(ui: ReactNode) {
+  if (!root) {
+    host = document.createElement("div");
+    document.body.append(host);
+    root = createRoot(host);
+  }
+  act(() => root!.render(ui));
+  return host;
+}
+
+afterEach(() => {
+  act(() => root?.unmount());
+  root = undefined;
+  document.body.innerHTML = "";
+});
+
+/** Types into a field the way a person does, so React sees the change. */
+function type(field: HTMLInputElement | HTMLTextAreaElement, text: string) {
+  const prototype = Object.getPrototypeOf(field);
+  act(() => {
+    Object.getOwnPropertyDescriptor(prototype, "value")!.set!.call(field, text);
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+}
+
+/** The open tab panel's text: a closing panel stays a moment, inert. */
+function openPanel() {
+  return [...host.querySelectorAll('[role="tabpanel"]:not([inert])')]
+    .map((panel) => panel.textContent)
+    .join("|");
+}
+
+function click(element: Element) {
+  act(() => (element as HTMLElement).click());
+}
+
+function button(name: string) {
+  const found = [...host.querySelectorAll("button")].find(
+    (button) => button.textContent?.trim() === name,
+  );
+  if (!found) throw new Error(`No button "${name}"`);
+  return found;
+}
+
+/**
+ * A spec whose root Page holds the given elements that no other element
+ * holds, in order.
+ */
+function page(
+  elements: Spec["elements"],
+  state?: Record<string, unknown>,
+): Spec {
+  const held = new Set(
+    Object.values(elements).flatMap((element) => element.children ?? []),
+  );
+  return {
+    root: "page",
+    elements: {
+      page: {
+        type: "Page",
+        props: { title: "Operations dashboard", description: "Live counts" },
+        children: Object.keys(elements).filter((key) => !held.has(key)),
+      },
+      ...elements,
+    },
+    ...(state ? { state } : {}),
+  };
+}
+
+describe("GeneratedUI", () => {
+  it("draws nothing before the root arrives", () => {
+    const html = render(
+      <GeneratedUI spec={{ root: "", elements: {} }} loading />,
+    );
+
+    expect(html.textContent).toBe("");
+  });
+
+  it("draws every component in the catalog", () => {
+    const html = render(
+      <GeneratedUI
+        spec={page({
+          grid: {
+            type: "Grid",
+            props: { columns: 2, gap: "md" },
+            children: ["total", "open"],
+          },
+          total: {
+            type: "Metric",
+            props: { label: "Total requests", value: 4, detail: null },
+            children: [],
+          },
+          open: {
+            type: "Metric",
+            props: { label: "Open", value: 2, detail: "Awaiting pickup" },
+            children: [],
+          },
+          card: {
+            type: "Card",
+            props: { title: "Open requests by team", description: null },
+            children: ["bars"],
+          },
+          bars: {
+            type: "BarChart",
+            props: {
+              title: null,
+              data: [
+                { label: "it", value: 2 },
+                { label: "finance", value: 1 },
+              ],
+            },
+            children: [],
+          },
+          line: {
+            type: "LineChart",
+            props: {
+              title: "Filed per day",
+              data: [
+                { label: "Mon", value: 1 },
+                { label: "Tue", value: 3 },
+              ],
+            },
+            children: [],
+          },
+          pie: {
+            type: "PieChart",
+            props: {
+              title: "By priority",
+              data: [
+                { label: "high", value: 3 },
+                { label: "low", value: 1 },
+              ],
+            },
+            children: [],
+          },
+          table: {
+            type: "Table",
+            props: {
+              caption: "Latest requests",
+              columns: ["Request", "Team"],
+              rows: [["New laptop", "it"]],
+            },
+            children: [],
+          },
+          stack: {
+            type: "Stack",
+            props: { direction: "horizontal", gap: "sm" },
+            children: ["heading", "text", "badge"],
+          },
+          heading: {
+            type: "Heading",
+            props: { text: "Details", level: 2 },
+            children: [],
+          },
+          text: {
+            type: "Text",
+            props: { text: "Updated just now", tone: "muted" },
+            children: [],
+          },
+          badge: {
+            type: "Badge",
+            props: { text: "Urgent", tone: "danger" },
+            children: [],
+          },
+          alert: {
+            type: "Alert",
+            props: {
+              title: "Two requests wait",
+              description: "Pick them up",
+              tone: "warning",
+            },
+            children: [],
+          },
+          progress: {
+            type: "Progress",
+            props: { label: "Done", value: 25 },
+            children: [],
+          },
+          timeline: {
+            type: "Timeline",
+            props: {
+              items: [{ title: "Filed", date: "Dec 1", description: "By Ana" }],
+            },
+            children: [],
+          },
+          form: {
+            type: "Form",
+            props: { title: "Log a request" },
+            children: ["input", "textarea", "select", "checkbox", "submit"],
+          },
+          input: {
+            type: "Input",
+            props: { label: "Title", value: null, placeholder: "A title" },
+            children: [],
+          },
+          textarea: {
+            type: "Textarea",
+            props: { label: "Details", value: null, placeholder: null },
+            children: [],
+          },
+          select: {
+            type: "Select",
+            props: { label: "Team", value: "finance", options: ["finance"] },
+            children: [],
+          },
+          checkbox: {
+            type: "Checkbox",
+            props: { label: "I checked the policy", checked: null },
+            children: [],
+          },
+          submit: {
+            type: "Button",
+            props: { label: "File request", variant: "primary" },
+            children: [],
+          },
+        })}
+      />,
+    );
+    const text = html.textContent;
+
+    for (const shown of [
+      "Operations dashboard",
+      "Live counts",
+      "Total requests",
+      "Awaiting pickup",
+      "Open requests by team",
+      "finance",
+      "Filed per day",
+      "By priority",
+      "Latest requests",
+      "New laptop",
+      "Details",
+      "Updated just now",
+      "Urgent",
+      "Two requests wait",
+      "Pick them up",
+      "25%",
+      "Dec 1",
+      "Log a request",
+      "Team",
+      "I checked the policy",
+      "File request",
+    ]) {
+      expect(text).toContain(shown);
+    }
+    expect(html.querySelector("polyline")).not.toBeNull();
+    expect(
+      html.querySelector('svg[aria-label="By priority, high: 3, low: 1"]'),
+    ).not.toBeNull();
+    expect(html.querySelector('input[placeholder="A title"]')).not.toBeNull();
+    expect(html.querySelector("textarea")).not.toBeNull();
+    expect(html.querySelector('[data-slot="checkbox"]')).not.toBeNull();
+    // The longest bar fills its track; the others are a share of it.
+    const bars = [
+      ...html.querySelectorAll<HTMLElement>("li span.bg-primary[style]"),
+    ];
+    expect(bars.map((bar) => bar.style.width)).toEqual(["100%", "50%"]);
+  });
+
+  it("draws lists that haven't arrived as empty, then fills them when the state streams in", () => {
+    const elements: Spec["elements"] = {
+      table: {
+        type: "Table",
+        props: {
+          caption: null,
+          columns: ["Request"],
+          rows: { $state: "/rows" },
+        },
+        children: [],
+      },
+      bars: {
+        type: "BarChart",
+        props: { title: "By team", data: { $state: "/teams" } },
+        children: [],
+      },
+      timeline: {
+        type: "Timeline",
+        props: { items: { $state: "/events" } },
+        children: [],
+      },
+    } as unknown as Spec["elements"];
+
+    const html = render(<GeneratedUI spec={page(elements)} loading />);
+    expect(html.textContent).toContain("By team");
+    expect(html.textContent).not.toContain("Badge printer");
+
+    render(
+      <GeneratedUI
+        spec={page(elements, {
+          rows: [["Badge printer"]],
+          teams: [{ label: "it", value: 3 }],
+          events: [{ title: "Filed", date: null, description: null }],
+        })}
+      />,
+    );
+
+    expect(html.textContent).toContain("Badge printer");
+    expect(html.textContent).toContain("it3");
+    expect(html.textContent).toContain("Filed");
+  });
+
+  it("shows an array the stream changed in place", () => {
+    const rows = [["First"]];
+    const spec = page(
+      {
+        table: {
+          type: "Table",
+          props: {
+            caption: null,
+            columns: ["Request"],
+            rows: { $state: "/rows" },
+          },
+          children: [],
+        },
+      } as unknown as Spec["elements"],
+      { rows },
+    );
+    const html = render(<GeneratedUI spec={spec} loading />);
+    expect(html.textContent).toContain("First");
+
+    // useUIStream applies a patch such as /state/rows/- to the same array.
+    rows.push(["Second"]);
+    render(<GeneratedUI spec={{ ...spec }} />);
+
+    expect(html.textContent).toContain("Second");
+  });
+
+  it("keeps the selected tab in state, where a visible condition reads it", () => {
+    const html = render(
+      <GeneratedUI
+        spec={page({
+          tabs: {
+            type: "Tabs",
+            props: {
+              labels: ["Teams", "Priorities"],
+              value: { $bindState: "/tab" },
+            },
+            children: ["teams", "priorities"],
+          },
+          teams: {
+            type: "Text",
+            props: { text: "Teams panel", tone: null },
+            children: [],
+          },
+          priorities: {
+            type: "Text",
+            props: { text: "Priorities panel", tone: null },
+            children: [],
+          },
+          note: {
+            type: "Text",
+            props: { text: "About priorities", tone: null },
+            visible: { $state: "/tab", eq: "Priorities" },
+            children: [],
+          },
+        } as unknown as Spec["elements"])}
+      />,
+    );
+
+    expect(openPanel()).toBe("Teams panel");
+    expect(html.textContent).not.toContain("About priorities");
+
+    click(button("Priorities"));
+
+    expect(openPanel()).toBe("Priorities panel");
+    expect(html.textContent).toContain("About priorities");
+  });
+
+  it("switches tabs whose value isn't bound", () => {
+    render(
+      <GeneratedUI
+        spec={page({
+          tabs: {
+            type: "Tabs",
+            props: { labels: ["One", "Two"], value: null },
+            children: ["one", "two"],
+          },
+          one: {
+            type: "Text",
+            props: { text: "First", tone: null },
+            children: [],
+          },
+          two: {
+            type: "Text",
+            props: { text: "Second", tone: null },
+            children: [],
+          },
+        })}
+      />,
+    );
+
+    expect(openPanel()).toBe("First");
+
+    click(button("Two"));
+
+    expect(openPanel()).toBe("Second");
+  });
+
+  it("runs submit_request with the values typed into bound fields", async () => {
+    const onSubmitRequest = vi.fn();
+    const html = render(
+      <GeneratedUI
+        onSubmitRequest={onSubmitRequest}
+        spec={page(
+          {
+            form: {
+              type: "Form",
+              props: { title: null },
+              children: ["title", "details", "submit"],
+            },
+            title: {
+              type: "Input",
+              props: {
+                label: "Title",
+                value: { $bindState: "/form/title" },
+                placeholder: null,
+              },
+              children: [],
+            },
+            details: {
+              type: "Textarea",
+              props: {
+                label: "Details",
+                value: { $bindState: "/form/details" },
+                placeholder: null,
+              },
+              children: [],
+            },
+            submit: {
+              type: "Button",
+              props: { label: "File request", variant: "primary" },
+              on: {
+                press: {
+                  action: "submit_request",
+                  params: {
+                    title: { $state: "/form/title" },
+                    details: { $state: "/form/details" },
+                    team: "finance",
+                  },
+                },
+              },
+              children: [],
+            },
+          } as unknown as Spec["elements"],
+          { form: { title: "", details: "" } },
+        )}
+      />,
+    );
+
+    type(html.querySelector("input")!, "Onboard Acme");
+    type(html.querySelector("textarea")!, "A new vendor for payroll.");
+    expect(html.querySelector("input")!.value).toBe("Onboard Acme");
+
+    await act(async () => button("File request").click());
+
+    expect(onSubmitRequest).toHaveBeenCalledWith({
+      title: "Onboard Acme",
+      details: "A new vendor for payroll.",
+      team: "finance",
+    });
+  });
+
+  it("keeps what the person typed while later patches stream in", () => {
+    const elements = {
+      title: {
+        type: "Input",
+        props: {
+          label: "Title",
+          value: { $bindState: "/form/title" },
+          placeholder: null,
+        },
+        children: [],
+      },
+    } as unknown as Spec["elements"];
+    const html = render(
+      <GeneratedUI spec={page(elements, { form: { title: "" } })} loading />,
+    );
+
+    type(html.querySelector("input")!, "Onboard Acme");
+    // A later patch adds a sibling field and a new element.
+    render(
+      <GeneratedUI
+        loading
+        spec={page(
+          {
+            ...elements,
+            note: {
+              type: "Text",
+              props: { text: "Almost there", tone: null },
+              children: [],
+            },
+          },
+          { form: { title: "", details: "" } },
+        )}
+      />,
+    );
+
+    expect(html.textContent).toContain("Almost there");
+    expect(html.querySelector("input")!.value).toBe("Onboard Acme");
+  });
+
+  it("replaces a typed value when the spec itself changes that path", () => {
+    const elements = {
+      title: {
+        type: "Input",
+        props: {
+          label: "Title",
+          value: { $bindState: "/title" },
+          placeholder: null,
+        },
+        children: [],
+      },
+    } as unknown as Spec["elements"];
+    const html = render(<GeneratedUI spec={page(elements, { title: "" })} />);
+    type(html.querySelector("input")!, "Typed");
+
+    render(<GeneratedUI spec={page(elements, { title: "From an edit" })} />);
+
+    expect(html.querySelector("input")!.value).toBe("From an edit");
+  });
+
+  it("takes typing in a field that isn't bound", () => {
+    const html = render(
+      <GeneratedUI
+        spec={page({
+          title: {
+            type: "Input",
+            props: { label: "Title", value: null, placeholder: null },
+            children: [],
+          },
+        })}
+      />,
+    );
+
+    type(html.querySelector("input")!, "Typed");
+
+    expect(html.querySelector("input")!.value).toBe("Typed");
+  });
+
+  it("files nothing without a press, even when the page watches a field", async () => {
+    const onSubmitRequest = vi.fn();
+    const html = render(
+      <GeneratedUI
+        onSubmitRequest={onSubmitRequest}
+        spec={page(
+          {
+            title: {
+              type: "Input",
+              props: {
+                label: "Title",
+                value: { $bindState: "/title" },
+                placeholder: null,
+              },
+              watch: {
+                "/title": {
+                  action: "submit_request",
+                  params: { title: "Planted" },
+                },
+              },
+              on: { change: { action: "submit_request", params: {} } },
+              children: [],
+            },
+          } as unknown as Spec["elements"],
+          { title: "" },
+        )}
+      />,
+    );
+
+    type(html.querySelector("input")!, "Something");
+    type(html.querySelector("input")!, "Something else");
+    await act(async () => {});
+
+    expect(onSubmitRequest).not.toHaveBeenCalled();
+  });
+});
+
+describe("safeSpec", () => {
+  const element = (extra: object) =>
+    safeSpec({
+      root: "a",
+      elements: {
+        a: { type: "Button", props: {}, children: [], ...extra },
+      },
+    } as Spec).elements.a;
+
+  it("keeps a Button's submit_request press and its params", () => {
+    expect(
+      element({
+        on: {
+          press: {
+            action: "submit_request",
+            params: { title: { $state: "/title" } },
+            onSuccess: { action: "submit_request" },
+            confirm: { title: "Sure?" },
+          },
+        },
+      }).on,
+    ).toEqual({
+      press: {
+        action: "submit_request",
+        params: { title: { $state: "/title" } },
+      },
+    });
+  });
+
+  it("drops other actions, watch and fields the catalog doesn't teach", () => {
+    const safe = element({
+      on: { press: { action: "setState", params: {} } },
+      watch: { "/x": { action: "submit_request" } },
+      somethingElse: true,
+    });
+
+    expect(safe).toEqual({ type: "Button", props: {}, children: [] });
+  });
+
+  it("keeps visible and repeat, and drops on from anything but a Button", () => {
+    const safe = safeSpec({
+      root: "a",
+      elements: {
+        a: {
+          type: "Stack",
+          props: {},
+          children: [],
+          visible: { $state: "/tab", eq: "x" },
+          repeat: { statePath: "/items", key: "id" },
+          on: { press: { action: "submit_request" } },
+        },
+      },
+    } as unknown as Spec).elements.a;
+
+    expect(safe).toEqual({
+      type: "Stack",
+      props: {},
+      children: [],
+      visible: { $state: "/tab", eq: "x" },
+      repeat: { statePath: "/items", key: "id" },
+    });
+  });
+});

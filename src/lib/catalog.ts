@@ -129,10 +129,10 @@ export const catalog = defineCatalog(schema, {
         "Events in the order they happened, such as a request's history or a project's milestones. List items oldest first.",
     },
     Tabs: {
-      props: z.object({ labels: z.array(text) }),
+      props: z.object({ labels: z.array(text), value: maybeText }),
       slots: ["default"],
       description:
-        "Splits content into views the reader switches between. Give one label per tab and one child per tab, in the same order.",
+        'Splits content into views the reader switches between. Give one label per tab and one child per tab, in the same order. value is the selected label: bind it to state, such as { "$bindState": "/tab" }, so a visible condition elsewhere can read it.',
     },
     Form: {
       props: z.object({ title: maybeText }),

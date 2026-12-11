@@ -3,10 +3,29 @@ import { z } from "zod";
 import { interfaceSpec, maxPromptLength } from "@/lib/interface-spec";
 
 /**
+ * The spec json-render's `useUIStream` sends with a new interface, when
+ * nothing is on screen yet. It means the same as no `currentSpec`.
+ */
+function nothingOnScreen(value: unknown) {
+  if (typeof value !== "object" || value === null) return false;
+  const { root, elements, ...rest } = value as Record<string, unknown>;
+  return (
+    root === "" &&
+    typeof elements === "object" &&
+    elements !== null &&
+    Object.keys(elements).length === 0 &&
+    Object.keys(rest).length === 0
+  );
+}
+
+/**
  * What to build, and for an edit the interface on screen (json-render's
  * `{ root, elements, state }`), which the model changes instead of starting
- * over. Nothing else is accepted: the instructions are built on the server,
- * so a field such as `system` or `model` is refused, not ignored.
+ * over. `useUIStream` sends the body as `{ prompt, context, currentSpec }`:
+ * an empty `currentSpec` (`{ root: "", elements: {} }`) is a new interface,
+ * and `context.previousSpec`, the same interface again, is checked and then
+ * ignored. Nothing else is accepted: the instructions are built on the
+ * server, so a field such as `system` or `model` is refused, not ignored.
  */
 export const PostGenerateRequest = z.strictObject({
   prompt: z
@@ -17,7 +36,11 @@ export const PostGenerateRequest = z.strictObject({
       maxPromptLength,
       `Keep the prompt to ${maxPromptLength.toLocaleString("en-US")} characters or fewer.`,
     ),
-  currentSpec: interfaceSpec.optional(),
+  currentSpec: z.preprocess(
+    (value) => (nothingOnScreen(value) ? undefined : value),
+    interfaceSpec.optional(),
+  ),
+  context: z.strictObject({ previousSpec: interfaceSpec }).optional(),
 });
 export type PostGenerateRequest = z.infer<typeof PostGenerateRequest>;
 

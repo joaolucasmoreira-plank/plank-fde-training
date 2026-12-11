@@ -36,6 +36,7 @@ describe("AccountNav", () => {
     expect(markup).not.toContain('href="/chat"');
     expect(markup).not.toContain('href="/requests"');
     expect(markup).not.toContain('href="/policies"');
+    expect(markup).not.toContain('href="/dashboards"');
     expect(markup).not.toContain('href="/admin"');
     expect(markup).not.toContain("Sign out");
   });
@@ -52,7 +53,11 @@ describe("AccountNav", () => {
     expect(markup.indexOf('href="/requests"')).toBeLessThan(
       markup.indexOf('href="/policies"'),
     );
+    expect(markup).toMatch(/href="\/dashboards"[^>]*>Dashboards</);
     expect(markup.indexOf('href="/policies"')).toBeLessThan(
+      markup.indexOf('href="/dashboards"'),
+    );
+    expect(markup.indexOf('href="/dashboards"')).toBeLessThan(
       markup.indexOf("Sign out"),
     );
     expect(markup).toContain("Sign out");
@@ -65,6 +70,9 @@ describe("AccountNav", () => {
     const markup = await account(ada);
 
     expect(markup).toMatch(/href="\/admin"[^>]*>Admin</);
+    expect(markup.indexOf('href="/dashboards"')).toBeLessThan(
+      markup.indexOf('href="/admin"'),
+    );
     expect(markup.indexOf('href="/admin"')).toBeLessThan(
       markup.indexOf("Sign out"),
     );
