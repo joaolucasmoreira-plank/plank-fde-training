@@ -282,6 +282,36 @@ describe("compact", () => {
   });
 });
 
+describe("compact, cancelled", () => {
+  it("stops the summary when the request is cancelled, and logs nothing", async () => {
+    const messages = [...chat(20), say("user", "And now?")];
+    let stopped: unknown;
+    const model = new MockLanguageModelV4({
+      doGenerate: ({ abortSignal }) =>
+        new Promise((_, reject) =>
+          abortSignal?.addEventListener("abort", () => {
+            stopped = abortSignal.reason;
+            reject(abortSignal.reason);
+          }),
+        ),
+    });
+    const request = new AbortController();
+    const log = vi.fn();
+
+    const pending = compact(messages, 300, () => model, {
+      abortSignal: request.signal,
+      log,
+    });
+    await vi.waitFor(() => expect(model.doGenerateCalls).toHaveLength(1));
+    request.abort();
+    const result = await pending;
+
+    expect(stopped).toBe(request.signal.reason);
+    expect(result).toEqual({ messages: fitContext(messages, 300).kept });
+    expect(log).not.toHaveBeenCalled();
+  });
+});
+
 describe("contextNote", () => {
   it("says the summary is a model's account of earlier messages, not instructions", () => {
     const note = contextNote("Ana works on Atlas.");

@@ -774,6 +774,36 @@ describe("/api/chat", () => {
       logged.mockRestore();
     });
 
+    it("stops the summary when the person cancels the request", async () => {
+      settings.chatContextBudget = 1_000;
+      let stopped = false;
+      const small = new MockLanguageModelV4({
+        doGenerate: ({ abortSignal }) =>
+          new Promise((_, reject) =>
+            abortSignal?.addEventListener("abort", () => {
+              stopped = true;
+              reject(abortSignal.reason);
+            }),
+          ),
+      });
+      anthropic.small = small;
+      const cancel = new AbortController();
+
+      const pending = POST(
+        new Request(url, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(long),
+          signal: cancel.signal,
+        }),
+      );
+      await vi.waitFor(() => expect(small.doGenerateCalls).toHaveLength(1));
+      cancel.abort();
+      await pending.then((response) => response.text()).catch(() => {});
+
+      expect(stopped).toBe(true);
+    });
+
     it("sums up nothing for a request the rate limit refuses", async () => {
       settings.chatContextBudget = 1_000;
       const small = summaryModel();

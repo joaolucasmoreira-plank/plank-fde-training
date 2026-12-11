@@ -100,12 +100,15 @@ export async function POST(request: Request) {
   if (refused) return refused;
 
   // Past the budget, the middle of the conversation is summed up by the small
-  // model; within it, nothing is called. It runs alongside the memory read, and
-  // neither throws.
+  // model; within it, nothing is called. It runs alongside the memory read,
+  // stops when the person does, and neither throws.
   const [known, fitted] = await Promise.all([
     recalled,
-    compact(checked.messages, config.chatContextBudget, () =>
-      chatModel("small"),
+    compact(
+      checked.messages,
+      config.chatContextBudget,
+      () => chatModel("small"),
+      { abortSignal: request.signal },
     ),
   ]);
 
