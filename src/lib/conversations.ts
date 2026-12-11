@@ -207,17 +207,39 @@ export function saveConversation(
 
 /**
  * The stored list plus the conversations this visit couldn't store, newest
- * first. A stored copy wins over an unsaved one with the same id.
+ * first. Of two copies of one conversation, the newer wins: an unsaved reply
+ * beats the older stored copy, and a later save from another tab beats the
+ * unsaved one.
  */
 export function withUnsaved(
   stored: readonly Conversation[],
   unsaved: readonly Conversation[],
 ): readonly Conversation[] {
-  const extra = unsaved.filter(
-    (conversation) => !stored.some((saved) => saved.id === conversation.id),
-  );
-  if (extra.length === 0) return stored;
-  return [...stored, ...extra].sort((a, b) => b.updatedAt - a.updatedAt);
+  const newer = unsaved.filter((conversation) => {
+    const saved = stored.find((copy) => copy.id === conversation.id);
+    return !saved || conversation.updatedAt > saved.updatedAt;
+  });
+  if (newer.length === 0) return stored;
+  return [
+    ...stored.filter(
+      (saved) => !newer.some((conversation) => conversation.id === saved.id),
+    ),
+    ...newer,
+  ].sort((a, b) => b.updatedAt - a.updatedAt);
+}
+
+/**
+ * Whether a chat kept from earlier in this visit is behind the newest copy of
+ * its conversation in the list, as when another tab went on with it. A chat
+ * whose reply couldn't be stored isn't: the list holds that reply too.
+ */
+export function isBehind(
+  list: readonly Conversation[],
+  id: string,
+  held: readonly UIMessage[],
+): boolean {
+  const newest = list.find((conversation) => conversation.id === id);
+  return newest !== undefined && differs(newest.messages, held);
 }
 
 /**
