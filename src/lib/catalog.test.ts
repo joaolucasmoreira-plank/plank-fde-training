@@ -1,0 +1,193 @@
+import { describe, expect, it } from "vitest";
+import type { z } from "zod";
+
+import { catalog, catalogPrompt, catalogRules } from "./catalog";
+import { priorities, teams } from "./requests/options";
+
+const components = catalog.data.components;
+type Name = keyof typeof components;
+
+function props(name: Name) {
+  return components[name].props as z.ZodObject;
+}
+
+const names: Name[] = [
+  "Page",
+  "Stack",
+  "Grid",
+  "Card",
+  "Heading",
+  "Text",
+  "Metric",
+  "Progress",
+  "Badge",
+  "Alert",
+  "Table",
+  "BarChart",
+  "LineChart",
+  "PieChart",
+  "Timeline",
+  "Tabs",
+  "Form",
+  "Input",
+  "Textarea",
+  "Select",
+  "Checkbox",
+  "Button",
+];
+
+describe("catalog", () => {
+  it("has the 22 components and the submit_request action", () => {
+    expect(catalog.componentNames).toEqual(names);
+    expect(catalog.actionNames).toEqual(["submit_request"]);
+  });
+
+  it("has at least 15 components", () => {
+    expect(catalog.componentNames.length).toBeGreaterThanOrEqual(15);
+  });
+
+  it("gives every component a description", () => {
+    for (const name of names) {
+      expect(components[name].description.length, name).toBeGreaterThan(20);
+    }
+  });
+
+  it("makes no prop optional, so the model sends every one", () => {
+    for (const name of names) {
+      for (const [key, field] of Object.entries(props(name).shape)) {
+        expect(field.safeParse(undefined).success, `${name}.${key}`).toBe(
+          false,
+        );
+      }
+    }
+  });
+
+  it("takes null for the props that may be empty", () => {
+    expect(
+      props("Card").safeParse({ title: null, description: null }).success,
+    ).toBe(true);
+    expect(
+      props("Input").safeParse({
+        label: "Title",
+        value: null,
+        placeholder: null,
+      }).success,
+    ).toBe(true);
+    expect(
+      props("Alert").safeParse({
+        title: "Heads up",
+        description: null,
+        tone: "info",
+      }).success,
+    ).toBe(true);
+  });
+
+  it("refuses a missing prop", () => {
+    expect(props("Card").safeParse({ title: "Spend" }).success).toBe(false);
+  });
+
+  it.each(["neutral", "info", "success", "warning", "danger"])(
+    "takes the badge tone %s",
+    (tone) => {
+      expect(props("Badge").safeParse({ text: "Open", tone }).success).toBe(
+        true,
+      );
+    },
+  );
+
+  it("refuses a tone outside the list for badges and alerts", () => {
+    expect(
+      props("Badge").safeParse({ text: "Open", tone: "red" }).success,
+    ).toBe(false);
+    expect(
+      props("Alert").safeParse({
+        title: "Done",
+        description: null,
+        tone: "neutral",
+      }).success,
+    ).toBe(false);
+  });
+
+  it("takes 2 to 4 grid columns, and nothing else", () => {
+    const grid = (columns: number) =>
+      props("Grid").safeParse({ columns, gap: null }).success;
+    expect([1, 2, 3, 4, 5, 2.5].map(grid)).toEqual([
+      false,
+      true,
+      true,
+      true,
+      false,
+      false,
+    ]);
+  });
+
+  it.each(["$1,240", 17])("takes %j as a metric's value", (value) => {
+    expect(
+      props("Metric").safeParse({ label: "Spend", value, detail: null })
+        .success,
+    ).toBe(true);
+  });
+
+  it("takes the request form's fields as submit_request's params", () => {
+    const params = catalog.data.actions.submit_request.params;
+    expect(
+      params.safeParse({ title: "New laptop", details: "Mine broke." }).success,
+    ).toBe(true);
+    expect(
+      params.safeParse({ title: "", details: "Mine broke." }).success,
+    ).toBe(false);
+  });
+
+  it("defaults team and priority when submit_request leaves them out", () => {
+    const params = catalog.data.actions.submit_request.params;
+    expect(
+      params.parse({ title: "New laptop", details: "Mine broke." }),
+    ).toMatchObject({ team: "operations", priority: "normal" });
+  });
+
+  describe("prompt", () => {
+    const prompt = catalog.prompt();
+
+    it("names the main components and the submit_request action", () => {
+      for (const name of [
+        "Page",
+        "Card",
+        "Metric",
+        "Table",
+        "Form",
+        "Button",
+      ]) {
+        expect(prompt).toContain(`- ${name}: {`);
+      }
+      expect(prompt).toContain("- submit_request:");
+    });
+
+    it.each(names)("lists %s with its props", (name) => {
+      const line = prompt
+        .split("\n")
+        .find((line) => line.startsWith(`- ${name}: {`));
+      expect(line).toBeDefined();
+      for (const key of Object.keys(props(name).shape)) {
+        expect(line).toMatch(new RegExp(`[{,] ${key}\\??:`));
+      }
+    });
+  });
+
+  describe("catalogPrompt", () => {
+    const prompt = catalogPrompt();
+
+    it("is the catalog's prompt plus the rules on null props", () => {
+      expect(prompt).toContain("- Page: {");
+      for (const rule of catalogRules) expect(prompt).toContain(rule);
+    });
+
+    it("lists every team and priority submit_request accepts", () => {
+      const line = prompt
+        .split("\n")
+        .find((line) => line.startsWith("- submit_request:"));
+      for (const value of [...teams, ...priorities]) {
+        expect(line).toContain(`"${value}"`);
+      }
+    });
+  });
+});

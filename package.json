@@ -21,6 +21,8 @@
     "@anthropic-ai/sdk": "^1.18.0",
     "@base-ui/react": "^1.9.0",
     "@electric-sql/pglite": "^0.6.2",
+    "@json-render/core": "^0.24.0",
+    "@json-render/react": "^0.24.0",
     "@modelcontextprotocol/server": "^2.4.0",
     "@neon/auth": "0.8.2",
     "ai": "^7.1.3",
