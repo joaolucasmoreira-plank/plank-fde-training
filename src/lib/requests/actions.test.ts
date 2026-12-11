@@ -1,7 +1,8 @@
 import type { User } from "@/lib/auth";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { query } from "@/lib/db";
+import { takeRateLimit } from "@/lib/rate-limit";
 
 import {
   changeStatus,
@@ -10,7 +11,12 @@ import {
   submitRequest,
 } from "./actions";
 import type { Status } from "./model";
-import { createRequest, getRequest, listRequests } from "./store";
+import {
+  createRequest,
+  getRequest,
+  listRequests,
+  updateRequest,
+} from "./store";
 
 const redirect = vi.hoisted(() =>
   vi.fn((url: string) => {
@@ -37,6 +43,21 @@ const requireUser = vi.hoisted(() =>
   })),
 );
 vi.mock("@/lib/auth", () => ({ requireUser }));
+
+// The real store and limiter run on the in-memory database; a test can make
+// them fail.
+vi.mock("./store", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./store")>();
+  return {
+    ...actual,
+    createRequest: vi.fn(actual.createRequest),
+    updateRequest: vi.fn(actual.updateRequest),
+  };
+});
+vi.mock("@/lib/rate-limit", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/rate-limit")>();
+  return { ...actual, takeRateLimit: vi.fn(actual.takeRateLimit) };
+});
 
 /** What requireUser does without a session: redirect to sign in. */
 function signedOut() {
@@ -65,6 +86,9 @@ beforeEach(async () => {
   refresh.mockClear();
   track.mockClear();
   requireUser.mockClear();
+  vi.mocked(createRequest).mockClear();
+  vi.mocked(updateRequest).mockClear();
+  vi.mocked(takeRateLimit).mockClear();
 });
 
 describe("signed out", () => {
@@ -243,6 +267,80 @@ describe("submitRequest rate limit", () => {
     await expect(submitRequest({}, form(valid))).rejects.toThrow(
       "NEXT_REDIRECT /requests",
     );
+  });
+});
+
+describe("when the database doesn't answer", () => {
+  const down = Object.assign(new Error("connect ECONNREFUSED 10.0.0.5:5432"), {
+    code: "ECONNREFUSED",
+  });
+  const message = "WorkBot can't save right now. Try again.";
+
+  beforeEach(() => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    vi.mocked(console.error).mockRestore();
+  });
+
+  it("submitRequest keeps what was typed when the rate limit can't be counted", async () => {
+    vi.mocked(takeRateLimit).mockRejectedValueOnce(down);
+
+    const state = await submitRequest({}, form(valid));
+
+    expect(state).toEqual({
+      values: { ...valid },
+      formError: message,
+    });
+    expect(createRequest).not.toHaveBeenCalled();
+    expect(track).not.toHaveBeenCalled();
+    expect(redirect).not.toHaveBeenCalled();
+    expect(console.error).toHaveBeenCalledWith(
+      "The request form couldn't reach the database:",
+      down.message,
+    );
+  });
+
+  it("submitRequest keeps what was typed when the request can't be saved", async () => {
+    vi.mocked(createRequest).mockRejectedValueOnce(down);
+
+    const state = await submitRequest({}, form(valid));
+
+    expect(state).toEqual({ values: { ...valid }, formError: message });
+    expect(await listRequests()).toHaveLength(0);
+    expect(track).not.toHaveBeenCalled();
+    expect(redirect).not.toHaveBeenCalled();
+  });
+
+  it("editRequest keeps the changes when they can't be saved", async () => {
+    const request = await createRequest(valid);
+    vi.mocked(updateRequest).mockRejectedValueOnce(down);
+
+    const state = await editRequest(
+      request.id,
+      {},
+      form({ ...valid, title: "Changed" }),
+    );
+
+    expect(state).toEqual({
+      values: { ...valid, title: "Changed" },
+      formError: message,
+    });
+    expect((await getRequest(request.id))?.title).toBe(request.title);
+    expect(track).not.toHaveBeenCalled();
+    expect(redirect).not.toHaveBeenCalled();
+  });
+
+  it("still throws any other error, such as a bug in the SQL", async () => {
+    const bug = Object.assign(new Error('column "x" does not exist'), {
+      severity: "ERROR",
+      code: "42703",
+    });
+    vi.mocked(createRequest).mockRejectedValueOnce(bug);
+
+    await expect(submitRequest({}, form(valid))).rejects.toBe(bug);
+    expect(console.error).not.toHaveBeenCalled();
   });
 });
 
