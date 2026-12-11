@@ -552,6 +552,24 @@ describe("streamReply", () => {
     expect(model.doStreamCalls).toHaveLength(2);
   });
 
+  it("still hands over the exchange when the model answers after a tool's error", async () => {
+    const model = fakeModel(toolReply("6 *"), textReply("That didn't work."));
+    const onReply = vi.fn();
+    const log = vi.fn();
+
+    const stream = await parts(
+      await streamReply({ messages: question, tools, model, onReply, log }),
+    );
+
+    const failed = stream.find(({ type }) => type === "tool-output-error");
+    expect(failed?.errorText).not.toBe(modelFailed);
+    expect(log).not.toHaveBeenCalled();
+    expect(onReply).toHaveBeenCalledExactlyOnceWith({
+      user: "What is 6 * 7?",
+      assistant: "That didn't work.",
+    });
+  });
+
   it(`stops after ${maxRounds} requests when the model keeps calling tools`, async () => {
     const model = fakeModel(
       ...Array.from({ length: maxRounds + 2 }, (_, round) =>

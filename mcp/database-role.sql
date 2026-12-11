@@ -1,6 +1,6 @@
 -- The role the database MCP server (mcp/database.ts) logs in as: it can read
--- every table in the public schema except memories, and change nothing. Run it as the
--- database's owner, on the database the server will read:
+-- every table in the public schema except memories, and change nothing. Run
+-- it as the database's owner, on the database the server will read:
 --
 --   psql -d workbot -f mcp/database-role.sql
 --
@@ -8,7 +8,11 @@
 -- postgres://workbot_readonly@localhost/workbot. On a server that needs
 -- passwords, give it one with `\password workbot_readonly`.
 --
--- It's safe to run again.
+-- It's safe to run again. It runs as one transaction, so the grant on every
+-- table and the revoke on memories below take effect together: memories is
+-- never readable, even halfway through.
+
+begin;
 
 do $$
 begin
@@ -43,3 +47,5 @@ begin
   end if;
 end
 $$;
+
+commit;

@@ -255,8 +255,11 @@ export async function streamReply({
     headers: { "Cache-Control": "no-store" },
     stream: toUIMessageStream({
       stream: result.stream,
-      // A tool's own error goes to the model and the client as it is; this
-      // only sees the model's, which may name the API or the account.
+      // A tool's own error goes to the model and the client as it is, and
+      // the model can answer after it; onError only sees the model's, which
+      // may name the API or the account. (With an onError, the SDK would
+      // otherwise send tool errors through it too.)
+      redactToolErrors: false,
       onError: (error) => {
         failed = true;
         log("The chat's model failed:", error);

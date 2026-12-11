@@ -21,6 +21,9 @@ export const maxNewMemories = 3;
 /** The most facts that go into a reply's instructions, newest first. */
 export const memoryLimit = 50;
 
+/** How long a reply waits for the person's facts before going without. */
+export const recallTimeoutMs = 2_000;
+
 /** How long picking out facts may take before it gives up. */
 export const extractionTimeoutMs = 15_000;
 
@@ -139,12 +142,24 @@ export async function extractMemories(
  * The person's facts for a reply's instructions, or none when the database
  * can't give them: memory never holds up a reply.
  */
-export async function recall(asker: string): Promise<Memory[]> {
+export async function recall(
+  asker: string,
+  timeoutMs = recallTimeoutMs,
+): Promise<Memory[]> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(
+      () => reject(new Error(`no answer within ${timeoutMs} ms`)),
+      timeoutMs,
+    );
+  });
   try {
-    return await listMemories(asker);
+    return await Promise.race([listMemories(asker), late]);
   } catch (error) {
     console.error("The chat couldn't read what it remembers:", reasonOf(error));
     return [];
+  } finally {
+    clearTimeout(timer);
   }
 }
 

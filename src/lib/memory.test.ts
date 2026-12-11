@@ -1,5 +1,5 @@
 import { MockLanguageModelV4 } from "ai/test";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { query } from "./db";
 import { schema } from "./schema";
@@ -11,9 +11,16 @@ import {
   listMemories,
   maxMemoryLength,
   memoryNote,
+  recall,
   remember,
   type Memory,
 } from "./memory";
+
+// The real database runs in memory; a test can make one statement hang.
+vi.mock("./db", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./db")>();
+  return { ...actual, query: vi.fn(actual.query) };
+});
 
 const ana = "ana@example.com";
 const bruno = "bruno@example.com";
@@ -114,6 +121,27 @@ describe("forget and forgetAll", () => {
     expect(await listMemories(ana)).toEqual([]);
     expect(await listMemories(bruno)).toEqual([short]);
     expect(memoryNote(await listMemories(ana))).toBe("");
+  });
+});
+
+describe("recall", () => {
+  it("is the person's facts", async () => {
+    await remember(ana, [team]);
+
+    expect(await recall(ana)).toEqual([team]);
+  });
+
+  it("is none, and logs, when the database doesn't answer in time", async () => {
+    await remember(ana, [team]);
+    vi.mocked(query).mockImplementationOnce(() => new Promise(() => {}));
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    expect(await recall(ana, 20)).toEqual([]);
+    expect(logged).toHaveBeenCalledWith(
+      "The chat couldn't read what it remembers:",
+      "no answer within 20 ms",
+    );
+    logged.mockRestore();
   });
 });
 
