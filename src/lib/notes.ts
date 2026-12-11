@@ -12,6 +12,11 @@ export async function saveNote(content: string): Promise<string> {
   if (content.length > maxNoteLength) {
     throw new Error(`A note can't be longer than ${maxNoteLength} characters.`);
   }
+  // Postgres can't store a null character in a text column, so refuse it here
+  // with a message the model can act on, not the driver's error.
+  if (content.includes("\0")) {
+    throw new Error("A note can't contain a null character.");
+  }
   const [row] = await query<{ id: string }>(
     "insert into notes (content) values ($1) returning id",
     [content],
