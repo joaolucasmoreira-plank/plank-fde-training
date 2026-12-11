@@ -447,3 +447,31 @@ describe("/api/generate", () => {
     expect("runtime" in route).toBe(false);
   });
 });
+
+describe("PostGenerateResponse", () => {
+  it.each([
+    ['{"op":"add","path":"/root","value":"page"}'],
+    ['{"op":"replace","path":"/elements/chart/type","value":"PieChart"}'],
+    ['{"op":"test","path":"/root","value":null}'],
+    ['{"op":"remove","path":"/elements/chart"}'],
+    ['{"op":"move","from":"/elements/a","path":"/elements/b"}'],
+    ['{"op":"copy","from":"/elements/a","path":"/elements/b"}'],
+    ['{"op":"add","path":"","value":{}}'],
+  ])("accepts %s", (line) => {
+    expect(PostGenerateResponse.safeParse(JSON.parse(line)).success).toBe(true);
+  });
+
+  it.each([
+    ["an add without a value", '{"op":"add","path":"/root"}'],
+    ["a replace without a value", '{"op":"replace","path":"/root"}'],
+    ["a move without from", '{"op":"move","path":"/elements/b"}'],
+    ["a copy without from", '{"op":"copy","path":"/elements/b"}'],
+    ["a path without a leading /", '{"op":"add","path":"root","value":"page"}'],
+    ["a from without a leading /", '{"op":"move","from":"a","path":"/b"}'],
+    ["an unknown op", '{"op":"merge","path":"/root","value":1}'],
+  ])("rejects %s", (_, line) => {
+    expect(PostGenerateResponse.safeParse(JSON.parse(line)).success).toBe(
+      false,
+    );
+  });
+});

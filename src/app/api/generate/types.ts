@@ -21,16 +21,33 @@ export const PostGenerateRequest = z.strictObject({
 });
 export type PostGenerateRequest = z.infer<typeof PostGenerateRequest>;
 
+/** A JSON Pointer: the whole document (`""`), or a path that starts with `/`. */
+const pointer = z
+  .string()
+  .regex(/^(\/.*)?$/, "A JSON Pointer is empty or starts with /");
+
 /**
  * One line of the plain-text stream: an RFC 6902 JSON patch that json-render
- * applies to the spec. A new interface starts with
+ * applies to the spec, with the fields its operation needs (`value` for add,
+ * replace and test, `from` for move and copy). A new interface starts with
  * `{"op":"add","path":"/root",...}`. The model writes the lines, so a client
- * parses each one and skips any that don't fit this.
+ * parses each one and skips any that don't fit this. A stream that is aborted
+ * instead of ending normally was cut short: the model failed or ran out of
+ * tokens.
  */
-export const PostGenerateResponse = z.looseObject({
-  op: z.enum(["add", "remove", "replace", "move", "copy", "test"]),
-  path: z.string(),
-});
+export const PostGenerateResponse = z.discriminatedUnion("op", [
+  z.looseObject({
+    op: z.enum(["add", "replace", "test"]),
+    path: pointer,
+    value: z.unknown().refine((value) => value !== undefined, "Needs a value"),
+  }),
+  z.looseObject({ op: z.literal("remove"), path: pointer }),
+  z.looseObject({
+    op: z.enum(["move", "copy"]),
+    path: pointer,
+    from: pointer,
+  }),
+]);
 export type PostGenerateResponse = z.infer<typeof PostGenerateResponse>;
 
 /** Every 400 has this shape: a problem per field, without the input. */

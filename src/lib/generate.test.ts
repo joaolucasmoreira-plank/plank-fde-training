@@ -59,8 +59,11 @@ const usage = {
   outputTokens: { total: 5, text: 5, reasoning: undefined },
 };
 
-/** A model that writes the two patches above, a line each, split mid-line. */
-function patchModel() {
+/**
+ * A model that writes the two patches above, a line each, split mid-line, then
+ * ends as `ending` says: a normal stop, the token limit, or an error.
+ */
+function patchModel(ending: "stop" | "length" | "error" = "stop") {
   const text = patches.map((line) => `${line}\n`).join("");
   const cut = 30;
   return new MockLanguageModelV4({
@@ -70,16 +73,37 @@ function patchModel() {
           { type: "text-start", id: "t1" },
           { type: "text-delta", id: "t1", delta: text.slice(0, cut) },
           { type: "text-delta", id: "t1", delta: text.slice(cut) },
-          { type: "text-end", id: "t1" },
-          {
-            type: "finish",
-            finishReason: { unified: "stop", raw: undefined },
-            usage,
-          },
+          ...(ending === "error"
+            ? [{ type: "error" as const, error: new Error("overloaded") }]
+            : [
+                { type: "text-end" as const, id: "t1" },
+                {
+                  type: "finish" as const,
+                  finishReason: { unified: ending, raw: undefined },
+                  usage,
+                },
+              ]),
         ],
       }),
     },
   });
+}
+
+/** Reads a stream to its end, and says whether it was aborted and what came before. */
+async function readAll(response: Response) {
+  const reader = response
+    .body!.pipeThrough(new TextDecoderStream())
+    .getReader();
+  let text = "";
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) return { text, aborted: false };
+      text += value;
+    }
+  } catch {
+    return { text, aborted: true };
+  }
 }
 
 describe("generateInstructions", () => {
@@ -190,7 +214,18 @@ describe("streamInterface", () => {
     expect(call.tools ?? []).toEqual([]);
   });
 
-  it("logs a model that fails and ends the stream, without the reason", async () => {
+  it("ends a finished stream normally", async () => {
+    const result = await readAll(
+      streamInterface({ prompt: "A dashboard", summary, model: patchModel() }),
+    );
+
+    expect(result).toEqual({
+      text: patches.map((line) => `${line}\n`).join(""),
+      aborted: false,
+    });
+  });
+
+  it("aborts the stream when the model fails before writing, and logs only on the server", async () => {
     const log = vi.fn();
     const model = new MockLanguageModelV4({
       doStream: async () => {
@@ -206,11 +241,47 @@ describe("streamInterface", () => {
     });
 
     expect(response.status).toBe(200);
-    const text = await response.text();
-    expect(text).toBe("");
+    expect(await readAll(response)).toEqual({ text: "", aborted: true });
     expect(log).toHaveBeenCalledWith(
       "The interface's model failed:",
       expect.any(Error),
+    );
+  });
+
+  it("aborts the stream when the model fails after the root, so a cut interface doesn't look finished", async () => {
+    const log = vi.fn();
+    const result = await readAll(
+      streamInterface({
+        prompt: "A dashboard",
+        summary,
+        model: patchModel("error"),
+        log,
+      }),
+    );
+
+    expect(result.aborted).toBe(true);
+    expect(result.text).toContain(patches[0]);
+    expect(result.text).not.toContain("overloaded");
+    expect(log).toHaveBeenCalledWith(
+      "The interface's model failed:",
+      expect.any(Error),
+    );
+  });
+
+  it("aborts the stream when the model runs out of tokens", async () => {
+    const log = vi.fn();
+    const result = await readAll(
+      streamInterface({
+        prompt: "A dashboard",
+        summary,
+        model: patchModel("length"),
+        log,
+      }),
+    );
+
+    expect(result.aborted).toBe(true);
+    expect(log).toHaveBeenCalledWith(
+      "The interface's model stopped at 8192 tokens",
     );
   });
 });

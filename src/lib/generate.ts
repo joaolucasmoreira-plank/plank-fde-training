@@ -13,12 +13,7 @@ import "server-only";
 // replace the instructions. The call has no tools.
 
 import { buildEditInstructions } from "@json-render/core";
-import {
-  createTextStreamResponse,
-  streamText,
-  toTextStream,
-  type LanguageModel,
-} from "ai";
+import { createTextStreamResponse, streamText, type LanguageModel } from "ai";
 import { catalog, catalogRules } from "./catalog.ts";
 import { chatModel } from "./chat.ts";
 import type { InterfaceSpec } from "./interface-spec.ts";
@@ -95,8 +90,10 @@ export type GenerateOptions = {
 
 /**
  * Streams the model's patches back as plain text. A text stream carries no
- * error events: when the model fails, the reason goes to the server's log and
- * the stream ends where it stopped, so the client sees a spec with no root.
+ * error events, so when the model fails or runs out of tokens partway, the
+ * response stream is aborted instead of ending normally: the client's read
+ * fails, and it can tell an interface cut short from a finished one. The
+ * reason goes only to the server's log.
  */
 export function streamInterface({
   prompt,
@@ -115,8 +112,26 @@ export function streamInterface({
     onError: ({ error }) => log("The interface's model failed:", error),
   });
 
+  const stream = result.stream.pipeThrough(
+    new TransformStream<
+      typeof result.stream extends ReadableStream<infer P> ? P : never,
+      string
+    >({
+      transform(part, controller) {
+        if (part.type === "text-delta") {
+          controller.enqueue(part.text);
+        } else if (part.type === "error") {
+          controller.error(new Error("The interface's model failed"));
+        } else if (part.type === "finish" && part.finishReason === "length") {
+          log(`The interface's model stopped at ${maxOutputTokens} tokens`);
+          controller.error(new Error("The interface was cut short"));
+        }
+      },
+    }),
+  );
+
   return createTextStreamResponse({
     headers: { "Cache-Control": "no-store" },
-    stream: toTextStream({ stream: result.stream }),
+    stream,
   });
 }
