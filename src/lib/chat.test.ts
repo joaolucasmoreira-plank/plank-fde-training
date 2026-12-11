@@ -5,12 +5,15 @@ import { z } from "zod";
 
 import {
   chatAvailable,
+  chatModel,
   chatTools,
   checkMessages,
   maxOutputTokens,
   modelFailed,
   streamReply,
 } from "./chat";
+import { config } from "./config";
+import { anthropicModels } from "./models";
 import { maxRounds } from "./providers";
 import { systemPrompt } from "./system-prompt";
 import { registeredTools, tool } from "./tools";
@@ -141,6 +144,16 @@ describe("chatAvailable", () => {
     ["sk-ant-api03-test", true],
   ])("is %j → %s", (key, available) => {
     expect(chatAvailable(key)).toBe(available);
+  });
+});
+
+describe("chatModel", () => {
+  it('is the configured model, or the provider\'s smallest with "small"', () => {
+    const configured = chatModel() as { modelId: string };
+    const small = chatModel("small") as { modelId: string };
+
+    expect(configured.modelId).toBe(config.chatModel);
+    expect(small.modelId).toBe(anthropicModels[0].id);
   });
 });
 
@@ -592,5 +605,89 @@ describe("streamReply", () => {
     ).text();
 
     expect(model.doStreamCalls[0].abortSignal).toBeDefined();
+  });
+
+  it("adds the note after the system prompt", async () => {
+    const model = fakeModel(textReply("Hi"));
+
+    await (
+      await streamReply({ messages: question, tools, model, note: "A note." })
+    ).text();
+
+    expect(model.doStreamCalls[0].prompt[0]).toEqual({
+      role: "system",
+      content: `${systemPrompt}\n\nA note.`,
+    });
+  });
+
+  it("hands over the question and the reply's text once it finished", async () => {
+    const model = fakeModel(toolReply("6 * 7"), textReply("It's ", "42."));
+    const onReply = vi.fn();
+
+    await (
+      await streamReply({ messages: question, tools, model, onReply })
+    ).text();
+
+    expect(onReply).toHaveBeenCalledExactlyOnceWith({
+      user: "What is 6 * 7?",
+      assistant: "It's 42.",
+    });
+  });
+
+  it("hands over nothing when the model fails partway", async () => {
+    const model = fakeModel([
+      { type: "text-start", id: "t1" },
+      { type: "text-delta", id: "t1", delta: "It's" },
+      { type: "error", error: new Error("overloaded") },
+    ]);
+    const onReply = vi.fn();
+
+    await (
+      await streamReply({
+        messages: question,
+        tools,
+        model,
+        onReply,
+        log: () => {},
+      })
+    ).text();
+
+    expect(onReply).not.toHaveBeenCalled();
+  });
+
+  it("hands over nothing when the reply is stopped", async () => {
+    const controller = new AbortController();
+    const model = new MockLanguageModelV4({
+      doStream: async () => ({
+        stream: simulateReadableStream({
+          chunks: textReply("Hello", ", world"),
+          chunkDelayInMs: 20,
+        }),
+      }),
+    });
+    const onReply = vi.fn();
+
+    const response = await streamReply({
+      messages: question,
+      tools,
+      model,
+      onReply,
+      abortSignal: controller.signal,
+    });
+    setTimeout(() => controller.abort(), 30);
+    await response.text().catch(() => {});
+
+    expect(onReply).not.toHaveBeenCalled();
+  });
+
+  it("hands over nothing when the reply has no text", async () => {
+    const model = fakeModel(textReply("  "));
+    const onReply = vi.fn();
+
+    await (
+      await streamReply({ messages: question, tools, model, onReply })
+    ).text();
+
+    expect(onReply).not.toHaveBeenCalled();
   });
 });

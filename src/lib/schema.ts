@@ -37,4 +37,27 @@ export const schema: readonly string[] = [
     count integer not null check (count > 0),
     primary key (key, window_start)
   )`,
+  // What WorkBot remembers about each signed-in person (src/lib/memory.ts),
+  // filed under their email. The same sentence twice is one memory.
+  `create table if not exists memories (
+    asker text not null,
+    kind text not null check (kind in ('preference', 'fact')),
+    text text not null check (char_length(text) between 1 and 300),
+    created_at timestamptz not null default now(),
+    -- Breaks ties between facts kept in the same instant, as in requests.
+    seq bigint generated always as identity,
+    unique (asker, text)
+  )`,
+  `create index if not exists memories_asker_created_at_idx
+    on memories (asker, created_at desc, seq desc)`,
+  // What people tell WorkBot about themselves stays out of the database MCP
+  // server's reach (mcp/database-role.sql), even though the role's default
+  // privileges let it read every new table.
+  `do $$
+  begin
+    if exists (select from pg_roles where rolname = 'workbot_readonly') then
+      revoke all on memories from workbot_readonly;
+    end if;
+  end
+  $$`,
 ];

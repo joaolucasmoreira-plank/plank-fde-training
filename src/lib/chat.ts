@@ -21,6 +21,8 @@ import {
 } from "ai";
 
 import { config } from "./config.ts";
+import type { Exchange } from "./memory.ts";
+import { anthropicModels } from "./models.ts";
 import { maxRounds } from "./providers.ts";
 import { systemPrompt } from "./system-prompt.ts";
 import { registeredTools, type Tool } from "./tools.ts";
@@ -64,9 +66,14 @@ export function chatAvailable(apiKey = config.anthropicApiKey): boolean {
   return apiKey?.startsWith("sk-ant-") ?? false;
 }
 
-/** The configured Claude model, through the AI SDK's Anthropic adapter. */
-export function chatModel(): LanguageModel {
-  return createAnthropic({ apiKey: config.anthropicApiKey })(config.chatModel);
+/**
+ * A Claude model through the AI SDK's Anthropic adapter: the configured one
+ * for replies, or with "small" the provider's smallest (the first in its
+ * list), for cheap side work such as picking out what to remember.
+ */
+export function chatModel(size?: "small"): LanguageModel {
+  const id = size === "small" ? anthropicModels[0].id : config.chatModel;
+  return createAnthropic({ apiKey: config.anthropicApiKey })(id);
 }
 
 /**
@@ -204,6 +211,13 @@ export type ReplyOptions = {
   tools: ToolSet;
   /** Defaults to the configured Claude model. */
   model?: LanguageModel;
+  /** Added after the system prompt, such as what WorkBot remembers about the person. */
+  note?: string;
+  /**
+   * Called with the last question and the reply once the reply has finished
+   * normally, with text. Not for a reply that was stopped or failed.
+   */
+  onReply?: (exchange: Exchange) => void;
   /** Stops the model when the client goes away. */
   abortSignal?: AbortSignal;
   /** Where a model error is logged. Defaults to console.error. */
@@ -215,12 +229,14 @@ export async function streamReply({
   messages,
   tools,
   model = chatModel(),
+  note,
+  onReply,
   abortSignal,
   log = console.error,
 }: ReplyOptions): Promise<Response> {
   const result = streamText({
     model,
-    instructions: systemPrompt,
+    instructions: note ? `${systemPrompt}\n\n${note}` : systemPrompt,
     // A reply stopped mid tool call leaves a call with no result in the
     // history: leave it out, or the model refuses every later turn.
     messages: await convertToModelMessages(messages, {
@@ -233,6 +249,8 @@ export async function streamReply({
     abortSignal,
   });
 
+  // An error part leaves the stream's outcome "completed", so note it here.
+  let failed = false;
   return createUIMessageStreamResponse({
     headers: { "Cache-Control": "no-store" },
     stream: toUIMessageStream({
@@ -240,9 +258,25 @@ export async function streamReply({
       // A tool's own error goes to the model and the client as it is; this
       // only sees the model's, which may name the API or the account.
       onError: (error) => {
+        failed = true;
         log("The chat's model failed:", error);
         return modelFailed;
       },
+      onEnd: ({ isAborted, isCancelled, outcome, responseMessage }) => {
+        if (!onReply || failed || isAborted || isCancelled) return;
+        if (outcome.status !== "completed") return;
+        const user = textOf(messages.at(-1));
+        const assistant = textOf(responseMessage);
+        if (user && assistant) onReply({ user, assistant });
+      },
     }),
   });
+}
+
+/** A message's text, its text parts joined, without tool calls or reasoning. */
+function textOf(message: UIMessage | undefined): string {
+  return (message?.parts ?? [])
+    .flatMap((part) => (part.type === "text" ? [part.text] : []))
+    .join("\n")
+    .trim();
 }

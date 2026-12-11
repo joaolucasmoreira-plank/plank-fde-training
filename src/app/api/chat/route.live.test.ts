@@ -3,6 +3,7 @@
 import { expect, it, vi } from "vitest";
 
 import { config } from "@/lib/config";
+import { listMemories } from "@/lib/memory";
 
 import { POST } from "./route";
 import { PostChatResponse } from "./types";
@@ -25,23 +26,40 @@ vi.mock("@/lib/auth", () => ({
   }),
 }));
 
-it("streams a calculator call from the real small model, then its answer", async () => {
-  const response = await POST(
+// after() runs what it's given once the test says the response is out.
+const scheduled = vi.hoisted(() => [] as (() => Promise<void>)[]);
+vi.mock("next/server", () => ({
+  after: (task: () => Promise<void>) => scheduled.push(task),
+}));
+
+function ask(text: string) {
+  return POST(
     new Request("http://localhost/api/chat", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         id: "live-chat",
-        messages: [
-          {
-            id: "m1",
-            role: "user",
-            parts: [{ type: "text", text: "What is 1234 * 5678?" }],
-          },
-        ],
+        messages: [{ id: "m1", role: "user", parts: [{ type: "text", text }] }],
       }),
     }),
   );
+}
+
+it("remembers at least one fact about the person after a real reply", async () => {
+  const response = await ask(
+    "I'm on the Support team and I like short answers. What's the capital of France?",
+  );
+  expect(response.status).toBe(200);
+  await response.text();
+  for (const task of scheduled.splice(0)) await task();
+
+  const memories = await listMemories("live@example.com");
+  console.log("Remembered:", memories);
+  expect(memories.length).toBeGreaterThanOrEqual(1);
+});
+
+it("streams a calculator call from the real small model, then its answer", async () => {
+  const response = await ask("What is 1234 * 5678?");
 
   expect(response.status).toBe(200);
   const parts = (await response.text())

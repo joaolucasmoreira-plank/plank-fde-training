@@ -1,5 +1,8 @@
+import { after } from "next/server";
+
 import {
   chatAvailable,
+  chatModel,
   chatTools,
   checkMessages,
   streamReply,
@@ -7,6 +10,7 @@ import {
 import { currentUser } from "@/lib/auth";
 import { databaseUnavailable, reasonOf } from "@/lib/db";
 import { invalid, readJson } from "@/lib/json-body";
+import { learnFrom, memoryNote, recall, type Exchange } from "@/lib/memory";
 import { chatReplyLimit, takeRateLimit } from "@/lib/rate-limit";
 
 import {
@@ -82,13 +86,31 @@ export async function POST(request: Request) {
   const checked = await checkMessages(parsed.data.messages, tools);
   if (!checked.ok) return invalid(checked.issues);
 
+  // Facts learned now reach the next reply, not this one. Read alongside the
+  // limit, so the two waits don't add up; recall never throws.
+  const recalled = recall(user.email);
+
   // Counted only once the conversation is valid, just before the model runs.
   const refused = await refusedByLimit(user.email);
   if (refused) return refused;
+  const known = await recalled;
+
+  // The reply hands over its exchange just before its stream ends, and only
+  // when it finished normally; after() runs once the response has gone out.
+  let finished: Exchange | undefined;
+  after(async () => {
+    if (finished) {
+      await learnFrom(user.email, finished, known, chatModel("small"));
+    }
+  });
 
   return streamReply({
     messages: checked.messages,
     tools,
+    note: memoryNote(known),
+    onReply: (exchange) => {
+      finished = exchange;
+    },
     abortSignal: request.signal,
   });
 }
