@@ -1,6 +1,6 @@
 -- The role the database MCP server (mcp/database.ts) logs in as: it can read
--- every table in the public schema and change nothing. Run it as the
--- database's owner, on the database the server will read:
+-- every table in the public schema except memories, and change nothing. Run
+-- it as the database's owner, on the database the server will read:
 --
 --   psql -d workbot -f mcp/database-role.sql
 --
@@ -8,7 +8,11 @@
 -- postgres://workbot_readonly@localhost/workbot. On a server that needs
 -- passwords, give it one with `\password workbot_readonly`.
 --
--- It's safe to run again.
+-- It's safe to run again. It runs as one transaction, so the grant on every
+-- table and the revoke on memories below take effect together: memories is
+-- never readable, even halfway through.
+
+begin;
 
 do $$
 begin
@@ -32,3 +36,16 @@ grant select on all tables in schema public to workbot_readonly;
 -- too.
 alter default privileges in schema public
   grant select on tables to workbot_readonly;
+
+-- Except what people tell WorkBot about themselves. The app revokes this too
+-- when it creates the table (src/lib/schema.ts), since the default above
+-- grants it.
+do $$
+begin
+  if to_regclass('public.memories') is not null then
+    revoke all on memories from workbot_readonly;
+  end if;
+end
+$$;
+
+commit;

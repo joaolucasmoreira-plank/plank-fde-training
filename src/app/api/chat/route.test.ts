@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { currentUser } from "@/lib/auth";
 import { query } from "@/lib/db";
+import { listMemories, remember } from "@/lib/memory";
 import { chatReplyLimit, takeRateLimit } from "@/lib/rate-limit";
 
 import * as route from "./route";
@@ -40,11 +41,13 @@ vi.mock("@/lib/config", async (importOriginal) => {
   };
 });
 
-// The Anthropic adapter hands back a fake model, and notes what it was given.
+// The Anthropic adapter hands back a fake model, and notes what it was given:
+// the small one for picking out facts, the other for every reply.
 const anthropic = vi.hoisted(() => ({
   settings: [] as unknown[],
   modelIds: [] as string[],
   model: undefined as unknown,
+  small: undefined as unknown,
 }));
 
 vi.mock("@ai-sdk/anthropic", () => ({
@@ -52,10 +55,27 @@ vi.mock("@ai-sdk/anthropic", () => ({
     anthropic.settings.push(options);
     return (modelId: string) => {
       anthropic.modelIds.push(modelId);
-      return anthropic.model;
+      return modelId === "claude-haiku-5-5" ? anthropic.small : anthropic.model;
     };
   },
 }));
+
+// after() runs nothing until the test says the response has gone out.
+const scheduled = vi.hoisted(() => [] as (() => Promise<void>)[]);
+vi.mock("next/server", () => ({
+  after: (task: () => Promise<void>) => scheduled.push(task),
+}));
+
+/** Runs what after() was given, as Next.js does once the response is out. */
+async function afterResponse() {
+  for (const task of scheduled.splice(0)) await task();
+}
+
+// The real database runs in memory; a test can make one statement fail.
+vi.mock("@/lib/db", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/db")>();
+  return { ...actual, query: vi.fn(actual.query) };
+});
 
 const usage = {
   inputTokens: {
@@ -105,6 +125,18 @@ function fakeModel() {
   });
 }
 
+/** A fake small model that picks out the given facts. */
+function smallModel(memories: unknown[] = []) {
+  return new MockLanguageModelV4({
+    doGenerate: {
+      content: [{ type: "text", text: JSON.stringify({ memories }) }],
+      finishReason: { unified: "stop", raw: undefined },
+      usage,
+      warnings: [],
+    },
+  });
+}
+
 // The real limiter runs on the in-memory database; a test can make it fail.
 vi.mock("@/lib/rate-limit", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/rate-limit")>();
@@ -143,11 +175,14 @@ async function issues(response: Response) {
 
 beforeEach(async () => {
   await query("truncate rate_limits");
+  await query("truncate memories");
+  scheduled.length = 0;
   settings.anthropicApiKey = "sk-ant-api03-test";
   settings.chatModel = "claude-sonnet-5-5";
   anthropic.settings = [];
   anthropic.modelIds = [];
   anthropic.model = fakeModel();
+  anthropic.small = smallModel();
   vi.mocked(currentUser).mockResolvedValue(ana);
 });
 
@@ -480,6 +515,138 @@ describe("/api/chat", () => {
       });
       expect(JSON.stringify(body)).not.toContain("10.0.0.5");
       expect(anthropic.modelIds).toEqual([]);
+      logged.mockRestore();
+    });
+  });
+
+  describe("memory", () => {
+    const team = {
+      kind: "fact",
+      text: "The person is on the Support team.",
+    } as const;
+    const short = {
+      kind: "preference",
+      text: "The person wants short answers.",
+    } as const;
+    const told = {
+      ...valid,
+      messages: [
+        {
+          id: "m1",
+          role: "user",
+          parts: [
+            {
+              type: "text",
+              text: "I'm on the Support team and I want short answers.",
+            },
+          ],
+        },
+      ],
+    };
+
+    /** The system prompt the reply's model got. */
+    function systemPromptSent() {
+      const model = anthropic.model as MockLanguageModelV4;
+      return String(model.doStreamCalls[0].prompt[0].content);
+    }
+
+    it("after the reply, keeps the facts the small model picks out of the exchange", async () => {
+      anthropic.small = smallModel([team, short]);
+
+      await (await post(told)).text();
+      expect(await listMemories(ana.email)).toEqual([]);
+      await afterResponse();
+
+      expect(anthropic.modelIds).toEqual([
+        "claude-sonnet-5-5",
+        "claude-haiku-5-5",
+      ]);
+      const small = anthropic.small as MockLanguageModelV4;
+      const prompt = JSON.stringify(small.doGenerateCalls[0].prompt);
+      expect(prompt).toContain("I'm on the Support team");
+      expect(prompt).toContain("It's 42.");
+      expect(await listMemories(ana.email)).toEqual([short, team]);
+    });
+
+    it("tells the small model what it already knows, and keeps a repeated fact once", async () => {
+      await remember(ana.email, [short]);
+      anthropic.small = smallModel([short]);
+
+      await (await post(told)).text();
+      await afterResponse();
+
+      const small = anthropic.small as MockLanguageModelV4;
+      expect(JSON.stringify(small.doGenerateCalls[0].prompt[0])).toContain(
+        short.text,
+      );
+      expect(await listMemories(ana.email)).toEqual([short]);
+    });
+
+    it("puts the person's facts in the next reply's instructions, and no one else's", async () => {
+      await remember(ana.email, [short]);
+      await remember("bruno@example.com", [team]);
+
+      await (await post(valid)).text();
+
+      expect(systemPromptSent()).toContain(short.text);
+      expect(systemPromptSent()).not.toContain(team.text);
+    });
+
+    it("replies without facts when they can't be read", async () => {
+      await remember(ana.email, [short]);
+      const real = vi.mocked(query).getMockImplementation()!;
+      vi.mocked(query).mockImplementation((text, params) =>
+        text.includes("from memories")
+          ? Promise.reject(new Error("db down"))
+          : real(text, params),
+      );
+      const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+
+      const response = await post(valid);
+
+      expect(response.status).toBe(200);
+      expect(await response.text()).toContain("It's 42.");
+      expect(systemPromptSent()).not.toContain(short.text);
+      expect(logged).toHaveBeenCalledWith(
+        "The chat couldn't read what it remembers:",
+        "db down",
+      );
+      vi.mocked(query).mockImplementation(real);
+      logged.mockRestore();
+    });
+
+    it("keeps nothing, and only logs, when picking out facts fails", async () => {
+      anthropic.small = new MockLanguageModelV4({
+        doGenerate: async () => {
+          throw new Error("overloaded");
+        },
+      });
+      const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+
+      const response = await post(told);
+      expect(await response.text()).toContain("It's 42.");
+      await afterResponse();
+
+      expect(await listMemories(ana.email)).toEqual([]);
+      expect(logged).toHaveBeenCalledWith(
+        "The chat couldn't remember the exchange:",
+        expect.anything(),
+      );
+      logged.mockRestore();
+    });
+
+    it("learns nothing from a reply that failed", async () => {
+      anthropic.model = new MockLanguageModelV4({
+        doStream: async () => {
+          throw new Error("overloaded");
+        },
+      });
+      const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+
+      await (await post(told)).text();
+      await afterResponse();
+
+      expect(anthropic.modelIds).not.toContain("claude-haiku-5-5");
       logged.mockRestore();
     });
   });

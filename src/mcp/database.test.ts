@@ -217,7 +217,9 @@ describe("the database MCP server", () => {
       });
 
       expect(isError).toBe(true);
-      expect(text).toContain("The tables are: notes, rate_limits, requests.");
+      expect(text).toContain(
+        "The tables are: memories, notes, rate_limits, requests.",
+      );
       expect(await query("select id from requests")).toHaveLength(1);
     });
   });
@@ -233,6 +235,7 @@ describe("the database MCP server", () => {
       });
       const [content] = contents;
       expect("text" in content && JSON.parse(content.text)).toEqual([
+        "memories",
         "notes",
         "rate_limits",
         "requests",
