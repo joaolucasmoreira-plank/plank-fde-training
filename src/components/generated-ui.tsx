@@ -1,14 +1,17 @@
 "use client";
 
 import {
+  ActionProvider,
   createStateStore,
   defineRegistry,
   JSONUIProvider,
   Renderer,
   type Spec,
   useBoundProp,
+  useStateStore,
 } from "@json-render/react";
 import { cn } from "cn";
+import NextLink from "next/link";
 import {
   Children,
   type ReactNode,
@@ -56,6 +59,11 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { catalog } from "@/lib/catalog";
+import {
+  fileFromPage,
+  filing,
+  type Submission,
+} from "@/lib/requests/file-from-page";
 
 // The registry draws each catalog component with the shadcn/ui primitives.
 //
@@ -141,6 +149,36 @@ function useField<T>(value: T, path: string | undefined) {
     setLocal(value);
   }
   return path ? ([bound, setBound] as const) : ([local, setLocal] as const);
+}
+
+/** A field's error, under it, as on the request form. */
+function FieldError({ id, message }: { id: string; message?: string | null }) {
+  if (!message) return null;
+  return (
+    <p id={id} className="text-sm text-destructive">
+      {message}
+    </p>
+  );
+}
+
+/** The props that tie a field to its error, when there is one. */
+function describedBy(id: string, error: string | null | undefined) {
+  return error
+    ? { "aria-invalid": true, "aria-describedby": `${id}-error` }
+    : {};
+}
+
+/**
+ * The href when it's a path on this site, or undefined. The model writes it,
+ * so it must start with one "/" and hold no backslash, space or control
+ * character: browsers read "/\" as "//" and drop tabs and line breaks, which
+ * could turn it into a link to another site.
+ */
+export function sitePath(href: unknown): string | undefined {
+  if (typeof href !== "string" || !href.startsWith("/")) return undefined;
+  if (href.startsWith("//") || href.includes("\\")) return undefined;
+  if ([...href].some((c) => c <= " " || c === "\u007f")) return undefined;
+  return href;
 }
 
 export const { registry } = defineRegistry(catalog, {
@@ -264,6 +302,19 @@ export const { registry } = defineRegistry(catalog, {
         ) : null}
       </Alert>
     ),
+
+    Link: ({ props }) => {
+      const href = sitePath(props.href);
+      if (!href) return null;
+      return (
+        <NextLink
+          href={href}
+          className="w-fit text-sm font-medium underline underline-offset-4"
+        >
+          {props.text}
+        </NextLink>
+      );
+    },
 
     Table: ({ props }) => {
       const headings = props.columns ?? [];
@@ -521,7 +572,9 @@ export const { registry } = defineRegistry(catalog, {
             value={value ?? ""}
             placeholder={props.placeholder ?? undefined}
             onChange={(event) => setValue(event.target.value)}
+            {...describedBy(id, props.error)}
           />
+          <FieldError id={`${id}-error`} message={props.error} />
         </div>
       );
     },
@@ -537,7 +590,9 @@ export const { registry } = defineRegistry(catalog, {
             value={value ?? ""}
             placeholder={props.placeholder ?? undefined}
             onChange={(event) => setValue(event.target.value)}
+            {...describedBy(id, props.error)}
           />
+          <FieldError id={`${id}-error`} message={props.error} />
         </div>
       );
     },
@@ -556,7 +611,11 @@ export const { registry } = defineRegistry(catalog, {
             }
             items={options.map((option) => ({ value: option, label: option }))}
           >
-            <SelectTrigger id={id} className="w-full">
+            <SelectTrigger
+              id={id}
+              className="w-full"
+              {...describedBy(id, props.error)}
+            >
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -567,6 +626,7 @@ export const { registry } = defineRegistry(catalog, {
               ))}
             </SelectContent>
           </Select>
+          <FieldError id={`${id}-error`} message={props.error} />
         </div>
       );
     },
@@ -600,7 +660,7 @@ export const { registry } = defineRegistry(catalog, {
       </Button>
     ),
   },
-  // GeneratedUI passes the real handler, which needs the page it sits on.
+  // Actions passes the real handler, which needs the page's store.
   actions: { submit_request: async () => {} },
 });
 
@@ -675,22 +735,165 @@ function leaves(
 }
 
 /**
+ * Whether the page shows what filing a request did: an element that reads
+ * /submission/message is drawn, reached from the root through children, with
+ * no visible condition on the way but the catalog's own, on the element
+ * itself. An element an edit hid or left out of its parent doesn't count, so
+ * the result shows above the page instead. Field errors alone don't say a
+ * request was filed.
+ */
+function showsSubmission(spec: Spec) {
+  const catalogVisible = JSON.stringify({ $state: "/submission/status" });
+  const seen = new Set<string>();
+  const shows = (key: string): boolean => {
+    const element = spec.elements[key];
+    if (!element || seen.has(key)) return false;
+    seen.add(key);
+    const reads = JSON.stringify(element.props ?? {}).includes(
+      '"/submission/message"',
+    );
+    const visible =
+      element.visible === undefined ? null : JSON.stringify(element.visible);
+    if (reads) return visible === null || visible === catalogVisible;
+    if (visible !== null) return false;
+    return (element.children ?? []).some(shows);
+  };
+  return shows(spec.root);
+}
+
+/** The press param that names the Button pressed; the request never gets it. */
+const pressedButton = "__button";
+
+/**
+ * The spec with each Button that runs submit_request naming itself in its
+ * params, so the handler knows which form was filed. It overwrites any value
+ * the model put there.
+ */
+function tagButtons(spec: Spec): Spec {
+  const elements = Object.fromEntries(
+    Object.entries(spec.elements).map(([key, element]) => {
+      const press = (
+        element.on as { press?: { params?: Record<string, unknown> } }
+      )?.press;
+      if (!press) return [key, element];
+      return [
+        key,
+        {
+          ...element,
+          on: {
+            press: {
+              ...press,
+              params: { ...press.params, [pressedButton]: key },
+            },
+          },
+        },
+      ];
+    }),
+  );
+  return { ...spec, elements } as Spec;
+}
+
+/** The state paths one Button's submit_request reads: its form's fields. */
+function buttonPaths(spec: Spec, button: unknown) {
+  const element = typeof button === "string" ? spec.elements[button] : null;
+  const params = (
+    element?.on as { press?: { params?: Record<string, unknown> } } | undefined
+  )?.press?.params;
+  const paths: string[] = [];
+  for (const value of Object.values(params ?? {})) {
+    const ref = value as { $state?: unknown; $bindState?: unknown } | null;
+    const path = ref?.$state ?? ref?.$bindState;
+    if (typeof path === "string") paths.push(path);
+  }
+  return paths;
+}
+
+/**
+ * Builds the page's action handlers. They need the page's store, which only
+ * exists inside the provider, so this sits inside it and hands them to its
+ * own ActionProvider. submit_request files the request through
+ * fileFromPage, writes each step to /submission for the page to show, and
+ * resets the pressed form's fields once the request is filed.
+ */
+function Actions({
+  spec,
+  onUnshownSubmission,
+  children,
+}: {
+  spec: Spec | null;
+  onUnshownSubmission?: (submission: Submission) => void;
+  children: ReactNode;
+}) {
+  const store = useStateStore();
+  // ActionProvider takes its handlers once, so they read the latest of these.
+  const latest = useRef({ store, spec, onUnshownSubmission });
+  useEffect(() => {
+    latest.current = { store, spec, onUnshownSubmission };
+  });
+  const busy = useRef(false);
+
+  const [handlers] = useState(() => ({
+    submit_request: async (params: Record<string, unknown>) => {
+      if (busy.current) return;
+      busy.current = true;
+      const show = (submission: Submission) => {
+        const { store, spec, onUnshownSubmission } = latest.current;
+        store.set("/submission", submission);
+        if (spec && !showsSubmission(spec)) onUnshownSubmission?.(submission);
+      };
+      const { [pressedButton]: button, ...values } = params;
+      // The pressed form's fields and what they held when it was sent.
+      const sent = new Map(
+        buttonPaths(
+          latest.current.spec ?? { root: "", elements: {} },
+          button,
+        ).map((path) => [path, JSON.stringify(latest.current.store.get(path))]),
+      );
+      try {
+        show(filing);
+        const submission = await fileFromPage(values);
+        const { store, spec } = latest.current;
+        if (submission.status === "filed" && spec) {
+          // Only the fields still holding what was sent: text typed while
+          // the request was on its way stays.
+          const initial = leaves(spec.state ?? {}, "");
+          const reset: Record<string, unknown> = {};
+          for (const [path, value] of sent) {
+            if (JSON.stringify(store.get(path)) !== value) continue;
+            const start = initial.get(path);
+            reset[path] =
+              start === undefined ? undefined : structuredClone(start);
+          }
+          store.update(reset);
+        }
+        show(submission);
+      } finally {
+        busy.current = false;
+      }
+    },
+  }));
+
+  return <ActionProvider handlers={handlers}>{children}</ActionProvider>;
+}
+
+/**
  * Draws a generated interface as it streams in. The page's state lives in a
  * store created once. Whenever the spec changes, each state path whose value
  * in the spec changed since the last copy is copied in, cloned: state that
  * arrives after the element reading it still shows, an array the stream
  * changed in place (same identity) still counts as changed, and what the
- * person typed stays until the spec itself changes that path.
- * `onSubmitRequest` runs the submit_request action.
+ * person typed stays until the spec itself changes that path. A form's
+ * submit_request files the request and shows what happened in the page;
+ * `onUnshownSubmission` gets it too when the page has nothing that shows it.
  */
 export function GeneratedUI({
   spec,
   loading = false,
-  onSubmitRequest,
+  onUnshownSubmission,
 }: {
   spec: Spec | null;
   loading?: boolean;
-  onSubmitRequest?: (params: unknown) => Promise<void> | void;
+  onUnshownSubmission?: (submission: Submission) => void;
 }) {
   const [store] = useState(() => createStateStore({}));
 
@@ -717,23 +920,16 @@ export function GeneratedUI({
     if (Object.keys(changed).length > 0) store.update(changed);
   }, [spec, store]);
 
-  // The provider takes its handlers once, so the handler reads the latest
-  // callback from a ref.
-  const submit = useRef(onSubmitRequest);
-  useEffect(() => {
-    submit.current = onSubmitRequest;
-  }, [onSubmitRequest]);
-  const [handlers] = useState(() => ({
-    submit_request: async (params: unknown) => {
-      await submit.current?.(params);
-    },
-  }));
-
-  const shown = useMemo(() => (spec ? safeSpec(spec) : null), [spec]);
+  const shown = useMemo(
+    () => (spec ? tagButtons(safeSpec(spec)) : null),
+    [spec],
+  );
 
   return (
-    <JSONUIProvider registry={registry} store={store} handlers={handlers}>
-      <Renderer spec={shown} registry={registry} loading={loading} />
+    <JSONUIProvider registry={registry} store={store}>
+      <Actions spec={shown} onUnshownSubmission={onUnshownSubmission}>
+        <Renderer spec={shown} registry={registry} loading={loading} />
+      </Actions>
     </JSONUIProvider>
   );
 }

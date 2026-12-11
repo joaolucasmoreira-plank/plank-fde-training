@@ -22,6 +22,7 @@ const names: Name[] = [
   "Progress",
   "Badge",
   "Alert",
+  "Link",
   "Table",
   "BarChart",
   "LineChart",
@@ -37,7 +38,7 @@ const names: Name[] = [
 ];
 
 describe("catalog", () => {
-  it("has the 22 components and the submit_request action", () => {
+  it("has the 23 components and the submit_request action", () => {
     expect(catalog.componentNames).toEqual(names);
     expect(catalog.actionNames).toEqual(["submit_request"]);
   });
@@ -71,6 +72,7 @@ describe("catalog", () => {
         label: "Title",
         value: null,
         placeholder: null,
+        error: null,
       }).success,
     ).toBe(true);
     expect(
@@ -187,6 +189,26 @@ describe("catalog", () => {
     it("is the catalog's prompt plus the rules on null props", () => {
       expect(prompt).toContain("- Page: {");
       for (const rule of catalogRules) expect(prompt).toContain(rule);
+    });
+
+    it("tells the model to show what submit_request wrote to /submission", () => {
+      for (const path of [
+        "/submission/message",
+        "/submission/tone",
+        "/submission/status",
+        "/submission/link",
+        "/submission/errors/<param>",
+      ]) {
+        expect(prompt).toContain(`{ "$state": "${path}"`);
+      }
+      expect(prompt).toContain('"eq": "filed"');
+    });
+
+    it("gives each form field an error and Link a path", () => {
+      for (const name of ["Input", "Textarea", "Select"] as const) {
+        expect(Object.keys(props(name).shape)).toContain("error");
+      }
+      expect(Object.keys(props("Link").shape)).toEqual(["text", "href"]);
     });
 
     it("lists every team and priority submit_request accepts", () => {

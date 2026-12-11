@@ -36,6 +36,12 @@ vi.mock("@/lib/requests/store", async (importOriginal) => {
   };
 });
 
+const track = vi.hoisted(() => vi.fn(async () => {}));
+vi.mock("@/lib/analytics", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/analytics")>()),
+  track,
+}));
+
 // The real limiter runs on the in-memory database; a test can make it fail.
 vi.mock("@/lib/rate-limit", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/rate-limit")>();
@@ -65,6 +71,7 @@ beforeEach(async () => {
   await query("truncate requests");
   await query("truncate rate_limits");
   vi.mocked(currentUser).mockResolvedValue(ana);
+  track.mockClear();
 });
 
 describe("/api/requests", () => {
@@ -111,6 +118,32 @@ describe("/api/requests", () => {
       priority: "high",
       status: "open",
     });
+  });
+
+  it("POST tracks the new request by its id, team and priority, never its text", async () => {
+    const { request } = PostRequestsResponse.parse(
+      await (await post(valid)).json(),
+    );
+
+    expect(track.mock.calls).toEqual([
+      [
+        "request_submitted",
+        {
+          requestId: request.id,
+          team: "it",
+          priority: "high",
+          status: "open",
+        },
+      ],
+    ]);
+  });
+
+  it("POST tracks nothing when it files nothing", async () => {
+    await post({ title: "" });
+    vi.mocked(currentUser).mockResolvedValueOnce(null);
+    await post(valid);
+
+    expect(track).not.toHaveBeenCalled();
   });
 
   it("POST defaults the team and priority and ignores extra fields", async () => {

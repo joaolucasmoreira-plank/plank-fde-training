@@ -4,14 +4,13 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { Generator } from "@/components/generator";
-import type { FileRequestResult } from "@/lib/requests/actions";
+import { fileFromPage } from "@/lib/requests/file-from-page";
 
-const fileRequest = vi.hoisted(() =>
-  vi.fn<(params: unknown) => Promise<FileRequestResult>>(async () => ({
-    ok: true,
-  })),
-);
-vi.mock("@/lib/requests/actions", () => ({ fileRequest }));
+// The real filing posts to the API; file-from-page.test.ts tests it.
+vi.mock("@/lib/requests/file-from-page", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/requests/file-from-page")>()),
+  fileFromPage: vi.fn(),
+}));
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean;
@@ -67,7 +66,7 @@ afterEach(() => {
   act(() => root.unmount());
   document.body.innerHTML = "";
   fetch.mockReset();
-  fileRequest.mockClear();
+  vi.mocked(fileFromPage).mockReset();
   vi.unstubAllGlobals();
 });
 
@@ -257,7 +256,14 @@ describe("Generator", () => {
     expect(host.textContent).toContain("No page came back");
   });
 
-  it("files a request from a generated form, and links to Requests", async () => {
+  it("files a request from a page that doesn't show it, and links to the request", async () => {
+    vi.mocked(fileFromPage).mockResolvedValueOnce({
+      status: "filed",
+      tone: "success",
+      message: "Filed: Onboard Acme",
+      link: "/requests/5b1f6a52-8c1e-4d3c-9d1c-2f1c6c4b7a10",
+      errors: {},
+    });
     const body = stream();
     fetch.mockResolvedValueOnce(body.response);
     await press("Generate");
@@ -283,17 +289,24 @@ describe("Generator", () => {
 
     await press("File request");
 
-    expect(fileRequest).toHaveBeenCalledWith({
+    expect(fileFromPage).toHaveBeenCalledWith({
       title: "Onboard Acme",
       team: "finance",
     });
-    expect(host.textContent).toContain("Request filed.");
-    expect(host.querySelector('a[href="/requests"]')).not.toBeNull();
+    expect(host.textContent).toContain("Filed: Onboard Acme");
+    expect(
+      host.querySelector(
+        'a[href="/requests/5b1f6a52-8c1e-4d3c-9d1c-2f1c6c4b7a10"]',
+      )?.textContent,
+    ).toBe("Open the request");
   });
 
-  it("shows why a request wasn't filed", async () => {
-    fileRequest.mockResolvedValueOnce({
-      ok: false,
+  it("shows why a request wasn't filed, when the page doesn't", async () => {
+    vi.mocked(fileFromPage).mockResolvedValueOnce({
+      status: "failed",
+      tone: "danger",
+      message: "The request wasn't filed. Give the request a title.",
+      link: null,
       errors: { title: "Give the request a title." },
     });
     const body = stream();
@@ -319,6 +332,6 @@ describe("Generator", () => {
     expect(host.textContent).toContain(
       "The request wasn't filed. Give the request a title.",
     );
-    expect(host.querySelector('a[href="/requests"]')).toBeNull();
+    expect(host.querySelector("a")).toBeNull();
   });
 });
