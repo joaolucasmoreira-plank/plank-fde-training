@@ -535,6 +535,102 @@ describe("GeneratedUI", () => {
     expect(html.querySelector("input")!.value).toBe("From an edit");
   });
 
+  it("clears state an edit removed, and keeps what the spec never held", async () => {
+    const onSubmitRequest = vi.fn();
+    const elements = {
+      form: {
+        type: "Form",
+        props: { title: null },
+        children: ["note", "submit"],
+      },
+      note: {
+        type: "Input",
+        props: {
+          label: "Note",
+          value: { $bindState: "/note" },
+          placeholder: null,
+        },
+        children: [],
+      },
+      submit: {
+        type: "Button",
+        props: { label: "File request", variant: "primary" },
+        on: {
+          press: {
+            action: "submit_request",
+            params: {
+              title: { $state: "/form/title" },
+              team: { $state: "/team" },
+              note: { $state: "/note" },
+            },
+          },
+        },
+        children: [],
+      },
+    } as unknown as Spec["elements"];
+    const html = render(
+      <GeneratedUI
+        onSubmitRequest={onSubmitRequest}
+        spec={page(elements, { form: { title: "Old title" }, team: "it" })}
+      />,
+    );
+    type(html.querySelector("input")!, "Typed");
+
+    // The edit moves the title and drops the team.
+    render(
+      <GeneratedUI
+        onSubmitRequest={onSubmitRequest}
+        spec={page(elements, { form: {}, request: { title: "Old title" } })}
+      />,
+    );
+    await act(async () => button("File request").click());
+
+    expect(onSubmitRequest).toHaveBeenCalledWith({
+      title: undefined,
+      team: undefined,
+      note: "Typed",
+    });
+  });
+
+  it("writes the tab shown by default into state, for visible conditions", () => {
+    const html = render(
+      <GeneratedUI
+        spec={page(
+          {
+            tabs: {
+              type: "Tabs",
+              props: {
+                labels: ["Teams", "Priorities"],
+                value: { $bindState: "/tab" },
+              },
+              children: ["teams", "priorities"],
+            },
+            teams: {
+              type: "Text",
+              props: { text: "Teams panel", tone: null },
+              children: [],
+            },
+            priorities: {
+              type: "Text",
+              props: { text: "Priorities panel", tone: null },
+              children: [],
+            },
+            note: {
+              type: "Text",
+              props: { text: "About teams", tone: null },
+              visible: { $state: "/tab", eq: "Teams" },
+              children: [],
+            },
+          } as unknown as Spec["elements"],
+          { tab: "Gone" },
+        )}
+      />,
+    );
+
+    expect(openPanel()).toBe("Teams panel");
+    expect(html.textContent).toContain("About teams");
+  });
+
   it("takes typing in a field that isn't bound", () => {
     const html = render(
       <GeneratedUI

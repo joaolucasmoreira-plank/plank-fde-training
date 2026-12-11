@@ -471,6 +471,11 @@ export const { registry } = defineRegistry(catalog, {
       const panels = Children.toArray(children);
       const value =
         selected && labels.includes(selected) ? selected : (labels[0] ?? "");
+      // The tab shown when none, or one that's gone, was selected goes into
+      // state too, so visible conditions agree with what's on screen.
+      useEffect(() => {
+        if (bindings?.value && value && value !== selected) select(value);
+      }, [bindings?.value, value, selected, select]);
       return (
         <Tabs
           value={value}
@@ -692,9 +697,18 @@ export function GeneratedUI({
   // Each path's value, as JSON, when it was last copied in.
   const copied = useRef(new Map<string, string>());
   useEffect(() => {
-    if (!spec?.state) return;
+    if (!spec) return;
     const changed: Record<string, unknown> = {};
-    for (const [path, value] of leaves(spec.state, "")) {
+    const now = leaves(spec.state ?? {}, "");
+    // A path an edit removed or moved is cleared, so nothing shows or files
+    // its old value; paths the spec never held, typed in by the person, stay.
+    // Clearing comes first, so an empty object that gains fields keeps them.
+    for (const path of copied.current.keys()) {
+      if (now.has(path)) continue;
+      copied.current.delete(path);
+      changed[path] = undefined;
+    }
+    for (const [path, value] of now) {
       const json = JSON.stringify(value);
       if (copied.current.get(path) === json) continue;
       copied.current.set(path, json);
