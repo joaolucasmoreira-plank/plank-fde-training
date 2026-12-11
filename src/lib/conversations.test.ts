@@ -74,6 +74,26 @@ describe("titleFrom", () => {
     expect(title).not.toMatch(/\s…$/);
   });
 
+  it.each([
+    ["an emoji", "😀"],
+    ["a flag", "🇧🇷"],
+    ["a family emoji", "👨‍👩‍👧"],
+    ["an accented letter", "e\u0301"],
+  ])("never cuts %s in half", (_, symbol) => {
+    const title = titleFrom([
+      ask("1", `${"a".repeat(58)}${symbol}${"b".repeat(10)}`),
+    ]);
+
+    expect(title).toBe(`${"a".repeat(58)}${symbol}…`);
+  });
+
+  it("counts an emoji as one character", () => {
+    const question = "😀".repeat(60);
+
+    expect(titleFrom([ask("1", question)])).toBe(question);
+    expect(titleFrom([ask("1", `${question}😀`)])).toBe(`${"😀".repeat(59)}…`);
+  });
+
   it("is empty without a question", () => {
     expect(titleFrom([])).toBe("");
     expect(titleFrom([answer("1", "Hello")])).toBe("");

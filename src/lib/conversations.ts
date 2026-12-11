@@ -34,10 +34,22 @@ export function titleFrom(messages: readonly UIMessage[]): string {
     .join(" ")
     .replace(/\s+/g, " ")
     .trim();
-  return text.length > TITLE_LENGTH
-    ? `${text.slice(0, TITLE_LENGTH - 1).trimEnd()}…`
+  // Counted in characters as a reader sees them (graphemes), not UTF-16 units,
+  // so the cut never splits an emoji, a flag or an accented letter. Only the
+  // first TITLE_LENGTH + 1 are read, however long the question is.
+  const characters: string[] = [];
+  for (const { segment } of graphemes.segment(text)) {
+    if (characters.push(segment) > TITLE_LENGTH) break;
+  }
+  return characters.length > TITLE_LENGTH
+    ? `${characters
+        .slice(0, TITLE_LENGTH - 1)
+        .join("")
+        .trimEnd()}…`
     : text;
 }
+
+const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 
 /**
  * The list with this conversation saved at the front: an existing one keeps
