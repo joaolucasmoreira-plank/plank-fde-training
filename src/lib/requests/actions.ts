@@ -6,6 +6,7 @@ import { z } from "zod";
 
 import { requestProperties, track } from "@/lib/analytics";
 import { requireUser } from "@/lib/auth";
+import { databaseUnavailable, reasonOf } from "@/lib/db";
 import {
   minutesToWait,
   requestCreationLimit,
@@ -64,6 +65,31 @@ function readForm(formData: FormData):
   return { ok: false, state: { errors, values } };
 }
 
+/** Shown on the form when the database doesn't answer. */
+const unavailable = "WorkBot can't save right now. Try again.";
+
+/**
+ * Runs a read or write on the database for a form. When the database doesn't
+ * answer, logs the reason on the server and gives the form state to send
+ * back instead: what was typed, and a message that keeps the reason out. Any
+ * other error is a bug, so it's rethrown and ends on the error page.
+ */
+async function forForm<T>(
+  values: Partial<Record<Field, string>>,
+  work: () => Promise<T>,
+): Promise<{ ok: true; value: T } | { ok: false; state: SubmitRequestState }> {
+  try {
+    return { ok: true, value: await work() };
+  } catch (error) {
+    if (!databaseUnavailable(error)) throw error;
+    console.error(
+      "The request form couldn't reach the database:",
+      reasonOf(error),
+    );
+    return { ok: false, state: { values, formError: unavailable } };
+  }
+}
+
 export async function submitRequest(
   _previous: SubmitRequestState,
   formData: FormData,
@@ -73,7 +99,11 @@ export async function submitRequest(
   if (!form.ok) return form.state;
 
   // Counted only once the form is valid, shared with POST /api/requests.
-  const limit = await takeRateLimit(requestCreationLimit, user.email);
+  const counted = await forForm(form.values, () =>
+    takeRateLimit(requestCreationLimit, user.email),
+  );
+  if (!counted.ok) return counted.state;
+  const limit = counted.value;
   if (!limit.allowed) {
     return {
       values: form.values,
@@ -81,7 +111,9 @@ export async function submitRequest(
     };
   }
 
-  const request = await createRequest(form.input);
+  const saved = await forForm(form.values, () => createRequest(form.input));
+  if (!saved.ok) return saved.state;
+  const request = saved.value;
   await track("request_submitted", requestProperties(request));
   redirect("/requests");
 }
@@ -104,7 +136,9 @@ export async function editRequest(
   if (!form.ok) return form.state;
 
   // A request that no longer exists opens as the not-found page.
-  const request = await updateRequest(id, form.input);
+  const saved = await forForm(form.values, () => updateRequest(id, form.input));
+  if (!saved.ok) return saved.state;
+  const request = saved.value;
   if (request) await track("request_edited", requestProperties(request));
   redirect(`/requests/${id}`);
 }
