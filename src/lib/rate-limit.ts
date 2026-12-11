@@ -24,6 +24,13 @@ export const chatReplyLimit: RateLimit = {
   windowSeconds: 10 * 60,
 };
 
+/** Generated interfaces, each a model call that costs money. */
+export const generateLimit: RateLimit = {
+  name: "generate",
+  limit: 20,
+  windowSeconds: 10 * 60,
+};
+
 export type RateLimitResult = {
   allowed: boolean;
   /** Seconds until the current window ends and the count starts again. */

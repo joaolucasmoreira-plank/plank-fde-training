@@ -38,9 +38,9 @@ Every 400 has the same shape, so clients handle all of them one way. Body method
 
 Answers that depend on stored data send `Cache-Control: no-store`.
 
-Every route that reads or changes requests, or costs money to answer (`/api/chat`), checks `currentUser()` from `@/lib/auth` first and answers 401 without it; the proxy doesn't run on `/api`, so the route is the only check. `/api/health` stays open, but names the deployed commit only to a signed-in person.
+Every route that reads or changes requests, or costs money to answer (`/api/chat`, `/api/generate`), checks `currentUser()` from `@/lib/auth` first and answers 401 without it; the proxy doesn't run on `/api`, so the route is the only check. `/api/health` stays open, but names the deployed commit only to a signed-in person.
 
-A route that creates something or costs money to answer also takes a rate limit from `@/lib/rate-limit` (`takeRateLimit`), per signed-in person and counted in Postgres, after the input is valid and just before the work: `POST /api/requests` shares `requestCreationLimit` with the intake form, and `/api/chat` has `chatReplyLimit`. Invalid input doesn't count. When the count can't be read, the route answers 503 rather than skipping the limit.
+A route that creates something or costs money to answer also takes a rate limit from `@/lib/rate-limit` (`takeRateLimit`), per signed-in person and counted in Postgres, after the input is valid and just before the work: `POST /api/requests` shares `requestCreationLimit` with the intake form, `/api/chat` has `chatReplyLimit`, and `/api/generate` has `generateLimit`. Invalid input doesn't count. When the count can't be read, the route answers 503 rather than skipping the limit.
 
 A route that streams, such as `/api/chat`, answers 200 with its stream once the input is valid. Everything checkable is checked before the stream starts, so a bad request gets a 400, never a stream that fails partway.
 
