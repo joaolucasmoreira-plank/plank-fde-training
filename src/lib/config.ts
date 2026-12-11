@@ -118,6 +118,28 @@ function readChatModel(): ChatModel {
   return model.id;
 }
 
+/** The default chat budget, in estimated tokens; see src/lib/context.ts. */
+export const defaultChatContextBudget = 24_000;
+
+/** The smallest budget CHAT_CONTEXT_BUDGET takes. */
+export const minChatContextBudget = 1_000;
+
+// CHAT_CONTEXT_BUDGET is how many estimated tokens of history the web chat
+// sends with each reply; past it, src/lib/context.ts drops the middle and
+// sums it up. Unset, it's 24,000. A value that isn't a whole number of at
+// least 1,000 stops the app at startup.
+function readChatContextBudget(): number {
+  const value = process.env.CHAT_CONTEXT_BUDGET;
+  if (value === undefined || value === "") return defaultChatContextBudget;
+  const budget = /^\d+$/.test(value) ? Number(value) : NaN;
+  if (!Number.isSafeInteger(budget) || budget < minChatContextBudget) {
+    throw new Error(
+      `Invalid CHAT_CONTEXT_BUDGET "${value}". Expected a whole number of tokens, at least ${minChatContextBudget}.`,
+    );
+  }
+  return budget;
+}
+
 /** Neon Auth, which signs people in: its URL and the cookie signing secret. */
 export type NeonAuth = { baseUrl: string; cookieSecret: string };
 
@@ -181,6 +203,7 @@ export const config = {
   anthropicApiKey: readAnthropicApiKey(),
   braveSearchApiKey: readBraveSearchApiKey(),
   chatModel: readChatModel(),
+  chatContextBudget: readChatContextBudget(),
   neonAuth: readNeonAuth(),
   // Who may sign in (AUTH_ALLOWED_EMAILS) and who is an admin (ADMIN_EMAILS).
   // An admin must be allowed to sign in too.

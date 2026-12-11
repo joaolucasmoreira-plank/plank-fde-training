@@ -146,6 +146,31 @@ describe("config.chatModel", () => {
   );
 });
 
+describe("config.chatContextBudget", () => {
+  it("is 24,000 tokens when CHAT_CONTEXT_BUDGET is unset or empty", async () => {
+    vi.stubEnv("CHAT_CONTEXT_BUDGET", "");
+
+    expect((await loadConfig()).chatContextBudget).toBe(24_000);
+  });
+
+  it("takes a whole number of tokens", async () => {
+    vi.stubEnv("CHAT_CONTEXT_BUDGET", "4000");
+
+    expect((await loadConfig()).chatContextBudget).toBe(4000);
+  });
+
+  it.each(["999", "4k", "4000.5", "-4000", " 4000", "1e5"])(
+    "refuses %j, naming the setting and what it takes",
+    async (value) => {
+      vi.stubEnv("CHAT_CONTEXT_BUDGET", value);
+
+      await expect(loadConfig()).rejects.toThrow(
+        `Invalid CHAT_CONTEXT_BUDGET "${value}". Expected a whole number of tokens, at least 1000.`,
+      );
+    },
+  );
+});
+
 describe("config.neonAuth", () => {
   const url = "https://ep-example.neonauth.us-east-2.aws.neon.tech/neondb/auth";
   const secret = "s".repeat(32);

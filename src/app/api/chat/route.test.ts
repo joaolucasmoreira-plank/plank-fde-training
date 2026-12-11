@@ -26,6 +26,7 @@ const settings = vi.hoisted(() => ({
   anthropicApiKey: "sk-ant-api03-test" as string | undefined,
   braveSearchApiKey: undefined as string | undefined,
   chatModel: "claude-sonnet-5-5",
+  chatContextBudget: 24_000,
 }));
 
 vi.mock("@/lib/config", async (importOriginal) => {
@@ -179,6 +180,7 @@ beforeEach(async () => {
   scheduled.length = 0;
   settings.anthropicApiKey = "sk-ant-api03-test";
   settings.chatModel = "claude-sonnet-5-5";
+  settings.chatContextBudget = 24_000;
   anthropic.settings = [];
   anthropic.modelIds = [];
   anthropic.model = fakeModel();
@@ -658,6 +660,130 @@ describe("/api/chat", () => {
 
       expect(anthropic.modelIds).not.toContain("claude-haiku-5-5");
       logged.mockRestore();
+    });
+  });
+
+  describe("context budget", () => {
+    /** A long conversation: the person's opening words, 10 long turns, a question. */
+    const long = {
+      ...valid,
+      messages: [
+        {
+          id: "first",
+          role: "user",
+          parts: [{ type: "text", text: "I'm planning the Lisbon offsite." }],
+        },
+        ...Array.from({ length: 10 }, (_, turn) => [
+          {
+            id: `q${turn}`,
+            role: "user",
+            parts: [{ type: "text", text: `Middle question ${turn}.` }],
+          },
+          {
+            id: `a${turn}`,
+            role: "assistant",
+            parts: [
+              {
+                type: "text",
+                text: `Middle answer ${turn}. ${"a".repeat(1_600)}`,
+              },
+            ],
+          },
+        ]).flat(),
+        {
+          id: "last",
+          role: "user",
+          parts: [{ type: "text", text: "Where is the offsite again?" }],
+        },
+      ],
+    };
+
+    function summaryModel(
+      text = "The person is planning an offsite in Lisbon.",
+    ) {
+      return new MockLanguageModelV4({
+        doGenerate: {
+          content: [{ type: "text", text }],
+          finishReason: { unified: "stop", raw: undefined },
+          usage,
+          warnings: [],
+        },
+      });
+    }
+
+    function replyPrompt() {
+      return (anthropic.model as MockLanguageModelV4).doStreamCalls[0].prompt;
+    }
+
+    it("over the budget, sends the first and latest messages, with the summary of the rest in the instructions", async () => {
+      settings.chatContextBudget = 1_000;
+      const small = summaryModel();
+      anthropic.small = small;
+
+      const response = await post(long);
+
+      expect(response.status).toBe(200);
+      expect(await response.text()).toContain("It's 42.");
+      const prompt = JSON.stringify(replyPrompt());
+      expect(String(replyPrompt()[0].content)).toContain(
+        "Earlier in this conversation: The person is planning an offsite in Lisbon.",
+      );
+      expect(prompt).toContain("I'm planning the Lisbon offsite.");
+      expect(prompt).toContain("Where is the offsite again?");
+      expect(prompt).not.toContain("Middle question 0.");
+      const summarized = JSON.stringify(small.doGenerateCalls[0].prompt);
+      expect(summarized).toContain("Middle question 0.");
+      expect(summarized).not.toContain("I'm planning the Lisbon offsite.");
+      expect(summarized).not.toContain("Where is the offsite again?");
+    });
+
+    it("within the budget, sends the history unchanged and never calls the small model", async () => {
+      const small = summaryModel();
+      anthropic.small = small;
+
+      await (await post(long)).text();
+
+      expect(small.doGenerateCalls).toHaveLength(0);
+      expect(String(replyPrompt()[0].content)).not.toContain(
+        "Earlier in this conversation",
+      );
+      expect(JSON.stringify(replyPrompt())).toContain("Middle question 0.");
+    });
+
+    it("still replies, with the kept messages and no summary, when the summary fails", async () => {
+      settings.chatContextBudget = 1_000;
+      anthropic.small = new MockLanguageModelV4({
+        doGenerate: async () => {
+          throw new Error("overloaded");
+        },
+      });
+      const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+
+      const response = await post(long);
+
+      expect(response.status).toBe(200);
+      expect(await response.text()).toContain("It's 42.");
+      expect(String(replyPrompt()[0].content)).not.toContain(
+        "Earlier in this conversation",
+      );
+      expect(JSON.stringify(replyPrompt())).not.toContain("Middle question 0.");
+      expect(logged).toHaveBeenCalledWith(
+        "The chat couldn't sum up the earlier messages:",
+        "overloaded",
+      );
+      logged.mockRestore();
+    });
+
+    it("sums up nothing for a request the rate limit refuses", async () => {
+      settings.chatContextBudget = 1_000;
+      const small = summaryModel();
+      anthropic.small = small;
+      for (let i = 0; i < 30; i++) {
+        await takeRateLimit(chatReplyLimit, ana.email);
+      }
+
+      expect((await post(long)).status).toBe(429);
+      expect(small.doGenerateCalls).toHaveLength(0);
     });
   });
 

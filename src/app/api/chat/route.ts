@@ -8,6 +8,8 @@ import {
   streamReply,
 } from "@/lib/chat";
 import { currentUser } from "@/lib/auth";
+import { config } from "@/lib/config";
+import { compact, contextNote } from "@/lib/context";
 import { databaseUnavailable, reasonOf } from "@/lib/db";
 import { invalid, readJson } from "@/lib/json-body";
 import { learnFrom, memoryNote, recall, type Exchange } from "@/lib/memory";
@@ -96,7 +98,16 @@ export async function POST(request: Request) {
   // Counted only once the conversation is valid, just before the model runs.
   const refused = await refusedByLimit(user.email);
   if (refused) return refused;
-  const known = await recalled;
+
+  // Past the budget, the middle of the conversation is summed up by the small
+  // model; within it, nothing is called. It runs alongside the memory read, and
+  // neither throws.
+  const [known, fitted] = await Promise.all([
+    recalled,
+    compact(checked.messages, config.chatContextBudget, () =>
+      chatModel("small"),
+    ),
+  ]);
 
   // The reply hands over its exchange just before its stream ends, and only
   // when it finished normally; after() runs once the response has gone out.
@@ -114,9 +125,11 @@ export async function POST(request: Request) {
   });
 
   return streamReply({
-    messages: checked.messages,
+    messages: fitted.messages,
     tools,
-    note: memoryNote(known),
+    note: [memoryNote(known), fitted.summary && contextNote(fitted.summary)]
+      .filter(Boolean)
+      .join("\n\n"),
     onReply: (exchange) => {
       finished = exchange;
     },
