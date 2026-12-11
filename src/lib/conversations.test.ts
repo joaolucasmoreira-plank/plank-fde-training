@@ -9,6 +9,7 @@ import {
   saveConversation,
   saveConversations,
   differs,
+  isBehind,
   storageKey,
   subscribe,
   titleFrom,
@@ -244,6 +245,48 @@ describe("withUnsaved", () => {
     const list = withUnsaved(stored, [conversation("c", "C", 2)]);
 
     expect(list.map((c) => c.id)).toEqual(["a", "c", "b"]);
+  });
+
+  it("lets a newer unsaved copy replace the stored one, in its place", () => {
+    const stored = [conversation("a", "A", 3), conversation("b", "B", 1)];
+    const newer = { ...conversation("b", "B", 4), messages: [ask("x", "B")] };
+
+    const list = withUnsaved(stored, [newer]);
+
+    expect(list.map((c) => c.id)).toEqual(["b", "a"]);
+    expect(list[0]).toBe(newer);
+  });
+});
+
+describe("isBehind", () => {
+  const owner = "ana@example.com";
+  const first = [ask("1", "Hi?"), answer("2", "Hello")];
+  const more = [...first, ask("3", "More?"), answer("4", "Sure")];
+
+  it("keeps a chat whose reply couldn't be stored", () => {
+    saveConversation(owner, "a", first, 1);
+    storage.setItem = () => {
+      throw new Error("QuotaExceededError");
+    };
+
+    expect(saveConversation(owner, "a", more, 2)).toBe(false);
+    const unsaved = upsertConversation([], "a", more, 2);
+    const list = withUnsaved(getConversations(owner), unsaved);
+
+    expect(list[0].messages).toBe(more);
+    expect(isBehind(list, "a", more)).toBe(false);
+  });
+
+  it("drops a chat that another tab went on with and saved", () => {
+    saveConversation(owner, "a", more, 3);
+    const unsaved = upsertConversation([], "a", first, 2);
+    const list = withUnsaved(getConversations(owner), unsaved);
+
+    expect(isBehind(list, "a", first)).toBe(true);
+  });
+
+  it("keeps a chat for a conversation not in the list", () => {
+    expect(isBehind([], "a", first)).toBe(false);
   });
 });
 

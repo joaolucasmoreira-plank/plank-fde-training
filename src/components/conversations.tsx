@@ -15,9 +15,9 @@ import {
 } from "@/components/ui/select";
 import {
   type Conversation,
-  differs,
   getConversations,
   getServerConversations,
+  isBehind,
   saveConversation,
   subscribe,
   upsertConversation,
@@ -43,6 +43,11 @@ export function Conversations({ owner }: { owner: string }) {
   // in the list for this visit so they can still be opened.
   const [unsaved, setUnsaved] = useState<readonly Conversation[]>([]);
   const conversations = withUnsaved(stored, unsaved);
+  // Only the unsaved copies still in the list are pending: one that a later
+  // save from another tab superseded no longer needs the notice.
+  const pending = unsaved.some((conversation) =>
+    conversations.includes(conversation),
+  );
   const active = conversations.find(
     (conversation) => conversation.id === activeId,
   );
@@ -77,15 +82,14 @@ export function Conversations({ owner }: { owner: string }) {
     // A chat kept from earlier in this visit may be behind the stored copy,
     // when the conversation went on in another tab. Unless it's still
     // replying, drop it, so the stored messages show and a new question
-    // doesn't save over them.
+    // doesn't save over them. A reply that couldn't be stored is the newest
+    // copy, so its chat stays.
     const kept = chats.get(id);
-    const saved = stored.find((conversation) => conversation.id === id);
     if (
       kept &&
-      saved &&
       kept.status !== "submitted" &&
       kept.status !== "streaming" &&
-      differs(saved.messages, kept.messages)
+      isBehind(conversations, id, kept.messages)
     )
       chats.delete(id);
     setActiveId(id);
@@ -118,10 +122,10 @@ export function Conversations({ owner }: { owner: string }) {
             </li>
           ))}
         </ul>
-        {unsaved.length > 0 && <UnsavedNotice />}
+        {pending && <UnsavedNotice />}
       </aside>
 
-      {unsaved.length > 0 && (
+      {pending && (
         <div className="border-b px-4 py-2 md:hidden">
           <UnsavedNotice />
         </div>
