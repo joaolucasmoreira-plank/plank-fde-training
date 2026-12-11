@@ -18,6 +18,7 @@ Rules for every route under `src/app/api/`. Scaffold new routes with `/api-route
 - Every response is written as `Response.json({ ... } satisfies <Method><Name>Response)`, so TypeScript checks it against its schema.
 - When a schema already exists in `src/lib` (as `requestInputSchema` does for the intake form), reuse it, so the API and the UI accept the same input.
 - Tests check each success body with `<Method><Name>Response.parse(...)`, and each error body with its error schema.
+- A route called by a library's client takes that client's body as it is sent: `/api/generate` accepts `useUIStream`'s `{ prompt, context, currentSpec }`, reads an empty `currentSpec` as a new page, and checks `context.previousSpec` without using it.
 
 ## Status codes
 

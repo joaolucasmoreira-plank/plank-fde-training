@@ -8,6 +8,7 @@ import {
   changeStatus,
   deleteRequest,
   editRequest,
+  fileRequest,
   submitRequest,
 } from "./actions";
 import type { Status } from "./model";
@@ -341,6 +342,115 @@ describe("when the database doesn't answer", () => {
 
     await expect(submitRequest({}, form(valid))).rejects.toBe(bug);
     expect(console.error).not.toHaveBeenCalled();
+  });
+});
+
+describe("fileRequest", () => {
+  it("files a valid request, tracks it and stays on the page", async () => {
+    expect(await fileRequest(valid)).toEqual({ ok: true });
+
+    const [request] = await listRequests();
+    expect(request).toMatchObject({
+      title: "Badge printer out of labels",
+      team: "it",
+      priority: "high",
+      status: "open",
+    });
+    expect(track.mock.calls).toEqual([
+      [
+        "request_submitted",
+        {
+          requestId: request.id,
+          team: "it",
+          priority: "high",
+          status: "open",
+        },
+      ],
+    ]);
+    expect(redirect).not.toHaveBeenCalled();
+  });
+
+  it("defaults the team and priority a generated form leaves out", async () => {
+    await fileRequest({ title: "New laptop", details: "Mine broke." });
+
+    expect((await listRequests())[0]).toMatchObject({
+      team: "operations",
+      priority: "normal",
+    });
+  });
+
+  it("returns a message per invalid field and files nothing", async () => {
+    expect(
+      await fileRequest({ title: " ", details: 42, team: "marketing" }),
+    ).toEqual({
+      ok: false,
+      errors: {
+        title: "Enter a title.",
+        details: "Describe what you need.",
+        team: "Choose a team.",
+      },
+    });
+    expect(await listRequests()).toEqual([]);
+    expect(takeRateLimit).not.toHaveBeenCalled();
+  });
+
+  it.each([null, "a request", ["title"]])(
+    "files nothing for params that aren't an object (%j)",
+    async (params) => {
+      expect(await fileRequest(params)).toMatchObject({ ok: false });
+      expect(await listRequests()).toEqual([]);
+    },
+  );
+
+  it("ignores fields the form doesn't have", async () => {
+    await fileRequest({ ...valid, status: "done", id: "forged" });
+
+    expect((await listRequests())[0]).toMatchObject({ status: "open" });
+  });
+
+  it("shares the request form's limit: refuses the 11th in 10 minutes", async () => {
+    for (let i = 0; i < 10; i++) {
+      await expect(submitRequest({}, form(valid))).rejects.toThrow(
+        "NEXT_REDIRECT",
+      );
+    }
+    track.mockClear();
+
+    const result = await fileRequest(valid);
+
+    expect(result).toEqual({
+      ok: false,
+      formError: expect.stringMatching(
+        /^You've filed too many requests\. Try again in \d+ minutes?\.$/,
+      ),
+    });
+    expect(await listRequests()).toHaveLength(10);
+    expect(track).not.toHaveBeenCalled();
+  });
+
+  it("says WorkBot can't save when the database doesn't answer", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.mocked(createRequest).mockRejectedValueOnce(
+      Object.assign(new Error("connect ECONNREFUSED 10.0.0.5:5432"), {
+        code: "ECONNREFUSED",
+      }),
+    );
+
+    expect(await fileRequest(valid)).toEqual({
+      ok: false,
+      formError: "WorkBot can't save right now. Try again.",
+    });
+    expect(track).not.toHaveBeenCalled();
+    vi.mocked(console.error).mockRestore();
+  });
+
+  it("files nothing when signed out", async () => {
+    signedOut();
+
+    await expect(fileRequest(valid)).rejects.toThrow(
+      "NEXT_REDIRECT /sign-in?next=/dashboards",
+    );
+    expect(await listRequests()).toEqual([]);
   });
 });
 

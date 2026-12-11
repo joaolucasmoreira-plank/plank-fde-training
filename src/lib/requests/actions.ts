@@ -34,6 +34,24 @@ export type SubmitRequestState = {
   formError?: string;
 };
 
+/** The fields as a request to save, or a message per field that is invalid. */
+function parseRequest(
+  values: unknown,
+):
+  | { ok: true; input: z.output<typeof requestInputSchema> }
+  | { ok: false; errors: Partial<Record<Field, string>> } {
+  const parsed = requestInputSchema.safeParse(values);
+  if (parsed.success) return { ok: true, input: parsed.data };
+
+  const { fieldErrors } = z.flattenError(parsed.error);
+  const errors: Partial<Record<Field, string>> = {};
+  for (const field of fields) {
+    const message = fieldErrors[field]?.[0];
+    if (message) errors[field] = message;
+  }
+  return { ok: false, errors };
+}
+
 /**
  * The form's fields, or the state to send back if any of them is invalid.
  * Either way, what was typed, to show again.
@@ -53,16 +71,9 @@ function readForm(formData: FormData):
     if (typeof value === "string") values[field] = value.replace(/\r\n/g, "\n");
   }
 
-  const parsed = requestInputSchema.safeParse(values);
-  if (parsed.success) return { ok: true, input: parsed.data, values };
-
-  const { fieldErrors } = z.flattenError(parsed.error);
-  const errors: SubmitRequestState["errors"] = {};
-  for (const field of fields) {
-    const message = fieldErrors[field]?.[0];
-    if (message) errors[field] = message;
-  }
-  return { ok: false, state: { errors, values } };
+  const parsed = parseRequest(values);
+  if (parsed.ok) return { ok: true, input: parsed.input, values };
+  return { ok: false, state: { errors: parsed.errors, values } };
 }
 
 /** Shown on the form when the database doesn't answer. */
@@ -90,6 +101,37 @@ async function forForm<T>(
   }
 }
 
+/**
+ * Files a valid request for this person: counts it against the limit shared
+ * with POST /api/requests, saves it and tracks it. Gives back the request, or
+ * the form state to send back when it can't be filed.
+ */
+async function file(
+  email: string,
+  input: z.output<typeof requestInputSchema>,
+  values: Partial<Record<Field, string>>,
+) {
+  const counted = await forForm(values, () =>
+    takeRateLimit(requestCreationLimit, email),
+  );
+  if (!counted.ok) return counted;
+  const limit = counted.value;
+  if (!limit.allowed) {
+    return {
+      ok: false as const,
+      state: {
+        values,
+        formError: `You've filed too many requests. Try again in ${minutesToWait(limit.retryAfter)}.`,
+      },
+    };
+  }
+
+  const saved = await forForm(values, () => createRequest(input));
+  if (!saved.ok) return saved;
+  await track("request_submitted", requestProperties(saved.value));
+  return saved;
+}
+
 export async function submitRequest(
   _previous: SubmitRequestState,
   formData: FormData,
@@ -98,24 +140,37 @@ export async function submitRequest(
   const form = readForm(formData);
   if (!form.ok) return form.state;
 
-  // Counted only once the form is valid, shared with POST /api/requests.
-  const counted = await forForm(form.values, () =>
-    takeRateLimit(requestCreationLimit, user.email),
-  );
-  if (!counted.ok) return counted.state;
-  const limit = counted.value;
-  if (!limit.allowed) {
-    return {
-      values: form.values,
-      formError: `You've filed too many requests. Try again in ${minutesToWait(limit.retryAfter)}.`,
-    };
-  }
-
-  const saved = await forForm(form.values, () => createRequest(form.input));
-  if (!saved.ok) return saved.state;
-  const request = saved.value;
-  await track("request_submitted", requestProperties(request));
+  // Counted only once the form is valid.
+  const filed = await file(user.email, form.input, form.values);
+  if (!filed.ok) return filed.state;
   redirect("/requests");
+}
+
+/** What fileRequest gives back to a generated form. */
+export type FileRequestResult =
+  | { ok: true }
+  | {
+      ok: false;
+      /** One message per field that failed. */
+      errors?: Partial<Record<Field, string>>;
+      /** A problem with the whole form, such as too many requests lately. */
+      formError?: string;
+    };
+
+/**
+ * Files a request from a form on a generated page (the submit_request
+ * action), with the same checks, limit and tracking as the request form. The
+ * params come from the page, which a model wrote, so they are checked like
+ * any other input. Stays on the page instead of opening the list.
+ */
+export async function fileRequest(params: unknown): Promise<FileRequestResult> {
+  const user = await requireUser("/dashboards");
+  const parsed = parseRequest(params);
+  if (!parsed.ok) return { ok: false, errors: parsed.errors };
+
+  const filed = await file(user.email, parsed.input, {});
+  if (!filed.ok) return { ok: false, formError: filed.state.formError };
+  return { ok: true };
 }
 
 /**

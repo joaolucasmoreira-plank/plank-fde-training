@@ -82,6 +82,14 @@ describe("catalog", () => {
     ).toBe(true);
   });
 
+  it("takes the selected tab as Tabs' value, so state can hold it", () => {
+    expect(
+      props("Tabs").safeParse({ labels: ["Teams", "Priorities"], value: null })
+        .success,
+    ).toBe(true);
+    expect(components.Tabs.description).toContain("$bindState");
+  });
+
   it("refuses a missing prop", () => {
     expect(props("Card").safeParse({ title: "Spend" }).success).toBe(false);
   });
