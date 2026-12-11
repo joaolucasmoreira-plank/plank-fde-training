@@ -10,9 +10,8 @@ const navLink = cn(buttonVariants({ variant: "ghost" }), "px-2 sm:px-2.5");
 
 /**
  * The header's links, which depend on who's signed in: only Sign in for a
- * visitor; Chat, Requests, Policies, Dashboards, Admin for admins, and Sign
- * out for a
- * signed-in person.
+ * visitor; Chat, Requests, Policies, Dashboards, Admin for admins, Settings
+ * and Sign out for a signed-in person.
  */
 export async function AccountNav() {
   const user = await currentUser();
@@ -42,6 +41,9 @@ export async function AccountNav() {
           Admin
         </Link>
       ) : null}
+      <Link href="/settings" className={navLink}>
+        Settings
+      </Link>
       <form action={signOut}>
         <button type="submit" className={navLink} title={user.email}>
           Sign out

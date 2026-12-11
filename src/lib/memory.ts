@@ -61,12 +61,28 @@ export async function remember(
   }
 }
 
-/** Forgets one of the person's facts. */
-export async function forget(asker: string, text: string): Promise<void> {
-  await query("delete from memories where asker = $1 and text = $2", [
-    asker,
-    text,
-  ]);
+/** A fact as the settings page lists it, with the id that forgets it. */
+export type SavedMemory = Memory & { id: string };
+
+/**
+ * Every fact kept about the person, newest first, for them to look over on
+ * the settings page.
+ */
+export async function listSavedMemories(asker: string): Promise<SavedMemory[]> {
+  return query<SavedMemory>(
+    `select id, kind, text from memories where asker = $1
+      order by created_at desc, seq desc`,
+    [asker],
+  );
+}
+
+/**
+ * Forgets one of the person's facts, by its id. An id that is another
+ * person's, or no one's, forgets nothing. The id must be a UUID: check it
+ * first, as src/lib/memory-actions.ts does.
+ */
+export async function forget(asker: string, id: string): Promise<void> {
+  await query("delete from memories where asker = $1 and id = $2", [asker, id]);
 }
 
 /** Forgets everything WorkBot keeps about the person. */

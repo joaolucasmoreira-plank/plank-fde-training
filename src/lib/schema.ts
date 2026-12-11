@@ -50,6 +50,11 @@ export const schema: readonly string[] = [
   )`,
   `create index if not exists memories_asker_created_at_idx
     on memories (asker, created_at desc, seq desc)`,
+  // Each memory's id, so the settings page can forget one (src/lib/memory.ts).
+  // Rows kept before it each get their own.
+  `alter table memories
+    add column if not exists id uuid not null default gen_random_uuid()`,
+  `create unique index if not exists memories_id_idx on memories (id)`,
   // What people tell WorkBot about themselves stays out of the database MCP
   // server's reach (mcp/database-role.sql), even though the role's default
   // privileges let it read every new table.

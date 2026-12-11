@@ -22,7 +22,7 @@ export default function Home() {
             Chat
           </Link>
           <Link
-            href="/admin/settings"
+            href="/settings"
             className={buttonVariants({
               size: "lg",
               variant: "outline",

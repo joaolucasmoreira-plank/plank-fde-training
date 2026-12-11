@@ -38,6 +38,7 @@ describe("AccountNav", () => {
     expect(markup).not.toContain('href="/policies"');
     expect(markup).not.toContain('href="/dashboards"');
     expect(markup).not.toContain('href="/admin"');
+    expect(markup).not.toContain('href="/settings"');
     expect(markup).not.toContain("Sign out");
   });
 
@@ -57,7 +58,11 @@ describe("AccountNav", () => {
     expect(markup.indexOf('href="/policies"')).toBeLessThan(
       markup.indexOf('href="/dashboards"'),
     );
+    expect(markup).toMatch(/href="\/settings"[^>]*>Settings</);
     expect(markup.indexOf('href="/dashboards"')).toBeLessThan(
+      markup.indexOf('href="/settings"'),
+    );
+    expect(markup.indexOf('href="/settings"')).toBeLessThan(
       markup.indexOf("Sign out"),
     );
     expect(markup).toContain("Sign out");
@@ -74,6 +79,9 @@ describe("AccountNav", () => {
       markup.indexOf('href="/admin"'),
     );
     expect(markup.indexOf('href="/admin"')).toBeLessThan(
+      markup.indexOf('href="/settings"'),
+    );
+    expect(markup.indexOf('href="/settings"')).toBeLessThan(
       markup.indexOf("Sign out"),
     );
   });

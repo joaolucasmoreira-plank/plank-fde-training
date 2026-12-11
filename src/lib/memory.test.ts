@@ -9,6 +9,7 @@ import {
   forget,
   forgetAll,
   listMemories,
+  listSavedMemories,
   maxMemoryLength,
   memoryNote,
   recall,
@@ -101,15 +102,58 @@ describe("remember and listMemories", () => {
   });
 });
 
+describe("listSavedMemories", () => {
+  it("lists every fact of the person with its id, newest first", async () => {
+    await remember(ana, [team]);
+    await remember(ana, [short]);
+    await remember(bruno, [short]);
+
+    const saved = await listSavedMemories(ana);
+
+    expect(saved).toMatchObject([short, team]);
+    expect(saved.map(({ id }) => id)).toEqual([
+      expect.stringMatching(/^[0-9a-f-]{36}$/),
+      expect.stringMatching(/^[0-9a-f-]{36}$/),
+    ]);
+    expect(new Set(saved.map(({ id }) => id)).size).toBe(2);
+  });
+
+  it("isn't held to the limit a reply's instructions are", async () => {
+    await remember(
+      ana,
+      Array.from({ length: 3 }, (_, i) => ({
+        kind: "fact" as const,
+        text: `Fact ${i}.`,
+      })),
+    );
+
+    expect(await listSavedMemories(ana)).toHaveLength(3);
+    expect(await listMemories(ana, 2)).toHaveLength(2);
+  });
+});
+
 describe("forget and forgetAll", () => {
-  it("forgets one of the person's facts, leaving the rest", async () => {
+  it("forgets one of the person's facts by its id, leaving the rest", async () => {
     await remember(ana, [team, short]);
     await remember(bruno, [team]);
+    const [, anaTeam] = await listSavedMemories(ana);
 
-    await forget(ana, team.text);
+    await forget(ana, anaTeam.id);
 
     expect(await listMemories(ana)).toEqual([short]);
     expect(await listMemories(bruno)).toEqual([team]);
+  });
+
+  it("forgets nothing for another person's id, or no one's", async () => {
+    await remember(ana, [team]);
+    await remember(bruno, [short]);
+    const [brunos] = await listSavedMemories(bruno);
+
+    await forget(ana, brunos.id);
+    await forget(ana, "00000000-0000-4000-8000-000000000000");
+
+    expect(await listMemories(ana)).toEqual([team]);
+    expect(await listMemories(bruno)).toEqual([short]);
   });
 
   it("forgets everything about the person, and only them", async () => {
