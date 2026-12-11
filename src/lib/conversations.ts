@@ -38,7 +38,7 @@ export function titleFrom(messages: readonly UIMessage[]): string {
   // so the cut never splits an emoji, a flag or an accented letter. Only the
   // first TITLE_LENGTH + 1 are read, however long the question is.
   const characters: string[] = [];
-  for (const { segment } of graphemes.segment(text)) {
+  for (const segment of charactersOf(text)) {
     if (characters.push(segment) > TITLE_LENGTH) break;
   }
   return characters.length > TITLE_LENGTH
@@ -49,7 +49,21 @@ export function titleFrom(messages: readonly UIMessage[]): string {
     : text;
 }
 
-const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+// Intl.Segmenter arrived in Firefox 125, and Next.js supports Firefox 111+.
+// Without it, the cut falls back to code points, which keep a single emoji
+// whole but can still split a flag or a joined emoji.
+const graphemes =
+  typeof Intl.Segmenter === "function"
+    ? new Intl.Segmenter(undefined, { granularity: "grapheme" })
+    : undefined;
+
+function* charactersOf(text: string): Generator<string> {
+  if (!graphemes) {
+    yield* text;
+    return;
+  }
+  for (const { segment } of graphemes.segment(text)) yield segment;
+}
 
 /**
  * The list with this conversation saved at the front: an existing one keeps

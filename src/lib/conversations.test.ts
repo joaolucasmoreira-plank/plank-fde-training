@@ -94,6 +94,29 @@ describe("titleFrom", () => {
     expect(titleFrom([ask("1", `${question}😀`)])).toBe(`${"😀".repeat(59)}…`);
   });
 
+  describe("in a browser without Intl.Segmenter", () => {
+    afterEach(() => {
+      vi.unstubAllGlobals();
+      vi.resetModules();
+    });
+
+    it("still cuts by character, keeping an emoji whole", async () => {
+      vi.stubGlobal(
+        "Intl",
+        Object.assign(Object.create(Intl), { Segmenter: undefined }),
+      );
+      vi.resetModules();
+      const fallback = await import("./conversations");
+
+      expect(
+        fallback.titleFrom([ask("1", `${"a".repeat(58)}😀${"b".repeat(10)}`)]),
+      ).toBe(`${"a".repeat(58)}😀…`);
+      expect(fallback.titleFrom([ask("1", "😀".repeat(60))])).toBe(
+        "😀".repeat(60),
+      );
+    });
+  });
+
   it("is empty without a question", () => {
     expect(titleFrom([])).toBe("");
     expect(titleFrom([answer("1", "Hello")])).toBe("");
