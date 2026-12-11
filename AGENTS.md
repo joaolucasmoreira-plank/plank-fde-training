@@ -22,7 +22,7 @@ Plank's AI FDE training repo. Over 40 days we build and ship WorkBot, an AI prod
 
 The repository is a pnpm workspace (`pnpm-workspace.yaml`) with one lockfile and two Next.js apps that share nothing yet: the WorkBot app at the root (`workbot`) and the public site in `site/` (`workbot-site`). Everything below is about the WorkBot app, unless it names the site.
 
-Claude Code tooling lives in `.claude/`: the skills `/component`, `/api-route`, `/pre-deploy`, `/pr-review`, `/pr-loop`, `/refine-issue`, `/repo-overview` and `/issues-overview`; the reviewer agents `bug-hunter`, `performance-reviewer` and `security-reviewer`, which `/pr-review` runs together; and a `PostToolUse` hook in `settings.json` that runs Prettier on every file Claude edits or writes. `.mcp.json` registers the `database` MCP server, which gives Claude Code read-only access to Postgres. It logs in with `MCP_DATABASE_URL`, never the app's `DATABASE_URL`, as a role that can only read: `mcp/database-role.sql` creates it, and the server won't start if its role could change anything. It also registers the `posthog` MCP server, which reads the PostHog project's events with a personal API key (`POSTHOG_PROJECT_ID` and `POSTHOG_PERSONAL_KEY`), never the app's `POSTHOG_KEY`.
+`.mcp.json` registers the `database` MCP server, which gives Claude Code read-only access to Postgres. It logs in with `MCP_DATABASE_URL`, never the app's `DATABASE_URL`, as a role that can only read: `mcp/database-role.sql` creates it, and the server won't start if its role could change anything. It also registers the `posthog` MCP server, which reads the PostHog project's events with a personal API key (`POSTHOG_PROJECT_ID` and `POSTHOG_PERSONAL_KEY`), never the app's `POSTHOG_KEY`.
 
 Some folders have their own `CLAUDE.md` with the rules for working there. Read it before changing anything in that folder:
 
@@ -34,16 +34,10 @@ Some folders have their own `CLAUDE.md` with the rules for working there. Read i
 
 Use pnpm only, never npm or yarn.
 
-- `pnpm dev`: start the development server.
-- `pnpm build`: create a production build.
-- `pnpm start`: serve the last production build (run `pnpm build` first).
-- `pnpm lint`: run ESLint.
 - `pnpm typecheck`: generate Next.js route types (`next typegen`), then run `tsc --noEmit`.
 - `pnpm test`: run the Vitest tests once (`vitest run`). Tests sit next to the code they cover, as `*.test.ts(x)`. They run in Node; a component test that clicks or types starts with `// @vitest-environment happy-dom`.
 - `pnpm test:live`: run the live tests (`*.live.test.ts`, with `vitest.live.config.mts`), which call the real Anthropic API with `ANTHROPIC_API_KEY` from `.env.local`, and Qwen through Ollama when it runs on this machine (skipped when it doesn't). Each run costs a fraction of a cent, so `pnpm test`, `pnpm check` and CI leave them out. Run it after changing `src/lib/providers.ts`, `src/lib/research.ts`, `src/lib/chat.ts`, `src/lib/generate.ts`, the catalog (`src/lib/catalog.ts`), the model list (`src/lib/models.ts`), or the Anthropic SDK or AI SDK version, and before merging a PR that touches them.
 - `pnpm chat`: chat with WorkBot in the terminal, through a session (`src/lib/session.ts`) that keeps the conversation. Flags `--provider` (`anthropic` or `qwen`), `--model`, `--effort` (Anthropic only), `--temperature` (Qwen only) and `--max-tokens` set the request; The model can call the tools in `src/lib/tools.ts`, up to 8 requests a turn, and each call shows dimmed with its input. `/research <question>` answers from the policies, and the web when `BRAVE_SEARCH_API_KEY` is set, through the chain in `src/lib/research.ts`: the provider's first model plans, its last takes notes on each source and writes an answer that cites them; its requests count in `/cost` but stay out of the conversation. `/help` lists the commands to switch models or providers mid-conversation, show or replace the system prompt, research a question and see the cost. Anthropic reads `ANTHROPIC_API_KEY` from `.env.local`, and each reply costs a little. Qwen runs free on this machine through Ollama, set up once with `brew install ollama`, `brew services start ollama` and `ollama pull qwen3.5:9b` (about 6.6 GB); only the terminal chat calls it, never the deployed app.
-- `pnpm format`: format all files with Prettier.
-- `pnpm format:check`: check formatting without changing files.
 - `pnpm check`: lint, format check, typecheck, tests and build, then `pnpm --filter workbot-site check` for the site. Must pass before every commit; CI runs it on pushes to `main` and on pull requests.
 - `pnpm --filter workbot-site <script>`: run one of the site's scripts, such as `dev` (http://localhost:3001).
 
