@@ -31,9 +31,10 @@ function policySlugOf(request: NextRequest): string | undefined {
  * the not-found UI on its own, but with Cache Components it has already sent
  * a 200 by then.
  *
- * Sends a visit to a request or admin page without a session cookie to sign
- * in first, with a real redirect for the same reason. Only a quick look at
- * the cookie: each page still checks the session itself (src/lib/auth.ts).
+ * Sends a visit to a sign-in-only page (src/lib/auth-paths.ts) without a
+ * session cookie to sign in first, with a real redirect for the same reason.
+ * Only a quick look at the cookie: each page still checks the session itself
+ * (src/lib/auth.ts).
  */
 export function proxy(request: NextRequest) {
   const visitor = isVisitorId(request.cookies.get(VISITOR_COOKIE)?.value)
