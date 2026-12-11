@@ -40,4 +40,11 @@ describe("saveNote", () => {
     await saveNote("a".repeat(maxNoteLength));
     expect(await query("select 1 from notes")).toHaveLength(1);
   });
+
+  it("refuses a note with a null character", async () => {
+    await expect(saveNote("Call the vendor\0 on Friday.")).rejects.toThrow(
+      "A note can't contain a null character.",
+    );
+    expect(await query("select 1 from notes")).toEqual([]);
+  });
 });
