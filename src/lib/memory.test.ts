@@ -9,6 +9,7 @@ import {
   forget,
   forgetAll,
   listMemories,
+  listSavedMemories,
   maxMemoryLength,
   memoryNote,
   recall,
@@ -35,7 +36,7 @@ const short: Memory = {
 };
 
 beforeEach(async () => {
-  await query("truncate memories");
+  await query("truncate memories, memory_resets");
 });
 
 describe("remember and listMemories", () => {
@@ -101,15 +102,58 @@ describe("remember and listMemories", () => {
   });
 });
 
+describe("listSavedMemories", () => {
+  it("lists every fact of the person with its id, newest first", async () => {
+    await remember(ana, [team]);
+    await remember(ana, [short]);
+    await remember(bruno, [short]);
+
+    const saved = await listSavedMemories(ana);
+
+    expect(saved).toMatchObject([short, team]);
+    expect(saved.map(({ id }) => id)).toEqual([
+      expect.stringMatching(/^[0-9a-f-]{36}$/),
+      expect.stringMatching(/^[0-9a-f-]{36}$/),
+    ]);
+    expect(new Set(saved.map(({ id }) => id)).size).toBe(2);
+  });
+
+  it("isn't held to the limit a reply's instructions are", async () => {
+    await remember(
+      ana,
+      Array.from({ length: 3 }, (_, i) => ({
+        kind: "fact" as const,
+        text: `Fact ${i}.`,
+      })),
+    );
+
+    expect(await listSavedMemories(ana)).toHaveLength(3);
+    expect(await listMemories(ana, 2)).toHaveLength(2);
+  });
+});
+
 describe("forget and forgetAll", () => {
-  it("forgets one of the person's facts, leaving the rest", async () => {
+  it("forgets one of the person's facts by its id, leaving the rest", async () => {
     await remember(ana, [team, short]);
     await remember(bruno, [team]);
+    const [, anaTeam] = await listSavedMemories(ana);
 
-    await forget(ana, team.text);
+    await forget(ana, anaTeam.id);
 
     expect(await listMemories(ana)).toEqual([short]);
     expect(await listMemories(bruno)).toEqual([team]);
+  });
+
+  it("forgets nothing for another person's id, or no one's", async () => {
+    await remember(ana, [team]);
+    await remember(bruno, [short]);
+    const [brunos] = await listSavedMemories(bruno);
+
+    await forget(ana, brunos.id);
+    await forget(ana, "00000000-0000-4000-8000-000000000000");
+
+    expect(await listMemories(ana)).toEqual([team]);
+    expect(await listMemories(bruno)).toEqual([short]);
   });
 
   it("forgets everything about the person, and only them", async () => {
@@ -121,6 +165,36 @@ describe("forget and forgetAll", () => {
     expect(await listMemories(ana)).toEqual([]);
     expect(await listMemories(bruno)).toEqual([short]);
     expect(memoryNote(await listMemories(ana))).toBe("");
+  });
+
+  it("keeps nothing from an exchange that started before the person forgot everything", async () => {
+    const startedAt = new Date();
+    await forgetAll(ana);
+
+    await remember(ana, [team], startedAt);
+    await remember(bruno, [team], startedAt);
+
+    expect(await listMemories(ana)).toEqual([]);
+    expect(await listMemories(bruno)).toEqual([team]);
+  });
+
+  it("keeps nothing from an exchange that started in the same instant", async () => {
+    const at = new Date();
+    await forgetAll(ana, at);
+
+    await remember(ana, [team], at);
+
+    expect(await listMemories(ana)).toEqual([]);
+  });
+
+  it("keeps facts from an exchange that started after the person forgot everything", async () => {
+    const at = new Date();
+    await forgetAll(ana, at);
+
+    await remember(ana, [team], new Date(at.getTime() + 1));
+    await remember(ana, [short]);
+
+    expect(await listMemories(ana)).toEqual([short, team]);
   });
 });
 
@@ -233,13 +307,16 @@ describe("the memories table", () => {
     // The schema runs every time the app opens the database.
     for (const statement of schema) await query(statement);
 
-    const [{ memories, requests }] = await query<{
+    const [{ memories, resets, requests }] = await query<{
       memories: boolean;
+      resets: boolean;
       requests: boolean;
     }>(`select
       has_table_privilege('workbot_readonly', 'memories', 'select') as memories,
+      has_table_privilege('workbot_readonly', 'memory_resets', 'select') as resets,
       has_table_privilege('workbot_readonly', 'requests', 'select') as requests`);
     expect(memories).toBe(false);
+    expect(resets).toBe(false);
     expect(requests).toBe(true);
   });
 });

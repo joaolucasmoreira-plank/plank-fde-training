@@ -12,6 +12,7 @@ describe("isGuardedPath", () => {
     "/requests/1/edit",
     "/admin",
     "/admin/settings",
+    "/settings",
   ])("guards %s", (path) => {
     expect(isGuardedPath(path)).toBe(true);
   });
@@ -26,6 +27,7 @@ describe("isGuardedPath", () => {
     "/api/generate",
     "/api/chat",
     "/administer",
+    "/settingsx",
     "/api/requests",
   ])("leaves %s open", (path) => {
     expect(isGuardedPath(path)).toBe(false);

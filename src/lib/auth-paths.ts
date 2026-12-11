@@ -5,10 +5,16 @@
 export const SESSION_COOKIE = "__Secure-neon-auth.session_token";
 
 /**
- * The paths only a signed-in person may open: chat, dashboards, requests and
- * the admin area.
+ * The paths only a signed-in person may open: chat, dashboards, requests,
+ * settings and the admin area.
  */
-const guardedRoots = ["/chat", "/dashboards", "/requests", "/admin"];
+const guardedRoots = [
+  "/chat",
+  "/dashboards",
+  "/requests",
+  "/settings",
+  "/admin",
+];
 
 /** Whether `pathname` is one of the guarded paths, or under one. */
 export function isGuardedPath(pathname: string): boolean {

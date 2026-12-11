@@ -45,33 +45,71 @@ export async function listMemories(
 /**
  * Keeps each fact, unless the person already has the same sentence. A fact
  * is put on one line; one that is empty or too long is dropped, not stored.
+ * Given when the exchange started, keeps nothing if the person has asked
+ * WorkBot to forget everything since. Each insert checks that itself; only a
+ * reset committed in the same instant as the insert can miss it.
  */
 export async function remember(
   asker: string,
   memories: readonly Memory[],
+  since?: Date,
 ): Promise<void> {
   for (const { kind, text } of memories) {
     const line = text.replaceAll("\0", "").replace(/\s+/g, " ").trim();
     if (line === "" || line.length > maxMemoryLength) continue;
     await query(
-      `insert into memories (asker, kind, text) values ($1, $2, $3)
+      `insert into memories (asker, kind, text)
+        select $1, $2, $3
+        where not exists (
+          select from memory_resets
+            where asker = $1 and reset_at >= $4::timestamptz
+        )
         on conflict (asker, text) do nothing`,
-      [asker, kind, line],
+      [asker, kind, line, since ?? null],
     );
   }
 }
 
-/** Forgets one of the person's facts. */
-export async function forget(asker: string, text: string): Promise<void> {
-  await query("delete from memories where asker = $1 and text = $2", [
-    asker,
-    text,
-  ]);
+/** A fact as the settings page lists it, with the id that forgets it. */
+export type SavedMemory = Memory & { id: string };
+
+/**
+ * Every fact kept about the person, newest first, for them to look over on
+ * the settings page.
+ */
+export async function listSavedMemories(asker: string): Promise<SavedMemory[]> {
+  return query<SavedMemory>(
+    `select id, kind, text from memories where asker = $1
+      order by created_at desc, seq desc`,
+    [asker],
+  );
 }
 
-/** Forgets everything WorkBot keeps about the person. */
-export async function forgetAll(asker: string): Promise<void> {
-  await query("delete from memories where asker = $1", [asker]);
+/**
+ * Forgets one of the person's facts, by its id. An id that is another
+ * person's, or no one's, forgets nothing. The id must be a UUID: check it
+ * first, as src/lib/memory-actions.ts does.
+ */
+export async function forget(asker: string, id: string): Promise<void> {
+  await query("delete from memories where asker = $1 and id = $2", [asker, id]);
+}
+
+/**
+ * Forgets everything WorkBot keeps about the person, and notes when, so an
+ * exchange still being learned from can't bring any of it back (remember).
+ * One statement does both. The time comes from the app's clock, as the
+ * exchange's start does, so the database's clock running behind can't let a
+ * fact through.
+ */
+export async function forgetAll(asker: string, at = new Date()): Promise<void> {
+  await query(
+    `with reset as (
+       insert into memory_resets (asker, reset_at) values ($1, $2)
+         on conflict (asker) do update set reset_at = excluded.reset_at
+     )
+     delete from memories where asker = $1`,
+    [asker, at],
+  );
 }
 
 /**
@@ -164,17 +202,21 @@ export async function recall(
 }
 
 /**
- * Picks out what's new in a finished exchange and keeps it. Runs after the
- * reply has gone out, so a failure only reaches the log.
+ * Picks out what's new in a finished exchange and keeps it, unless the
+ * person asked WorkBot to forget everything after `startedAt`, when the
+ * exchange began. Runs after the reply has gone out, so a failure only
+ * reaches the log.
  */
 export async function learnFrom(
   asker: string,
   exchange: Exchange,
   known: readonly Memory[],
   model: LanguageModel,
+  startedAt: Date,
 ): Promise<void> {
   try {
-    await remember(asker, await extractMemories(model, exchange, known));
+    const learned = await extractMemories(model, exchange, known);
+    await remember(asker, learned, startedAt);
   } catch (error) {
     console.error("The chat couldn't remember the exchange:", reasonOf(error));
   }

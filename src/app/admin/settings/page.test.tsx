@@ -41,18 +41,17 @@ describe("SettingsPage", () => {
     await expect(DeploymentCard()).rejects.toThrow("NEXT_HTTP_ERROR_FALLBACK");
   });
 
-  it("is what every Settings link opens, and no link opens the old /settings", () => {
-    const markup = [
+  it("is what the admin area's Settings link opens; the home page's opens the person's own /settings", () => {
+    const [home, header, footer, nav] = [
       <Home key="home" />,
       <SiteHeader key="header" />,
       <SiteFooter key="footer" />,
       <AdminNav key="nav" />,
     ].map((element) => renderToStaticMarkup(element));
 
-    expect(markup.join("")).not.toContain('href="/settings"');
-    for (const part of [markup[0], markup[3]]) {
-      expect(part).toMatch(/href="\/admin\/settings"[^>]*>Settings</);
-    }
+    expect(nav).toMatch(/href="\/admin\/settings"[^>]*>Settings</);
+    expect(home).toMatch(/href="\/settings"[^>]*>Settings</);
+    expect(home + header + footer).not.toContain('href="/admin/settings"');
   });
 
   it("puts Chat first on the landing page", () => {

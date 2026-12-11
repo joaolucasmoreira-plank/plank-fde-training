@@ -86,6 +86,9 @@ export async function POST(request: Request) {
   const checked = await checkMessages(parsed.data.messages, tools);
   if (!checked.ok) return invalid(checked.issues);
 
+  // Forget everything from here on also covers what this exchange teaches.
+  const startedAt = new Date();
+
   // Facts learned now reach the next reply, not this one. Read alongside the
   // limit, so the two waits don't add up; recall never throws.
   const recalled = recall(user.email);
@@ -100,7 +103,13 @@ export async function POST(request: Request) {
   let finished: Exchange | undefined;
   after(async () => {
     if (finished) {
-      await learnFrom(user.email, finished, known, chatModel("small"));
+      await learnFrom(
+        user.email,
+        finished,
+        known,
+        chatModel("small"),
+        startedAt,
+      );
     }
   });
 
