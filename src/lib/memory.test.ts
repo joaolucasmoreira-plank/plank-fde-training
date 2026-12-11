@@ -36,7 +36,7 @@ const short: Memory = {
 };
 
 beforeEach(async () => {
-  await query("truncate memories");
+  await query("truncate memories, memory_resets");
 });
 
 describe("remember and listMemories", () => {
@@ -166,6 +166,36 @@ describe("forget and forgetAll", () => {
     expect(await listMemories(bruno)).toEqual([short]);
     expect(memoryNote(await listMemories(ana))).toBe("");
   });
+
+  it("keeps nothing from an exchange that started before the person forgot everything", async () => {
+    const startedAt = new Date();
+    await forgetAll(ana);
+
+    await remember(ana, [team], startedAt);
+    await remember(bruno, [team], startedAt);
+
+    expect(await listMemories(ana)).toEqual([]);
+    expect(await listMemories(bruno)).toEqual([team]);
+  });
+
+  it("keeps nothing from an exchange that started in the same instant", async () => {
+    const at = new Date();
+    await forgetAll(ana, at);
+
+    await remember(ana, [team], at);
+
+    expect(await listMemories(ana)).toEqual([]);
+  });
+
+  it("keeps facts from an exchange that started after the person forgot everything", async () => {
+    const at = new Date();
+    await forgetAll(ana, at);
+
+    await remember(ana, [team], new Date(at.getTime() + 1));
+    await remember(ana, [short]);
+
+    expect(await listMemories(ana)).toEqual([short, team]);
+  });
 });
 
 describe("recall", () => {
@@ -277,13 +307,16 @@ describe("the memories table", () => {
     // The schema runs every time the app opens the database.
     for (const statement of schema) await query(statement);
 
-    const [{ memories, requests }] = await query<{
+    const [{ memories, resets, requests }] = await query<{
       memories: boolean;
+      resets: boolean;
       requests: boolean;
     }>(`select
       has_table_privilege('workbot_readonly', 'memories', 'select') as memories,
+      has_table_privilege('workbot_readonly', 'memory_resets', 'select') as resets,
       has_table_privilege('workbot_readonly', 'requests', 'select') as requests`);
     expect(memories).toBe(false);
+    expect(resets).toBe(false);
     expect(requests).toBe(true);
   });
 });

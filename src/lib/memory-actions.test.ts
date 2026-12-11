@@ -61,7 +61,7 @@ async function idOf(asker: string, text: string): Promise<string> {
 
 // The real store runs on the in-memory database.
 beforeEach(async () => {
-  await query("truncate memories");
+  await query("truncate memories, memory_resets");
   await remember(ana, [team, short]);
   await remember(bruno, [team, short]);
   refresh.mockClear();

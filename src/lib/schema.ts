@@ -55,13 +55,20 @@ export const schema: readonly string[] = [
   `alter table memories
     add column if not exists id uuid not null default gen_random_uuid()`,
   `create unique index if not exists memories_id_idx on memories (id)`,
+  // When each person last asked WorkBot to forget everything, so an exchange
+  // that started before then can't fill their memory again
+  // (src/lib/memory.ts).
+  `create table if not exists memory_resets (
+    asker text primary key,
+    reset_at timestamptz not null
+  )`,
   // What people tell WorkBot about themselves stays out of the database MCP
   // server's reach (mcp/database-role.sql), even though the role's default
   // privileges let it read every new table.
   `do $$
   begin
     if exists (select from pg_roles where rolname = 'workbot_readonly') then
-      revoke all on memories from workbot_readonly;
+      revoke all on memories, memory_resets from workbot_readonly;
     end if;
   end
   $$`,

@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { currentUser } from "@/lib/auth";
 import { query } from "@/lib/db";
-import { listMemories, remember } from "@/lib/memory";
+import { forgetAll, listMemories, remember } from "@/lib/memory";
 import { chatReplyLimit, takeRateLimit } from "@/lib/rate-limit";
 
 import * as route from "./route";
@@ -175,7 +175,7 @@ async function issues(response: Response) {
 
 beforeEach(async () => {
   await query("truncate rate_limits");
-  await query("truncate memories");
+  await query("truncate memories, memory_resets");
   scheduled.length = 0;
   settings.anthropicApiKey = "sk-ant-api03-test";
   settings.chatModel = "claude-sonnet-5-5";
@@ -566,6 +566,16 @@ describe("/api/chat", () => {
       expect(prompt).toContain("I'm on the Support team");
       expect(prompt).toContain("It's 42.");
       expect(await listMemories(ana.email)).toEqual([short, team]);
+    });
+
+    it("keeps nothing from the exchange when the person forgets everything before it's learned from", async () => {
+      anthropic.small = smallModel([team, short]);
+
+      await (await post(told)).text();
+      await forgetAll(ana.email);
+      await afterResponse();
+
+      expect(await listMemories(ana.email)).toEqual([]);
     });
 
     it("tells the small model what it already knows, and keeps a repeated fact once", async () => {

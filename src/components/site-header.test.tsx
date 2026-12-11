@@ -40,6 +40,28 @@ describe("AccountNav", () => {
     expect(markup).not.toContain('href="/admin"');
     expect(markup).not.toContain('href="/settings"');
     expect(markup).not.toContain("Sign out");
+    expect(markup).not.toContain("<details");
+  });
+
+  it("puts every link under a menu with the person's name", async () => {
+    const markup = await account(ana);
+
+    expect(markup).toMatch(/<details[^>]*>\s*<summary[^>]*>.*Ana.*<\/summary>/);
+    const menu = markup.slice(markup.indexOf("</summary>"));
+    for (const href of [
+      "/chat",
+      "/requests",
+      "/policies",
+      "/dashboards",
+      "/settings",
+    ]) {
+      expect(menu).toContain(`href="${href}"`);
+    }
+    expect(menu).toContain("ana@example.com");
+    expect(menu).toContain("Sign out");
+    expect(markup.indexOf("Sign out")).toBeLessThan(
+      markup.indexOf("</details>"),
+    );
   });
 
   it("offers to sign out, without the admin link, to a signed-in person", async () => {
