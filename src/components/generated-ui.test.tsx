@@ -4,7 +4,14 @@ import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { GeneratedUI, safeSpec } from "@/components/generated-ui";
+import { GeneratedUI, safeSpec, sitePath } from "@/components/generated-ui";
+import { fileFromPage, type Submission } from "@/lib/requests/file-from-page";
+
+// The real filing posts to the API; file-from-page.test.ts tests it.
+vi.mock("@/lib/requests/file-from-page", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/requests/file-from-page")>()),
+  fileFromPage: vi.fn(),
+}));
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean;
@@ -25,6 +32,7 @@ function render(ui: ReactNode) {
 }
 
 afterEach(() => {
+  vi.mocked(fileFromPage).mockReset();
   act(() => root?.unmount());
   root = undefined;
   document.body.innerHTML = "";
@@ -81,6 +89,96 @@ function page(
     },
     ...(state ? { state } : {}),
   };
+}
+
+const failedSubmission: Submission = {
+  status: "failed",
+  tone: "danger",
+  message: "WorkBot can't save right now. Try again.",
+  link: null,
+  errors: {},
+};
+
+/**
+ * The form the catalog's prompt asks for: fields bound under /form, a Button
+ * that files them, and an Alert and a Link that show /submission.
+ */
+function requestForm(state: Record<string, unknown> = {}) {
+  return page(
+    {
+      form: {
+        type: "Form",
+        props: { title: "Onboard a vendor" },
+        children: ["title", "details", "team", "submit", "result", "open"],
+      },
+      title: {
+        type: "Input",
+        props: {
+          label: "Title",
+          value: { $bindState: "/form/title" },
+          placeholder: null,
+          error: { $state: "/submission/errors/title" },
+        },
+        children: [],
+      },
+      details: {
+        type: "Textarea",
+        props: {
+          label: "Details",
+          value: { $bindState: "/form/details" },
+          placeholder: null,
+          error: { $state: "/submission/errors/details" },
+        },
+        children: [],
+      },
+      team: {
+        type: "Select",
+        props: {
+          label: "Team",
+          value: { $bindState: "/form/team" },
+          options: ["finance", "it"],
+          error: { $state: "/submission/errors/team" },
+        },
+        children: [],
+      },
+      submit: {
+        type: "Button",
+        props: { label: "File request", variant: "primary" },
+        on: {
+          press: {
+            action: "submit_request",
+            params: {
+              title: { $state: "/form/title" },
+              details: { $state: "/form/details" },
+              team: { $state: "/form/team" },
+              priority: "normal",
+            },
+          },
+        },
+        children: [],
+      },
+      result: {
+        type: "Alert",
+        props: {
+          title: { $state: "/submission/message" },
+          description: null,
+          tone: { $state: "/submission/tone" },
+        },
+        visible: { $state: "/submission/status" },
+        children: [],
+      },
+      open: {
+        type: "Link",
+        props: {
+          text: "Open the request",
+          href: { $state: "/submission/link" },
+        },
+        visible: { $state: "/submission/status", eq: "filed" },
+        children: [],
+      },
+    } as unknown as Spec["elements"],
+    { form: { title: "", details: "", team: "finance" }, ...state },
+  );
 }
 
 describe("GeneratedUI", () => {
@@ -187,6 +285,11 @@ describe("GeneratedUI", () => {
             },
             children: [],
           },
+          link: {
+            type: "Link",
+            props: { text: "All requests", href: "/requests" },
+            children: [],
+          },
           progress: {
             type: "Progress",
             props: { label: "Done", value: 25 },
@@ -266,6 +369,9 @@ describe("GeneratedUI", () => {
     expect(html.querySelector('input[placeholder="A title"]')).not.toBeNull();
     expect(html.querySelector("textarea")).not.toBeNull();
     expect(html.querySelector('[data-slot="checkbox"]')).not.toBeNull();
+    expect(html.querySelector('a[href="/requests"]')?.textContent).toBe(
+      "All requests",
+    );
     // The longest bar fills its track; the others are a share of it.
     const bars = [
       ...html.querySelectorAll<HTMLElement>("li span.bg-primary[style]"),
@@ -413,10 +519,9 @@ describe("GeneratedUI", () => {
   });
 
   it("runs submit_request with the values typed into bound fields", async () => {
-    const onSubmitRequest = vi.fn();
+    vi.mocked(fileFromPage).mockResolvedValue(failedSubmission);
     const html = render(
       <GeneratedUI
-        onSubmitRequest={onSubmitRequest}
         spec={page(
           {
             form: {
@@ -469,7 +574,7 @@ describe("GeneratedUI", () => {
 
     await act(async () => button("File request").click());
 
-    expect(onSubmitRequest).toHaveBeenCalledWith({
+    expect(fileFromPage).toHaveBeenCalledWith({
       title: "Onboard Acme",
       details: "A new vendor for payroll.",
       team: "finance",
@@ -536,7 +641,7 @@ describe("GeneratedUI", () => {
   });
 
   it("clears state an edit removed, and keeps what the spec never held", async () => {
-    const onSubmitRequest = vi.fn();
+    vi.mocked(fileFromPage).mockResolvedValue(failedSubmission);
     const elements = {
       form: {
         type: "Form",
@@ -570,7 +675,6 @@ describe("GeneratedUI", () => {
     } as unknown as Spec["elements"];
     const html = render(
       <GeneratedUI
-        onSubmitRequest={onSubmitRequest}
         spec={page(elements, { form: { title: "Old title" }, team: "it" })}
       />,
     );
@@ -579,13 +683,12 @@ describe("GeneratedUI", () => {
     // The edit moves the title and drops the team.
     render(
       <GeneratedUI
-        onSubmitRequest={onSubmitRequest}
         spec={page(elements, { form: {}, request: { title: "Old title" } })}
       />,
     );
     await act(async () => button("File request").click());
 
-    expect(onSubmitRequest).toHaveBeenCalledWith({
+    expect(fileFromPage).toHaveBeenCalledWith({
       title: undefined,
       team: undefined,
       note: "Typed",
@@ -649,11 +752,166 @@ describe("GeneratedUI", () => {
     expect(html.querySelector("input")!.value).toBe("Typed");
   });
 
-  it("files nothing without a press, even when the page watches a field", async () => {
-    const onSubmitRequest = vi.fn();
+  it("files the form, shows what happened, links the request and clears the fields", async () => {
+    let answer!: (submission: Submission) => void;
+    vi.mocked(fileFromPage).mockReturnValue(
+      new Promise((resolve) => (answer = resolve)),
+    );
+    const html = render(<GeneratedUI spec={requestForm()} />);
+    type(html.querySelector("input")!, "Onboard Northwind");
+    type(html.querySelector("textarea")!, "Tax ID attached.");
+
+    await act(async () => button("File request").click());
+
+    expect(fileFromPage).toHaveBeenCalledWith({
+      title: "Onboard Northwind",
+      details: "Tax ID attached.",
+      team: "finance",
+      priority: "normal",
+    });
+    expect(html.textContent).toContain("Filing the request…");
+    expect(html.querySelector("a")).toBeNull();
+
+    await act(async () =>
+      answer({
+        status: "filed",
+        tone: "success",
+        message: "Filed: Onboard Northwind",
+        link: "/requests/5b1f6a52-8c1e-4d3c-9d1c-2f1c6c4b7a10",
+        errors: {},
+      }),
+    );
+
+    expect(html.textContent).toContain("Filed: Onboard Northwind");
+    expect(html.querySelector("a")?.getAttribute("href")).toBe(
+      "/requests/5b1f6a52-8c1e-4d3c-9d1c-2f1c6c4b7a10",
+    );
+    expect(html.querySelector("input")!.value).toBe("");
+    expect(html.querySelector("textarea")!.value).toBe("");
+  });
+
+  it("files once while a request is on its way", async () => {
+    vi.mocked(fileFromPage).mockReturnValue(new Promise(() => {}));
+    render(<GeneratedUI spec={requestForm()} />);
+
+    await act(async () => button("File request").click());
+    await act(async () => button("File request").click());
+
+    expect(fileFromPage).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows each field's error under it and keeps what was typed", async () => {
+    vi.mocked(fileFromPage).mockResolvedValue({
+      ...failedSubmission,
+      message:
+        "The request wasn't filed. Enter a title. Describe what you need.",
+      errors: { title: "Enter a title.", details: "Describe what you need." },
+    });
+    const html = render(<GeneratedUI spec={requestForm()} />);
+    type(html.querySelector("textarea")!, "Half a thought");
+
+    await act(async () => button("File request").click());
+
+    expect(html.textContent).toContain(
+      "The request wasn't filed. Enter a title. Describe what you need.",
+    );
+    const input = html.querySelector("input")!;
+    expect(input.getAttribute("aria-invalid")).toBe("true");
+    expect(
+      document.getElementById(input.getAttribute("aria-describedby")!)
+        ?.textContent,
+    ).toBe("Enter a title.");
+    expect(html.textContent).toContain("Describe what you need.");
+    expect(html.querySelector("textarea")!.value).toBe("Half a thought");
+    expect(html.querySelector("a")).toBeNull();
+  });
+
+  it("keeps what happened on screen when an edit streams in", async () => {
+    vi.mocked(fileFromPage).mockResolvedValue(failedSubmission);
+    const html = render(<GeneratedUI spec={requestForm()} />);
+    await act(async () => button("File request").click());
+
+    render(<GeneratedUI spec={requestForm({ note: "Edited" })} />);
+
+    expect(html.textContent).toContain(failedSubmission.message);
+  });
+
+  it("hands what happened to onUnshownSubmission only when the page doesn't show it", async () => {
+    vi.mocked(fileFromPage).mockResolvedValue(failedSubmission);
+    const onUnshownSubmission = vi.fn();
+    const shown = requestForm();
+    render(
+      <GeneratedUI spec={shown} onUnshownSubmission={onUnshownSubmission} />,
+    );
+    await act(async () => button("File request").click());
+    expect(onUnshownSubmission).not.toHaveBeenCalled();
+
+    // The same form without the Alert and the Link that show /submission.
+    const elements = Object.fromEntries(
+      Object.entries(shown.elements).filter(
+        ([key]) => key !== "result" && key !== "open",
+      ),
+    );
+    const bare = {
+      ...shown,
+      elements: {
+        ...elements,
+        form: {
+          ...elements.form,
+          children: ["title", "details", "team", "submit"],
+        },
+      },
+    };
+    render(
+      <GeneratedUI spec={bare} onUnshownSubmission={onUnshownSubmission} />,
+    );
+    await act(async () => button("File request").click());
+
+    expect(onUnshownSubmission.mock.calls.map(([s]) => s.status)).toEqual([
+      "filing",
+      "failed",
+    ]);
+  });
+
+  it("draws a Link only to a path on this site", () => {
     const html = render(
       <GeneratedUI
-        onSubmitRequest={onSubmitRequest}
+        spec={page({
+          inside: {
+            type: "Link",
+            props: { text: "Requests", href: "/requests?team=it" },
+            children: [],
+          },
+          ...Object.fromEntries(
+            [
+              "https://evil.example",
+              "//evil.example",
+              "/\\evil.example",
+              "javascript:alert(1)",
+              "/\tevil",
+              null,
+            ].map((href, index) => [
+              `outside${index}`,
+              {
+                type: "Link",
+                props: { text: "Elsewhere", href },
+                children: [],
+              },
+            ]),
+          ),
+        } as unknown as Spec["elements"])}
+      />,
+    );
+
+    expect(
+      [...html.querySelectorAll("a")].map((a) => a.getAttribute("href")),
+    ).toEqual(["/requests?team=it"]);
+    expect(html.textContent).not.toContain("Elsewhere");
+  });
+
+  it("files nothing without a press, even when the page watches a field", async () => {
+    const html = render(
+      <GeneratedUI
         spec={page(
           {
             title: {
@@ -682,7 +940,7 @@ describe("GeneratedUI", () => {
     type(html.querySelector("input")!, "Something else");
     await act(async () => {});
 
-    expect(onSubmitRequest).not.toHaveBeenCalled();
+    expect(fileFromPage).not.toHaveBeenCalled();
   });
 });
 
@@ -748,4 +1006,25 @@ describe("safeSpec", () => {
       repeat: { statePath: "/items", key: "id" },
     });
   });
+});
+
+describe("sitePath", () => {
+  it.each(["/", "/requests", "/requests/5b1f?team=it#top"])(
+    "keeps %j",
+    (href) => expect(sitePath(href)).toBe(href),
+  );
+
+  it.each([
+    "requests",
+    "https://evil.example",
+    "//evil.example",
+    "/\\evil.example",
+    "/ /evil.example",
+    "/\t/evil.example",
+    "/\n/evil.example",
+    "javascript:alert(1)",
+    "",
+    42,
+    null,
+  ])("refuses %j", (href) => expect(sitePath(href)).toBeUndefined());
 });

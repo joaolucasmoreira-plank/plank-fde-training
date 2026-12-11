@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { maxPromptLength } from "@/lib/interface-spec";
-import { fileRequest } from "@/lib/requests/actions";
+import type { Submission } from "@/lib/requests/file-from-page";
 
 /** WorkBot's take on the curriculum's 3 scenarios: a dashboard, an intake form, a timeline. */
 const examples = [
@@ -42,19 +42,19 @@ const errorMessages: Record<string, string> = {
     "WorkBot couldn't read that description. Change it and try again.",
 };
 
-type Notice = { tone: "info" | "error"; text: string; link?: boolean };
+type Notice = { tone: "info" | "error"; text: string; link?: string };
 
 /**
  * Builds a page from a description, through /api/generate, and draws it as
  * it streams in. With a page on screen, a new description changes it; New
- * page starts over. A form on the page files real requests.
+ * page starts over. A form on the page files real requests, and shows what
+ * happened itself; this shows it above the page only when the page doesn't.
  */
 export function Generator() {
   const [prompt, setPrompt] = useState<string>(examples[0].prompt);
   const [notice, setNotice] = useState<Notice | null>(null);
   // A new page gets a new key, so GeneratedUI starts with an empty store.
   const [page, setPage] = useState(0);
-  const filing = useRef(false);
   // The page an edit started from, as JSON, to tell whether any patch came
   // back; null for a new page.
   const sent = useRef<string | null>(null);
@@ -123,31 +123,13 @@ export function Generator() {
     setPrompt("");
   }
 
-  async function submitRequest(params: unknown) {
-    if (filing.current) return;
-    filing.current = true;
-    setNotice({ tone: "info", text: "Filing the request…" });
-    try {
-      const result = await fileRequest(params);
-      if (result.ok) {
-        setNotice({ tone: "info", text: "Request filed.", link: true });
-      } else if (result.formError) {
-        setNotice({ tone: "error", text: result.formError });
-      } else {
-        const problems = Object.values(result.errors ?? {}).join(" ");
-        setNotice({
-          tone: "error",
-          text: `The request wasn't filed. ${problems}`.trim(),
-        });
-      }
-    } catch {
-      setNotice({
-        tone: "error",
-        text: "WorkBot couldn't file the request. Try again.",
-      });
-    } finally {
-      filing.current = false;
-    }
+  // A page with no place for what filing did shows it here instead.
+  function showSubmission(submission: Submission) {
+    setNotice({
+      tone: submission.status === "failed" ? "error" : "info",
+      text: submission.message,
+      link: submission.link ?? undefined,
+    });
   }
 
   return (
@@ -217,8 +199,11 @@ export function Generator() {
             {notice.link ? (
               <>
                 {" "}
-                <Link href="/requests" className="underline underline-offset-4">
-                  See it in Requests
+                <Link
+                  href={notice.link}
+                  className="underline underline-offset-4"
+                >
+                  Open the request
                 </Link>
               </>
             ) : null}
@@ -235,7 +220,7 @@ export function Generator() {
           key={page}
           spec={spec}
           loading={isStreaming}
-          onSubmitRequest={submitRequest}
+          onUnshownSubmission={showSubmission}
         />
       </div>
     </div>

@@ -95,6 +95,11 @@ export const catalog = defineCatalog(schema, {
       description:
         "A highlighted message the reader must not miss, such as a warning, an error or a confirmation. Use it sparingly, once or twice per interface.",
     },
+    Link: {
+      props: z.object({ text, href: maybeText }),
+      description:
+        'A link to another WorkBot page, such as a filed request. href is a path on this site that starts with "/"; anything else shows nothing.',
+    },
     Table: {
       props: z.object({
         caption: maybeText,
@@ -145,27 +150,30 @@ export const catalog = defineCatalog(schema, {
         label: text,
         value: maybeText,
         placeholder: maybeText,
+        error: maybeText,
       }),
       description:
-        "A one-line text field inside a Form, such as a title. Bind its value to state so the submit action can read it.",
+        "A one-line text field inside a Form, such as a title. Bind its value to state so the submit action can read it. error is shown under the field.",
     },
     Textarea: {
       props: z.object({
         label: text,
         value: maybeText,
         placeholder: maybeText,
+        error: maybeText,
       }),
       description:
-        "A multi-line text field inside a Form, for longer answers such as a request's details. Bind its value to state.",
+        "A multi-line text field inside a Form, for longer answers such as a request's details. Bind its value to state. error is shown under the field.",
     },
     Select: {
       props: z.object({
         label: text,
         value: maybeText,
         options: z.array(text),
+        error: maybeText,
       }),
       description:
-        "A choice of one option from a fixed list inside a Form, such as a team or a priority. For a field submit_request reads, list exactly the values it accepts. Bind its value to state.",
+        "A choice of one option from a fixed list inside a Form, such as a team or a priority. For a field submit_request reads, list exactly the values it accepts. Bind its value to state. error is shown under the field.",
     },
     Checkbox: {
       props: z.object({ label: text, checked: z.boolean().nullable() }),
@@ -185,7 +193,7 @@ export const catalog = defineCatalog(schema, {
   actions: {
     submit_request: {
       params: requestInputSchema,
-      description: `Files a new request with WorkBot from a Form. Params: { title: string (1 to 120 characters), details: string (1 to 2000 characters), team: ${choices(teams)}, priority: ${choices(priorities)} }. Pass each field from the state its input is bound to.`,
+      description: `Files a new request with WorkBot from a Form. Params: { title: string (1 to 120 characters), details: string (1 to 2000 characters), team: ${choices(teams)}, priority: ${choices(priorities)} }. Pass each field from the state its input is bound to. What happened is written to state at /submission, for the page to show.`,
     },
   },
 });
@@ -195,6 +203,11 @@ export const catalog = defineCatalog(schema, {
 export const catalogRules = [
   'Send every prop a component lists, including the ones marked with "?". A "?" means the prop may be null, not that it may be left out: use null where there is nothing to show.',
   "Never send empty props ({}) for a component that lists props, whatever the examples above show.",
+  // submit_request writes what happened to /submission (src/lib/requests/
+  // file-from-page.ts), and the page only shows it if the model binds it.
+  'Every Form whose Button runs submit_request shows what happened, right after that Button: an Alert with title { "$state": "/submission/message" }, tone { "$state": "/submission/tone" } and description null, visible { "$state": "/submission/status" }; and a Link with text "Open the request" and href { "$state": "/submission/link" }, visible { "$state": "/submission/status", "eq": "filed" }.',
+  'In that Form, bind the error of each field submit_request reads to { "$state": "/submission/errors/<param>" }, where <param> is the param it fills: title, details, team or priority. Use null for the error of any other field.',
+  "Never put /submission in the state you send: submit_request writes it.",
 ];
 
 // The system prompt for generating an interface: the catalog's prompt plus the

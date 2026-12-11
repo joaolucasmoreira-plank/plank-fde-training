@@ -1,5 +1,6 @@
 import { connection } from "next/server";
 
+import { requestProperties, track } from "@/lib/analytics";
 import { currentUser } from "@/lib/auth";
 import { databaseUnavailable, reasonOf } from "@/lib/db";
 import { invalid, readJson } from "@/lib/json-body";
@@ -105,6 +106,9 @@ export async function POST(request: Request) {
 
   const created = await withDatabase(() => createRequest(parsed.data));
   if (!created.ok) return created.response;
+  // Counted in the intake funnel like the request form's, since generated
+  // pages file through here.
+  await track("request_submitted", requestProperties(created.value));
 
   return Response.json(
     { request: created.value } satisfies PostRequestsResponse,

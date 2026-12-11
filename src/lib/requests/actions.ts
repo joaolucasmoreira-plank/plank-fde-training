@@ -146,33 +146,6 @@ export async function submitRequest(
   redirect("/requests");
 }
 
-/** What fileRequest gives back to a generated form. */
-export type FileRequestResult =
-  | { ok: true }
-  | {
-      ok: false;
-      /** One message per field that failed. */
-      errors?: Partial<Record<Field, string>>;
-      /** A problem with the whole form, such as too many requests lately. */
-      formError?: string;
-    };
-
-/**
- * Files a request from a form on a generated page (the submit_request
- * action), with the same checks, limit and tracking as the request form. The
- * params come from the page, which a model wrote, so they are checked like
- * any other input. Stays on the page instead of opening the list.
- */
-export async function fileRequest(params: unknown): Promise<FileRequestResult> {
-  const user = await requireUser("/dashboards");
-  const parsed = parseRequest(params);
-  if (!parsed.ok) return { ok: false, errors: parsed.errors };
-
-  const filed = await file(user.email, parsed.input, {});
-  if (!filed.ok) return { ok: false, formError: filed.state.formError };
-  return { ok: true };
-}
-
 /**
  * Saves new title, details, team and priority for a request, then opens it.
  * Meant to be bound to the request's id for the edit form. Its status and
