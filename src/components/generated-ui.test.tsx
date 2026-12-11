@@ -790,6 +790,77 @@ describe("GeneratedUI", () => {
     expect(html.querySelector("textarea")!.value).toBe("");
   });
 
+  it("clears only the filed form's fields, and keeps what was typed while it filed", async () => {
+    let answer!: (submission: Submission) => void;
+    vi.mocked(fileFromPage).mockReturnValue(
+      new Promise((resolve) => (answer = resolve)),
+    );
+    const form = requestForm();
+    const html = render(
+      <GeneratedUI
+        spec={{
+          ...form,
+          elements: {
+            ...form.elements,
+            page: {
+              ...form.elements.page,
+              children: [...form.elements.page.children!, "other", "fileOther"],
+            },
+            // A second form, with its own Button.
+            fileOther: {
+              type: "Button",
+              props: { label: "File other", variant: "primary" },
+              on: {
+                press: {
+                  action: "submit_request",
+                  params: { title: { $state: "/other/title" } },
+                },
+              },
+              children: [],
+            },
+            other: {
+              type: "Input",
+              props: {
+                label: "Other form's title",
+                value: { $bindState: "/other/title" },
+                placeholder: null,
+                error: null,
+              },
+              children: [],
+            },
+          } as unknown as Spec["elements"],
+        }}
+      />,
+    );
+    const field = (label: string) => {
+      const found = [...html.querySelectorAll("label")].find(
+        (element) => element.textContent === label,
+      );
+      return document.getElementById(found!.htmlFor) as HTMLInputElement;
+    };
+    const title = field("Title");
+    const other = field("Other form's title");
+    type(title, "Onboard Northwind");
+    type(html.querySelector("textarea")!, "Tax ID attached.");
+    type(other, "Something else");
+
+    await act(async () => button("File request").click());
+    type(html.querySelector("textarea")!, "Typed while filing");
+    await act(async () =>
+      answer({
+        status: "filed",
+        tone: "success",
+        message: "Filed: Onboard Northwind",
+        link: "/requests/5b1f6a52-8c1e-4d3c-9d1c-2f1c6c4b7a10",
+        errors: {},
+      }),
+    );
+
+    expect(title.value).toBe("");
+    expect(html.querySelector("textarea")!.value).toBe("Typed while filing");
+    expect(other.value).toBe("Something else");
+  });
+
   it("files once while a request is on its way", async () => {
     vi.mocked(fileFromPage).mockReturnValue(new Promise(() => {}));
     render(<GeneratedUI spec={requestForm()} />);
@@ -872,6 +943,44 @@ describe("GeneratedUI", () => {
       "failed",
     ]);
   });
+
+  it.each([
+    [
+      "hidden by a condition of its own",
+      { visible: { $state: "/never" } },
+      null,
+    ],
+    ["left out of its parent", {}, ["title", "details", "team", "submit"]],
+  ])(
+    "hands what happened to onUnshownSubmission when the result is %s",
+    async (_, change, children) => {
+      vi.mocked(fileFromPage).mockResolvedValue(failedSubmission);
+      const onUnshownSubmission = vi.fn();
+      const form = requestForm();
+      const elements = form.elements as Record<
+        string,
+        Spec["elements"][string]
+      >;
+      const spec = {
+        ...form,
+        elements: {
+          ...elements,
+          result: { ...elements.result, ...change },
+          form: {
+            ...elements.form,
+            children: children ?? elements.form.children,
+          },
+        },
+      } as Spec;
+      render(
+        <GeneratedUI spec={spec} onUnshownSubmission={onUnshownSubmission} />,
+      );
+
+      await act(async () => button("File request").click());
+
+      expect(onUnshownSubmission).toHaveBeenLastCalledWith(failedSubmission);
+    },
+  );
 
   it("draws a Link only to a path on this site", () => {
     const html = render(

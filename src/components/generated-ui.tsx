@@ -735,28 +735,75 @@ function leaves(
 }
 
 /**
- * Whether the page shows what filing a request did: it reads the message.
- * Field errors alone don't say a request was filed.
+ * Whether the page shows what filing a request did: an element that reads
+ * /submission/message is drawn, reached from the root through children, with
+ * no visible condition on the way but the catalog's own, on the element
+ * itself. An element an edit hid or left out of its parent doesn't count, so
+ * the result shows above the page instead. Field errors alone don't say a
+ * request was filed.
  */
 function showsSubmission(spec: Spec) {
-  return JSON.stringify(spec.elements).includes('"/submission/message"');
+  const catalogVisible = JSON.stringify({ $state: "/submission/status" });
+  const seen = new Set<string>();
+  const shows = (key: string): boolean => {
+    const element = spec.elements[key];
+    if (!element || seen.has(key)) return false;
+    seen.add(key);
+    const reads = JSON.stringify(element.props ?? {}).includes(
+      '"/submission/message"',
+    );
+    const visible =
+      element.visible === undefined ? null : JSON.stringify(element.visible);
+    if (reads) return visible === null || visible === catalogVisible;
+    if (visible !== null) return false;
+    return (element.children ?? []).some(shows);
+  };
+  return shows(spec.root);
 }
 
+/** The press param that names the Button pressed; the request never gets it. */
+const pressedButton = "__button";
+
 /**
- * The state paths submit_request reads, from each Button that runs it: the
- * fields to reset once a request is filed.
+ * The spec with each Button that runs submit_request naming itself in its
+ * params, so the handler knows which form was filed. It overwrites any value
+ * the model put there.
  */
-function submittedPaths(spec: Spec) {
-  const paths = new Set<string>();
-  for (const element of Object.values(spec.elements)) {
-    const params = (
-      element.on as { press?: { params?: Record<string, unknown> } } | undefined
-    )?.press?.params;
-    for (const value of Object.values(params ?? {})) {
-      const ref = value as { $state?: unknown; $bindState?: unknown } | null;
-      const path = ref?.$state ?? ref?.$bindState;
-      if (typeof path === "string") paths.add(path);
-    }
+function tagButtons(spec: Spec): Spec {
+  const elements = Object.fromEntries(
+    Object.entries(spec.elements).map(([key, element]) => {
+      const press = (
+        element.on as { press?: { params?: Record<string, unknown> } }
+      )?.press;
+      if (!press) return [key, element];
+      return [
+        key,
+        {
+          ...element,
+          on: {
+            press: {
+              ...press,
+              params: { ...press.params, [pressedButton]: key },
+            },
+          },
+        },
+      ];
+    }),
+  );
+  return { ...spec, elements } as Spec;
+}
+
+/** The state paths one Button's submit_request reads: its form's fields. */
+function buttonPaths(spec: Spec, button: unknown) {
+  const element = typeof button === "string" ? spec.elements[button] : null;
+  const params = (
+    element?.on as { press?: { params?: Record<string, unknown> } } | undefined
+  )?.press?.params;
+  const paths: string[] = [];
+  for (const value of Object.values(params ?? {})) {
+    const ref = value as { $state?: unknown; $bindState?: unknown } | null;
+    const path = ref?.$state ?? ref?.$bindState;
+    if (typeof path === "string") paths.push(path);
   }
   return paths;
 }
@@ -766,7 +813,7 @@ function submittedPaths(spec: Spec) {
  * exists inside the provider, so this sits inside it and hands them to its
  * own ActionProvider. submit_request files the request through
  * fileFromPage, writes each step to /submission for the page to show, and
- * resets the fields it read once the request is filed.
+ * resets the pressed form's fields once the request is filed.
  */
 function Actions({
   spec,
@@ -794,17 +841,28 @@ function Actions({
         store.set("/submission", submission);
         if (spec && !showsSubmission(spec)) onUnshownSubmission?.(submission);
       };
+      const { [pressedButton]: button, ...values } = params;
+      // The pressed form's fields and what they held when it was sent.
+      const sent = new Map(
+        buttonPaths(
+          latest.current.spec ?? { root: "", elements: {} },
+          button,
+        ).map((path) => [path, JSON.stringify(latest.current.store.get(path))]),
+      );
       try {
         show(filing);
-        const submission = await fileFromPage(params);
+        const submission = await fileFromPage(values);
         const { store, spec } = latest.current;
         if (submission.status === "filed" && spec) {
+          // Only the fields still holding what was sent: text typed while
+          // the request was on its way stays.
           const initial = leaves(spec.state ?? {}, "");
           const reset: Record<string, unknown> = {};
-          for (const path of submittedPaths(spec)) {
-            const value = initial.get(path);
+          for (const [path, value] of sent) {
+            if (JSON.stringify(store.get(path)) !== value) continue;
+            const start = initial.get(path);
             reset[path] =
-              value === undefined ? undefined : structuredClone(value);
+              start === undefined ? undefined : structuredClone(start);
           }
           store.update(reset);
         }
@@ -862,7 +920,10 @@ export function GeneratedUI({
     if (Object.keys(changed).length > 0) store.update(changed);
   }, [spec, store]);
 
-  const shown = useMemo(() => (spec ? safeSpec(spec) : null), [spec]);
+  const shown = useMemo(
+    () => (spec ? tagButtons(safeSpec(spec)) : null),
+    [spec],
+  );
 
   return (
     <JSONUIProvider registry={registry} store={store}>
