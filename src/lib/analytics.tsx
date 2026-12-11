@@ -1,12 +1,12 @@
 import "server-only";
 
-import { cookies, headers } from "next/headers";
+import { headers } from "next/headers";
 import { after, connection } from "next/server";
 import { Suspense } from "react";
 
 import { config, type PostHog } from "@/lib/config";
 import type { Priority, Status, Team, WorkRequest } from "@/lib/requests/model";
-import { isVisitorId, VISITOR_COOKIE } from "@/lib/visitor";
+import { visitorId } from "@/lib/visitor";
 
 /**
  * Every event and the properties it carries. Properties name records (ids)
@@ -61,9 +61,9 @@ export async function track<E extends EventName>(
   // Read the cookie first, even without a key: it makes a page that tracks
   // render on each visit, never once at build time, whatever the build's
   // environment held. And inside `after`, a Server Component can't read it.
-  const visitor = (await cookies()).get(VISITOR_COOKIE)?.value;
+  const visitor = await visitorId();
   const posthog = config.posthog;
-  if (!posthog || !isVisitorId(visitor)) return;
+  if (!posthog || !visitor) return;
 
   const timestamp = new Date().toISOString();
   after(() => send(posthog, { event, visitor, properties, timestamp }));

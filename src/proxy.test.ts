@@ -3,7 +3,7 @@ import { unstable_doesMiddlewareMatch } from "next/experimental/testing/server";
 import { describe, expect, it } from "vitest";
 
 import { policySlugs } from "@/lib/policy-slugs";
-import { isVisitorId } from "@/lib/visitor";
+import { isVisitorId } from "@/lib/visitor-cookie";
 
 import { config, proxy } from "./proxy";
 

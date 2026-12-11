@@ -2,7 +2,7 @@ import { type NextRequest, NextResponse } from "next/server";
 
 import { isGuardedPath, SESSION_COOKIE, signInUrl } from "@/lib/auth-paths";
 import { isPolicySlug } from "@/lib/policy-slugs";
-import { isVisitorId, VISITOR_COOKIE } from "@/lib/visitor";
+import { isVisitorId, VISITOR_COOKIE } from "@/lib/visitor-cookie";
 
 export const config = {
   // Pages and the Server Actions they post to. Not the API, Next.js's own

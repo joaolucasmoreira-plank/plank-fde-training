@@ -1,13 +1,17 @@
-// Shared by src/proxy.ts, which sets the cookie, and src/lib/analytics.tsx,
-// which reads it. No server-only import: the proxy runs apart from the app.
+import "server-only";
 
-/** The cookie holding a visitor's random id, which analytics events carry. */
-export const VISITOR_COOKIE = "visitor";
+import { cookies } from "next/headers";
 
-/** A visitor id is a random UUID, never anything a person typed. */
-export function isVisitorId(value: string | undefined): value is string {
-  return (
-    value !== undefined &&
-    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(value)
-  );
+import { isVisitorId, VISITOR_COOKIE } from "@/lib/visitor-cookie";
+
+/**
+ * The visitor id of the request being served: the browser this visit comes
+ * from, which analytics follows through the intake funnel. Undefined without
+ * the cookie, as for an API call (src/proxy.ts sets it on pages only), or
+ * when it doesn't hold an id. It names a browser, not a person: who is asking
+ * is askerId() (src/lib/asker.ts).
+ */
+export async function visitorId(): Promise<string | undefined> {
+  const value = (await cookies()).get(VISITOR_COOKIE)?.value;
+  return isVisitorId(value) ? value : undefined;
 }
