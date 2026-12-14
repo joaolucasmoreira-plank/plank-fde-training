@@ -18,7 +18,13 @@ import type { Tool, ToolCall } from "./tools.ts";
  * One question and its reply, with the model that answered and what each of
  * its requests used: one, or more when the model called tools.
  */
-export type Turn = { provider: string; model: Model; usage: Usage[] };
+export type Turn = {
+  provider: string;
+  model: Model;
+  usage: Usage[];
+  /** What it cost, when the caller was billed a price of its own, such as one with cache reads. */
+  dollars?: number;
+};
 
 /** What a conversation has used so far. */
 export type Cost = {
@@ -165,9 +171,16 @@ export class Session {
   /**
    * Counts a request made outside the conversation, such as one of a
    * research chain's, in cost(). It adds nothing to the messages or turns.
+   * `dollars` is what it cost when that is known, such as the Agent SDK's
+   * price for a run's requests; without it, the model's price is used.
    */
-  record(model: Model, usage: Usage, provider = this.provider.name): void {
-    this.#recorded.push({ provider, model, usage: [usage] });
+  record(
+    model: Model,
+    usage: Usage,
+    provider = this.provider.name,
+    dollars?: number,
+  ): void {
+    this.#recorded.push({ provider, model, usage: [usage], dollars });
   }
 
   /**
@@ -206,8 +219,9 @@ export class Session {
       for (const usage of turn.usage) {
         inputTokens += usage.inputTokens;
         outputTokens += usage.outputTokens;
-        dollars += requestCost(model, usage);
+        if (turn.dollars === undefined) dollars += requestCost(model, usage);
       }
+      dollars += turn.dollars ?? 0;
     }
     return { inputTokens, outputTokens, dollars };
   }

@@ -566,9 +566,24 @@ describe("/reply", () => {
     trace: [],
     dollars: 0.0343,
     usage: [
-      { model: "claude-haiku-5-5", inputTokens: 1000, outputTokens: 100 },
-      { model: "claude-sonnet-5-5", inputTokens: 2000, outputTokens: 200 },
-      { model: "an-internal-model", inputTokens: 5, outputTokens: 5 },
+      {
+        model: "claude-haiku-5-5",
+        inputTokens: 1000,
+        outputTokens: 100,
+        dollars: 0.0011,
+      },
+      {
+        model: "claude-sonnet-5-5",
+        inputTokens: 2000,
+        outputTokens: 200,
+        dollars: 0.0222,
+      },
+      {
+        model: "an-internal-model",
+        inputTokens: 5,
+        outputTokens: 5,
+        dollars: 0.0001,
+      },
     ],
   };
 
@@ -582,10 +597,10 @@ describe("/reply", () => {
     ).toBe(reply);
     expect(run).toHaveBeenCalledWith("Can I refund $250?", { onTrace });
     expect(session.turns).toEqual([]);
-    expect(session.cost()).toMatchObject({
-      inputTokens: 3000,
-      outputTokens: 300,
-    });
+    expect(session.cost().inputTokens).toBe(3000);
+    expect(session.cost().outputTokens).toBe(300);
+    // The SDK's dollars for each known model, not the session's own price.
+    expect(session.cost().dollars).toBeCloseTo(0.0233, 10);
   });
 
   it("shows a handoff, a block and a tool call on one line each, and how the reply ended", () => {

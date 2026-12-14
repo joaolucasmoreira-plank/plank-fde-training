@@ -11,6 +11,7 @@ import {
   query,
   tool as sdkTool,
   type AgentDefinition,
+  type ModelUsage,
   type Options,
   type SDKResultMessage,
 } from "@anthropic-ai/claude-agent-sdk";
@@ -21,10 +22,11 @@ import { anthropicModels } from "./models.ts";
 import { loadPolicies, type Policy } from "./policies.ts";
 import {
   agentTool,
+  createGuardrail,
   createRecorder,
   createRevisionGate,
+  createSources,
   foreground,
-  guardrail,
   noFacts,
   orchestrator,
   type TraceEntry,
@@ -68,9 +70,15 @@ function toSdkTool(tool: Tool) {
   );
 }
 
-/** The in-process MCP server named knowledge, with both knowledge base tools. */
-export function knowledgeMcpServer(policies: readonly Policy[]) {
-  const tools = knowledgeTools(policies);
+/**
+ * The in-process MCP server named knowledge, with both knowledge base tools.
+ * `onSource` hears each policy a search returns or the researcher reads.
+ */
+export function knowledgeMcpServer(
+  policies: readonly Policy[],
+  onSource?: (slug: string) => void,
+) {
+  const tools = knowledgeTools(policies, onSource, onSource);
   return {
     server: createSdkMcpServer({
       name: knowledgeServer,
@@ -87,7 +95,7 @@ Call search_knowledge_base with the question first, then read_policy on each pol
 Answer with the facts that bear on the question and nothing else: no greeting, heading or summary. Write one fact per line, each ending with the slug of the policy it came from in brackets, such as:
 Refunds are issued within 14 days of the return arriving [customer-refunds]
 
-Use only what a policy you read says. If no policy covers the question, answer exactly ${noFacts}.`;
+Use only what a policy you found or read says, and cite only those. If no policy covers the question, answer exactly ${noFacts}.`;
 
 export const writerPrompt = `You write the reply to a person's question about the company's policies.
 
@@ -114,7 +122,7 @@ export const orchestratorPrompt = `You run a reply pipeline that answers a perso
 
 1. Run researcher with the question. It answers with facts, each with its source in brackets, or ${noFacts}.
 2. Run writer with the question and the researcher's facts.
-3. Run editor with the question, the facts and the writer's draft.
+3. Run editor with the question, the facts and the writer's latest draft, word for word.
 4. If the editor answers REVISE, run writer again with the question, the facts, its last draft and the editor's numbered edits, then run editor again on the new draft. Send a draft back at most 2 times.
 
 If a run comes back blocked, do what the reason says and run that agent again.
@@ -178,12 +186,29 @@ export function replyOutcome(text: string): {
   return { status: "unfinished", text: trimmed };
 }
 
-/** What each model of a run used. */
+/** What each model of a run used: its tokens, cache reads and writes included, and its dollars. */
 export type ReplyUsage = {
   model: string;
   inputTokens: number;
   outputTokens: number;
+  dollars: number;
 }[];
+
+/**
+ * Each model's usage as the SDK reports it: its tokens as they were sent,
+ * and its dollars as the SDK priced each request.
+ */
+export function replyUsage(modelUsage: Record<string, ModelUsage>): ReplyUsage {
+  return Object.entries(modelUsage).map(([model, used]) => ({
+    model,
+    inputTokens:
+      used.inputTokens +
+      used.cacheCreationInputTokens +
+      used.cacheReadInputTokens,
+    outputTokens: used.outputTokens,
+    dollars: used.costUSD,
+  }));
+}
 
 export type Reply = {
   status: ReplyStatus;
@@ -209,9 +234,10 @@ export function replyOptions(
   policies: readonly Policy[],
   recorder: Pick<ReturnType<typeof createRecorder>, "record" | "watch">,
   revisions: Pick<ReturnType<typeof createRevisionGate>, "gate" | "watch">,
+  sources: ReturnType<typeof createSources>,
   abortController: AbortController,
 ): Options {
-  const knowledge = knowledgeMcpServer(policies);
+  const knowledge = knowledgeMcpServer(policies, sources.found);
   return {
     agent: orchestrator,
     agents: replyAgents(knowledge.tools),
@@ -231,14 +257,21 @@ export function replyOptions(
       PreToolUse: [
         {
           matcher: agentTool,
-          hooks: [recorder.watch(foreground), recorder.watch(revisions.gate)],
+          hooks: [
+            recorder.watch(foreground),
+            recorder.watch(revisions.gate),
+            sources.start,
+          ],
         },
         { hooks: [recorder.record] },
       ],
       PostToolUse: [
         {
           matcher: agentTool,
-          hooks: [recorder.watch(guardrail), revisions.watch],
+          hooks: [
+            recorder.watch(createGuardrail(sources.has)),
+            revisions.watch,
+          ],
         },
         { hooks: [recorder.record] },
       ],
@@ -255,11 +288,14 @@ export async function runReply(
   question: string,
   { policies = loadPolicies(), signal, onTrace }: ReplyOptions = {},
 ): Promise<Reply> {
+  // Cancelled before it started: an abort event already sent won't come again.
+  if (signal?.aborted) return cancelled([]);
   if (config.anthropicApiKey === undefined) {
     throw new Error("The reply pipeline needs ANTHROPIC_API_KEY.");
   }
   const recorder = createRecorder(undefined, onTrace);
   const revisions = createRevisionGate();
+  const sources = createSources();
   const abortController = new AbortController();
   const timer = setTimeout(() => abortController.abort(), replyLimits.ms);
   const stop = () => abortController.abort();
@@ -269,7 +305,13 @@ export async function runReply(
   try {
     for await (const message of query({
       prompt: question,
-      options: replyOptions(policies, recorder, revisions, abortController),
+      options: replyOptions(
+        policies,
+        recorder,
+        revisions,
+        sources,
+        abortController,
+      ),
     })) {
       if (message.type === "result") result = message;
     }
@@ -277,11 +319,10 @@ export async function runReply(
     if (!abortController.signal.aborted) throw error;
     // Stopped by the time limit or the caller: what ran so far is in the
     // trace, but the SDK reports no cost for a run it didn't finish.
+    if (signal?.aborted) return cancelled(recorder.trace);
     return {
       status: "unfinished",
-      text: signal?.aborted
-        ? "The run was cancelled before a reply was approved."
-        : `The run took over ${replyLimits.ms / 60_000} minutes and stopped before a reply was approved.`,
+      text: `The run took over ${replyLimits.ms / 60_000} minutes and stopped before a reply was approved.`,
       trace: recorder.trace,
       dollars: 0,
       usage: [],
@@ -294,17 +335,6 @@ export async function runReply(
   if (result === undefined) {
     throw new Error("The reply pipeline ended without a result.");
   }
-  const usage = Object.entries(result.modelUsage).map(([model, used]) => ({
-    model,
-    // Counted at the input price, as the session prices every request: a
-    // cache write costs 1.25 times as much, a cache read a tenth.
-    inputTokens: Math.round(
-      used.inputTokens +
-        used.cacheCreationInputTokens * 1.25 +
-        used.cacheReadInputTokens * 0.1,
-    ),
-    outputTokens: used.outputTokens,
-  }));
   let outcome: { status: ReplyStatus; text: string } =
     result.subtype === "success" && !result.is_error
       ? replyOutcome(result.result)
@@ -312,14 +342,27 @@ export async function runReply(
           status: "unfinished",
           text: `The pipeline stopped (${result.subtype}) before a reply was approved.`,
         };
-  // APPROVED stands only when the editor approved the last draft.
-  if (outcome.status === "approved" && !revisions.approved()) {
-    outcome = { status: "not_approved", text: outcome.text };
+  // APPROVED stands only when the editor approved the latest draft, and the
+  // reply is that draft as the writer wrote it, not the orchestrator's copy.
+  if (outcome.status === "approved") {
+    const approved = revisions.approved() ? revisions.draft() : undefined;
+    outcome =
+      approved === undefined
+        ? { status: "not_approved", text: outcome.text }
+        : { status: "approved", text: approved };
   }
   return {
     ...outcome,
     trace: recorder.trace,
     dollars: result.total_cost_usd,
-    usage,
+    usage: replyUsage(result.modelUsage),
   };
 }
+
+const cancelled = (trace: TraceEntry[]): Reply => ({
+  status: "unfinished",
+  text: "The run was cancelled before a reply was approved.",
+  trace,
+  dollars: 0,
+  usage: [],
+});

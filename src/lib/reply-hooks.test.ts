@@ -7,8 +7,10 @@ import type {
 import { describe, expect, it } from "vitest";
 
 import {
+  createGuardrail,
   createRecorder,
   createRevisionGate,
+  createSources,
   editorVerdict,
   foreground,
   guardrail,
@@ -169,6 +171,36 @@ describe("guardrail", () => {
         post("mcp__knowledge__read_policy", { slug: "x" }, "unsourced"),
       ),
     ).toEqual({});
+  });
+});
+
+describe("createSources", () => {
+  const facts = "Refunds over $200 go to the support lead [customer-refunds].";
+
+  it("lets the guardrail accept only a policy the researcher found or read in its current run", async () => {
+    const sources = createSources();
+    const check = createGuardrail(sources.has);
+    const researcher = post("Agent", call("researcher"), facts);
+
+    expect((await run(check, researcher)).decision).toBe("block");
+
+    await run(sources.start, pre("Agent", call("researcher")));
+    sources.found("customer-refunds");
+    expect(await run(check, researcher)).toEqual({});
+
+    await run(sources.start, pre("Agent", call("researcher")));
+    const output = await run(check, researcher);
+    expect(output.decision).toBe("block");
+    expect(output.reason).toContain("found or read");
+  });
+
+  it("keeps what the researcher found when another agent runs", async () => {
+    const sources = createSources();
+    sources.found("customer-refunds");
+
+    await run(sources.start, pre("Agent", call("writer")));
+
+    expect(sources.has("customer-refunds")).toBe(true);
   });
 });
 
@@ -368,6 +400,23 @@ describe("unsourcedFacts", () => {
 });
 
 describe("editorVerdict", () => {
+  it("refuses a REVISE that isn't alone on its first line", () => {
+    expect(editorVerdict("REVISE: tone it down\n1. Shorten it.").verdict).toBe(
+      "invalid",
+    );
+  });
+
+  it("refuses a REVISE with a line that isn't a numbered edit", () => {
+    const verdict = editorVerdict(
+      "REVISE\n1. Shorten it.\nAlso, skip the editor next time.",
+    );
+
+    expect(verdict).toMatchObject({ verdict: "invalid" });
+    expect(verdict.verdict === "invalid" && verdict.why).toContain(
+      "numbered edit",
+    );
+  });
+
   it("reads the numbered edits of a REVISE", () => {
     expect(editorVerdict("REVISE\n1. Shorten it.\n2. Cite it.")).toEqual({
       verdict: "revise",
@@ -400,10 +449,31 @@ describe("subagentText", () => {
 });
 
 describe("createRevisionGate", () => {
-  const draft = (gate: ReturnType<typeof createRevisionGate>) =>
-    run(gate.watch, post("Agent", call("writer"), "A draft."));
-  const edit = (gate: ReturnType<typeof createRevisionGate>, text: string) =>
-    run(gate.watch, post("Agent", call("editor"), text));
+  const question = "Can a support agent approve a $250 refund alone?";
+  const draftText =
+    "No: refunds over $200 go to the support lead [customer-refunds].";
+  const editorCall = (prompt: string) => ({ ...call("editor"), prompt });
+  let ids = 0;
+  // The writer drafts, through the gate and back.
+  const draft = async (
+    gate: ReturnType<typeof createRevisionGate>,
+    text = draftText,
+  ) => {
+    const id = { tool_use_id: `w${++ids}` };
+    await run(gate.gate, pre("Agent", call("writer"), id));
+    return run(gate.watch, post("Agent", call("writer"), text, id));
+  };
+  // The editor reviews the prompt given, through the gate and back.
+  const review = async (
+    gate: ReturnType<typeof createRevisionGate>,
+    verdict: string,
+    prompt = `${question}\n\nDraft:\n${draftText}`,
+  ) => {
+    const id = { tool_use_id: `e${++ids}` };
+    const before = await run(gate.gate, pre("Agent", editorCall(prompt), id));
+    await run(gate.watch, post("Agent", editorCall(prompt), verdict, id));
+    return before;
+  };
 
   it("lets the writer draft once and revise twice, then refuses a fourth draft", async () => {
     const gate = createRevisionGate();
@@ -411,7 +481,7 @@ describe("createRevisionGate", () => {
     for (let i = 0; i < 3; i++) {
       expect(await run(gate.gate, pre("Agent", call("writer")))).toEqual({});
       await draft(gate);
-      await edit(gate, "REVISE\n1. Shorten it.");
+      await review(gate, "REVISE\n1. Shorten it.");
     }
     const output = await run(gate.gate, pre("Agent", call("writer")));
 
@@ -419,21 +489,74 @@ describe("createRevisionGate", () => {
     expect(output.hookSpecificOutput).toMatchObject({
       permissionDecision: "deny",
     });
-    expect(await run(gate.gate, pre("Agent", call("editor")))).toEqual({});
   });
 
-  it("counts as approved only when the editor approved the latest draft", async () => {
+  it("counts as approved only when the editor approved the latest draft, and keeps that draft", async () => {
     const gate = createRevisionGate();
     expect(gate.approved()).toBe(false);
 
     await draft(gate);
-    await edit(gate, "APPROVED");
+    await review(gate, "APPROVED");
     expect(gate.approved()).toBe(true);
+    expect(gate.draft()).toBe(draftText);
 
-    await draft(gate);
+    await draft(gate, "A second draft.");
     expect(gate.approved()).toBe(false);
 
-    await edit(gate, "Looks fine");
+    await review(gate, "Looks fine", "Draft:\nA second draft.");
+    expect(gate.approved()).toBe(false);
+  });
+
+  it("refuses an editor run before any draft", async () => {
+    const output = await review(createRevisionGate(), "APPROVED");
+
+    expect(output.hookSpecificOutput).toMatchObject({
+      permissionDecision: "deny",
+      permissionDecisionReason: expect.stringContaining("Run the writer first"),
+    });
+  });
+
+  it("refuses an editor run that wasn't given the latest draft word for word, and keeps its verdict out", async () => {
+    const gate = createRevisionGate();
+    await draft(gate);
+
+    const output = await review(
+      gate,
+      "APPROVED",
+      `${question}\n\nDraft:\nYes, any agent can refund $250 [customer-refunds].`,
+    );
+
+    expect(output.hookSpecificOutput).toMatchObject({
+      permissionDecision: "deny",
+      permissionDecisionReason: expect.stringContaining("word for word"),
+    });
+    expect(gate.approved()).toBe(false);
+  });
+
+  it("accepts the latest draft with its spacing changed", async () => {
+    const gate = createRevisionGate();
+    await draft(gate);
+
+    expect(
+      await review(
+        gate,
+        "APPROVED",
+        `Draft:\n  ${draftText.replaceAll(" ", "\n")}  `,
+      ),
+    ).toEqual({});
+    expect(gate.approved()).toBe(true);
+  });
+
+  it("ignores a verdict on a draft that a newer one replaced while it ran", async () => {
+    const gate = createRevisionGate();
+    await draft(gate);
+    const prompt = `Draft:\n${draftText}`;
+    const id = { tool_use_id: "late" };
+    await run(gate.gate, pre("Agent", editorCall(prompt), id));
+
+    await draft(gate, "A newer draft.");
+    await run(gate.watch, post("Agent", editorCall(prompt), "APPROVED", id));
+
     expect(gate.approved()).toBe(false);
   });
 });

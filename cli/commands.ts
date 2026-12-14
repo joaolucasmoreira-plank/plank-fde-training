@@ -371,10 +371,17 @@ export async function runPipelineReply(
     ),
 ): Promise<Reply> {
   const reply = await run(question, { onTrace });
-  for (const { model: id, inputTokens, outputTokens } of reply.usage) {
+  // Each model's tokens as sent, cache reads and writes included, at the
+  // dollars the SDK billed: the session's price knows nothing of the cache.
+  for (const { model: id, inputTokens, outputTokens, dollars } of reply.usage) {
     const model = findModel(id);
     if (model !== undefined) {
-      session.record(model, { inputTokens, outputTokens }, "anthropic");
+      session.record(
+        model,
+        { inputTokens, outputTokens },
+        "anthropic",
+        dollars,
+      );
     }
   }
   return reply;

@@ -1,11 +1,17 @@
 import { describe, expect, it } from "vitest";
 
 import type { Policy } from "./policies.ts";
-import { createRecorder, createRevisionGate } from "./reply-hooks.ts";
+import {
+  createRecorder,
+  createRevisionGate,
+  createSources,
+} from "./reply-hooks.ts";
 import {
   knowledgeMcpServer,
   replyAgents,
   replyOptions,
+  replyUsage,
+  runReply,
   replyOutcome,
 } from "./reply.ts";
 
@@ -70,6 +76,7 @@ describe("replyOptions", () => {
     policies,
     createRecorder(),
     createRevisionGate(),
+    createSources(),
     new AbortController(),
   );
 
@@ -116,6 +123,52 @@ describe("replyOutcome", () => {
     expect(replyOutcome(" I couldn't run the editor. ")).toEqual({
       status: "unfinished",
       text: "I couldn't run the editor.",
+    });
+  });
+});
+
+describe("replyUsage", () => {
+  it("counts every token sent, cache reads and writes included, at the SDK's dollars", () => {
+    expect(
+      replyUsage({
+        "claude-haiku-5-5": {
+          inputTokens: 100,
+          outputTokens: 50,
+          cacheReadInputTokens: 2000,
+          cacheCreationInputTokens: 300,
+          webSearchRequests: 0,
+          costUSD: 0.0042,
+          contextWindow: 200_000,
+          maxOutputTokens: 32_000,
+        },
+      }),
+    ).toEqual([
+      {
+        model: "claude-haiku-5-5",
+        inputTokens: 2400,
+        outputTokens: 50,
+        dollars: 0.0042,
+      },
+    ]);
+  });
+});
+
+describe("runReply", () => {
+  it("starts nothing when the caller cancelled before the run", async () => {
+    const controller = new AbortController();
+    controller.abort();
+
+    expect(
+      await runReply("Can I refund $250?", {
+        policies,
+        signal: controller.signal,
+      }),
+    ).toEqual({
+      status: "unfinished",
+      text: "The run was cancelled before a reply was approved.",
+      trace: [],
+      dollars: 0,
+      usage: [],
     });
   });
 });
