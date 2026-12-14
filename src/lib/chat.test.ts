@@ -1,6 +1,6 @@
 import { simulateReadableStream, type UIMessage } from "ai";
 import { MockLanguageModelV4 } from "ai/test";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
 import {
@@ -17,6 +17,19 @@ import { anthropicModels } from "./models";
 import { maxRounds } from "./providers";
 import { systemPrompt } from "./system-prompt";
 import { registeredTools, tool } from "./tools";
+
+// readPage fetches through undici, not the global fetch, so its fetch is
+// replaced here to keep the tests offline.
+const undiciFetch = vi.hoisted(() => vi.fn());
+vi.mock("undici", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("undici")>()),
+  fetch: undiciFetch,
+}));
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  undiciFetch.mockReset();
+});
 
 // One part of what a model streams, as the fake model takes it.
 type Chunk =
@@ -153,6 +166,138 @@ describe("chatTools", () => {
     );
 
     expect(run).toHaveBeenCalledWith({}, { signal });
+  });
+});
+
+describe("chatTools' read_url", () => {
+  const options = { toolCallId: "1", messages: [], context: undefined };
+
+  function readWith(conversation: UIMessage[], braveSearchApiKey = null) {
+    const tools = chatTools(
+      registeredTools({ braveSearchApiKey }),
+      conversation,
+    );
+    return (url: string) => tools.read_url.execute!({ url }, options);
+  }
+
+  function page(text: string) {
+    undiciFetch.mockImplementation(
+      async () =>
+        new Response(`<p>${text}</p>`, {
+          headers: { "content-type": "text/html" },
+        }),
+    );
+  }
+
+  const refused = "Read only links the user wrote";
+
+  it("reads a link the user wrote, with punctuation after it", async () => {
+    page("Refunds");
+    const read = readWith([
+      {
+        id: "m1",
+        role: "user",
+        parts: [
+          {
+            type: "text",
+            text: "Summarise https://example.com/refunds, please.",
+          },
+        ],
+      },
+    ]);
+
+    await expect(read("https://example.com/refunds")).resolves.toBe("Refunds");
+  });
+
+  it("refuses a link the user didn't write, or one with data added", async () => {
+    const read = readWith([
+      {
+        id: "m1",
+        role: "user",
+        parts: [{ type: "text", text: "Read https://example.com/refunds" }],
+      },
+    ]);
+
+    await expect(read("https://attacker.example/")).rejects.toThrow(refused);
+    await expect(
+      read("https://example.com/refunds?d=what%20WorkBot%20remembers"),
+    ).rejects.toThrow(refused);
+    expect(undiciFetch).not.toHaveBeenCalled();
+  });
+
+  it("refuses a link only the assistant wrote", async () => {
+    const read = readWith([
+      {
+        id: "m1",
+        role: "user",
+        parts: [{ type: "text", text: "Where are the refund rules?" }],
+      },
+      {
+        id: "m2",
+        role: "assistant",
+        parts: [{ type: "text", text: "See https://example.com/refunds." }],
+      },
+      { id: "m3", role: "user", parts: [{ type: "text", text: "Read it." }] },
+    ]);
+
+    await expect(read("https://example.com/refunds")).rejects.toThrow(refused);
+  });
+
+  it("reads a link web_search found in an earlier reply", async () => {
+    page("Found");
+    const read = readWith([
+      {
+        id: "m1",
+        role: "user",
+        parts: [{ type: "text", text: "Search for refund rules." }],
+      },
+      {
+        id: "m2",
+        role: "assistant",
+        parts: [
+          {
+            type: "tool-web_search",
+            toolCallId: "s1",
+            state: "output-available",
+            input: { query: "refund rules" },
+            output: JSON.stringify([
+              { title: "T", url: "https://example.com/found", snippet: "S" },
+            ]),
+          },
+        ],
+      },
+      { id: "m3", role: "user", parts: [{ type: "text", text: "Read it." }] },
+    ]);
+
+    await expect(read("https://example.com/found")).resolves.toBe("Found");
+  });
+
+  it("reads a link web_search found earlier in this reply", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        Response.json({
+          web: {
+            results: [
+              { title: "T", url: "https://example.com/new", description: "S" },
+            ],
+          },
+        }),
+      ),
+    );
+    page("New");
+    const tools = chatTools(
+      registeredTools({ braveSearchApiKey: "BSA-test" }),
+      [{ id: "m1", role: "user", parts: [{ type: "text", text: "Search." }] }],
+    );
+
+    await expect(
+      tools.read_url.execute!({ url: "https://example.com/new" }, options),
+    ).rejects.toThrow(refused);
+    await tools.web_search.execute!({ query: "refunds" }, options);
+    await expect(
+      tools.read_url.execute!({ url: "https://example.com/new" }, options),
+    ).resolves.toBe("New");
   });
 });
 

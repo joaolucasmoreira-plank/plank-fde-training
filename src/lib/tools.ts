@@ -68,6 +68,89 @@ export const readUrl = tool({
   run: ({ url }, { signal } = {}) => readPage(url, { signal }),
 });
 
+/**
+ * The http and https links in a text, without the punctuation that may end a
+ * sentence after them, such as the comma in "read https://example.com/a, then"
+ * or the bracket in "(see https://example.com/a)". A bracket the link opened
+ * itself, as in https://en.wikipedia.org/wiki/Foo_(bar), stays.
+ */
+export function linksIn(text: string): string[] {
+  return (
+    text.match(/https?:\/\/[^\s<>"`。、，；：！？（）「」『』【】]+/g) ?? []
+  )
+    .filter((link) => link.length <= maxLinkLength)
+    .map(trimEnd);
+}
+
+/** Longer links are left out: servers and browsers seldom take more. */
+export const maxLinkLength = 2048;
+
+const sentenceEnd = new Set([".", ",", ";", ":", "!", "?", "'"]);
+
+/** A link without the sentence's punctuation after it, in one pass. */
+function trimEnd(link: string): string {
+  const count = (char: string) => link.split(char).length - 1;
+  const unopened = {
+    ")": count(")") - count("("),
+    "]": count("]") - count("["),
+  };
+  let end = link.length;
+  for (; end > 0; end--) {
+    const last = link[end - 1];
+    if (last === ")" || last === "]") {
+      // A closing bracket the link didn't open is the sentence's.
+      if (unopened[last] <= 0) break;
+      unopened[last]--;
+    } else if (!sentenceEnd.has(last)) {
+      break;
+    }
+  }
+  return link.slice(0, end);
+}
+
+/**
+ * A link in the one form two links are compared in: the host's case, a
+ * trailing slash and the fragment don't count. Undefined for what isn't an
+ * http or https URL.
+ */
+export function sameLink(link: string): string | undefined {
+  let url: URL;
+  try {
+    url = new URL(link);
+  } catch {
+    return undefined;
+  }
+  if (url.protocol !== "http:" && url.protocol !== "https:") return undefined;
+  url.hash = "";
+  if (url.pathname.length > 1 && url.pathname.endsWith("/")) {
+    url.pathname = url.pathname.slice(0, -1);
+  }
+  return url.href;
+}
+
+/**
+ * read_url that reads only the links in `allowed`, each in sameLink's form.
+ * The caller may add to the set while the tool is in use. A page that tells
+ * the model to read a URL of its own, with the conversation in its query,
+ * can't make it fetch that URL.
+ */
+export function limitedReadUrl(allowed: ReadonlySet<string>) {
+  return tool({
+    ...readUrl,
+    description:
+      "Reads a web page and returns its text. It reads only links the user wrote in this conversation or that web_search found in it. Call it when the user gives you a link, or for a search result you want to read in full.",
+    run: async (input, context) => {
+      const link = sameLink(input.url);
+      if (link === undefined || !allowed.has(link)) {
+        throw new Error(
+          "Read only links the user wrote in this conversation or that web_search found in it. Ask the user for the link.",
+        );
+      }
+      return readUrl.run(input, context);
+    },
+  });
+}
+
 export const saveNoteTool = tool({
   name: "save_note",
   description:

@@ -25,7 +25,14 @@ import type { Exchange } from "./memory.ts";
 import { anthropicModels } from "./models.ts";
 import { maxRounds } from "./providers.ts";
 import { systemPrompt } from "./system-prompt.ts";
-import { registeredTools, type Tool } from "./tools.ts";
+import {
+  limitedReadUrl,
+  linksIn,
+  readUrl,
+  registeredTools,
+  sameLink,
+  type Tool,
+} from "./tools.ts";
 import type { Issue } from "./json-body.ts";
 
 /**
@@ -45,11 +52,53 @@ const leftOut = new Set(["save_note"]);
  * The tools the chat offers, from the same definitions as the terminal's:
  * each keeps its description, its input schema and what it runs. A tool that
  * throws hands its error to the model, as in the terminal.
+ *
+ * read_url reads only links from `conversation`: those in the user's own
+ * messages and those web_search found, in earlier replies or this one. Links
+ * the model wrote, or that came from a page it read, are refused, so a page
+ * can't send the conversation out in a URL of its own. Pass the full checked
+ * conversation, not a shortened one, so links in its summed-up middle count.
  */
-export function chatTools(tools: readonly Tool[] = registeredTools()): ToolSet {
+export function chatTools(
+  tools: readonly Tool[] = registeredTools(),
+  conversation: readonly UIMessage[] = [],
+): ToolSet {
+  const allowed = new Set<string>();
+  const allow = (links: string[]) => {
+    for (const link of links) {
+      const same = sameLink(link);
+      if (same !== undefined) allowed.add(same);
+    }
+  };
+  for (const message of conversation) {
+    for (const part of message.parts) {
+      if (message.role === "user" && part.type === "text") {
+        allow(linksIn(part.text));
+      }
+      if (
+        part.type === `tool-${searchName}` &&
+        part.state === "output-available"
+      ) {
+        allow(searchLinks(part.output));
+      }
+    }
+  }
+
   return Object.fromEntries(
     tools
       .filter(({ name }) => !leftOut.has(name))
+      .map((definition): Tool => {
+        if (definition.name === readUrl.name) return limitedReadUrl(allowed);
+        if (definition.name !== searchName) return definition;
+        return {
+          ...definition,
+          run: async (input, context) => {
+            const results = await definition.run(input, context);
+            allow(searchLinks(results));
+            return results;
+          },
+        };
+      })
       .map((definition) => [
         definition.name,
         tool({
@@ -59,6 +108,28 @@ export function chatTools(tools: readonly Tool[] = registeredTools()): ToolSet {
             definition.run(input, { signal: abortSignal }),
         }),
       ]),
+  );
+}
+
+const searchName = "web_search";
+
+/** The URLs in web_search's answer, the JSON list of results it returns. */
+function searchLinks(output: unknown): string[] {
+  if (typeof output !== "string") return [];
+  let results: unknown;
+  try {
+    results = JSON.parse(output);
+  } catch {
+    return [];
+  }
+  if (!Array.isArray(results)) return [];
+  return results.flatMap((result: unknown) =>
+    typeof result === "object" &&
+    result !== null &&
+    "url" in result &&
+    typeof result.url === "string"
+      ? [result.url]
+      : [],
   );
 }
 
