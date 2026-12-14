@@ -14,6 +14,7 @@ import { databaseUnavailable, reasonOf } from "@/lib/db";
 import { invalid, readJson } from "@/lib/json-body";
 import { learnFrom, memoryNote, recall, type Exchange } from "@/lib/memory";
 import { chatReplyLimit, takeRateLimit } from "@/lib/rate-limit";
+import { registeredTools } from "@/lib/tools";
 
 import {
   PostChatRequest,
@@ -84,9 +85,11 @@ export async function POST(request: Request) {
   const parsed = PostChatRequest.safeParse(json.body);
   if (!parsed.success) return invalid(parsed.error.issues);
 
-  const tools = chatTools();
-  const checked = await checkMessages(parsed.data.messages, tools);
+  const checked = await checkMessages(parsed.data.messages, chatTools());
   if (!checked.ok) return invalid(checked.issues);
+
+  // read_url reads only links from this conversation, in full.
+  const tools = chatTools(registeredTools(), checked.messages);
 
   // Forget everything from here on also covers what this exchange teaches.
   const startedAt = new Date();
