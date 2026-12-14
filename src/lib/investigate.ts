@@ -19,7 +19,8 @@ import {
   type Stopped,
 } from "./agent.ts";
 import { config } from "./config.ts";
-import { loadPolicies, searchPolicies, type Policy } from "./policies.ts";
+import { knowledgeTools } from "./knowledge-tools.ts";
+import { loadPolicies, type Policy } from "./policies.ts";
 import { readUrl, tool, webSearch, type Tool } from "./tools.ts";
 import type { SearchResult } from "./web.ts";
 
@@ -157,49 +158,10 @@ function investigationTools(
   findings: Finding[],
   braveSearchApiKey: string | null | undefined,
 ): Tool[] {
-  const slugs = policies.map(({ slug }) => slug);
   // The policies and pages read in full, which findings may cite.
   const read = new Set<string>();
   // The pages read_url may read: those web_search found and the question names.
   const found = new Set(question.match(/https?:\/\/[^\s<>"')\]]+/g) ?? []);
-
-  const searchKnowledgeBase = tool({
-    name: "search_knowledge_base",
-    description:
-      "Searches the company's policies for a question's words. Returns the policies that mention them, best match first, each with its slug, title and the lines that matched. Call it first, before any other source.",
-    input: z.object({
-      question: z
-        .string()
-        .min(1)
-        .describe("The question, or the words to look for."),
-    }),
-    run: async ({ question }) => {
-      const matches = searchPolicies(question, policies);
-      if (matches.length === 0) {
-        return `No policy mentions those words. Try other words. The policies are: ${slugs.join(", ")}.`;
-      }
-      return JSON.stringify(matches);
-    },
-  });
-
-  const readPolicy = tool({
-    name: "read_policy",
-    description:
-      "Reads one policy in full, by the slug search_knowledge_base gave. Call it before relying on a policy: the search shows only the lines that matched.",
-    input: z.object({
-      slug: z.string().describe("The policy's slug, such as customer-refunds."),
-    }),
-    run: async ({ slug }) => {
-      const policy = policies.find((p) => p.slug === slug);
-      if (policy === undefined) {
-        throw new Error(
-          `No policy "${slug}". The policies are: ${slugs.join(", ")}.`,
-        );
-      }
-      read.add(policy.slug);
-      return `# ${policy.title}\nOwner: ${policy.owner}. Updated ${policy.updated}.\n\n${policy.body}`;
-    },
-  });
 
   const saveFinding = tool({
     name: "save_finding",
@@ -254,7 +216,10 @@ function investigationTools(
     },
   });
 
-  const tools: Tool[] = [searchKnowledgeBase, readPolicy, saveFinding];
+  const tools: Tool[] = [
+    ...knowledgeTools(policies, (slug) => read.add(slug)),
+    saveFinding,
+  ];
   if (braveSearchApiKey) {
     const search = webSearch(braveSearchApiKey);
     tools.push(
