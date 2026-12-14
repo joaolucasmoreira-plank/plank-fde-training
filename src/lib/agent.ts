@@ -1,0 +1,186 @@
+/*
+The agent loop: runs one task with a model and tools until the model answers,
+calls the tool that ends the task, or runs out of steps, dollars or time.
+Each step is one model call through the AI SDK; the loop runs the tools
+itself, with the same definitions the terminal and chat use, so a tool that
+fails, a call to a tool it wasn't given and input a schema rejects all reach
+the model as error results instead of ending the run. It imports by relative
+path, so the terminal or a script can run an agent outside Next.js.
+*/
+
+import {
+  generateText,
+  tool as sdkTool,
+  type LanguageModel,
+  type ModelMessage,
+  type ToolSet,
+} from "ai";
+
+import { findModel, requestCost } from "./models.ts";
+import { runTool, type Tool, type ToolCall } from "./tools.ts";
+
+/** How far a run may go: model calls, dollars spent and milliseconds. */
+export type AgentLimits = { steps: number; dollars: number; time: number };
+
+/** The limits a run gets for any the caller leaves out: 15 steps, $1 and 5 minutes. */
+export const defaultLimits: AgentLimits = {
+  steps: 15,
+  dollars: 1,
+  time: 5 * 60_000,
+};
+
+/** A tool call once it has run, with the id the model gave it. */
+export type AgentToolCall = ToolCall & { id: string };
+
+/** What a run reports while it goes, so the caller can show it live. */
+export type AgentEvents = {
+  /** The model's words in a step that also calls tools. */
+  thought?(text: string): void;
+  /** Each tool call after it runs, in the order the model made them. */
+  tool?(call: AgentToolCall): void;
+};
+
+/**
+ * Why a run ended: the model answered in text, the done tool ran, or the
+ * steps, dollars or time ran out.
+ */
+export type Stopped = "answered" | "done" | "steps" | "dollars" | "time";
+
+export type AgentResult = {
+  stopped: Stopped;
+  /** The model's text, when it answered without calling a tool. */
+  answer?: string;
+  /** The done tool's input, as its schema parsed it, when it ran. */
+  done?: unknown;
+  /** The conversation: the task, then every reply and tool message. */
+  messages: ModelMessage[];
+  /** The model calls made. */
+  steps: number;
+  usage: { inputTokens: number; outputTokens: number; dollars: number };
+};
+
+export type AgentOptions = {
+  /** A model from models.ts, so the run can be priced. */
+  model: Exclude<LanguageModel, string>;
+  system: string;
+  task: string;
+  tools: readonly Tool[];
+  /** The name of the tool that ends the task: one of `tools`. */
+  done: string;
+  limits?: Partial<AgentLimits>;
+  on?: AgentEvents;
+};
+
+/**
+ * Runs a task to its end. Throws only for a mistake in the call, such as a
+ * model with no price or a done tool that isn't in `tools`, or when the model
+ * call fails for a reason other than the time limit.
+ */
+export async function runAgent({
+  model,
+  system,
+  task,
+  tools,
+  done,
+  limits,
+  on = {},
+}: AgentOptions): Promise<AgentResult> {
+  const priced = findModel(model.modelId);
+  if (priced === undefined) {
+    throw new Error(`No price for model "${model.modelId}" in models.ts.`);
+  }
+  const doneTool = tools.find((tool) => tool.name === done);
+  if (doneTool === undefined) {
+    throw new Error(`The done tool "${done}" isn't one of the tools.`);
+  }
+  const limit = { ...defaultLimits, ...limits };
+
+  const toolSet: ToolSet = Object.fromEntries(
+    tools.map((definition) => [
+      definition.name,
+      // No execute: the loop runs each call itself.
+      sdkTool({
+        description: definition.description,
+        inputSchema: definition.input,
+      }),
+    ]),
+  );
+
+  const messages: ModelMessage[] = [{ role: "user", content: task }];
+  const usage = { inputTokens: 0, outputTokens: 0, dollars: 0 };
+  const deadline = Date.now() + limit.time;
+  let steps = 0;
+  const end = (stopped: Stopped, rest: Partial<AgentResult> = {}) => ({
+    stopped,
+    ...rest,
+    messages,
+    steps,
+    usage,
+  });
+
+  while (true) {
+    if (steps >= limit.steps) return end("steps");
+    if (usage.dollars >= limit.dollars) return end("dollars");
+    const left = deadline - Date.now();
+    if (left <= 0) return end("time");
+
+    const timeout = AbortSignal.timeout(left);
+    let step;
+    try {
+      step = await generateText({
+        model,
+        system,
+        messages,
+        tools: toolSet,
+        abortSignal: timeout,
+      });
+    } catch (error) {
+      if (timeout.aborted) return end("time");
+      throw error;
+    }
+    steps += 1;
+
+    const used = {
+      inputTokens: step.usage.inputTokens ?? 0,
+      outputTokens: step.usage.outputTokens ?? 0,
+    };
+    usage.inputTokens += used.inputTokens;
+    usage.outputTokens += used.outputTokens;
+    usage.dollars += requestCost(priced, used);
+    // The AI SDK answers an invalid call itself, in a tool message of its
+    // own: leave that out, so the step's one tool message is the loop's.
+    messages.push(
+      ...step.response.messages.filter(({ role }) => role !== "tool"),
+    );
+
+    if (step.toolCalls.length === 0) {
+      return end("answered", { answer: step.text });
+    }
+    if (step.text.trim() !== "") on.thought?.(step.text);
+
+    let finished: { input: unknown } | undefined;
+    const results = [];
+    for (const call of step.toolCalls) {
+      const ran: AgentToolCall = {
+        id: call.toolCallId,
+        ...(await runTool(tools, call.toolName, call.input)),
+      };
+      on.tool?.(ran);
+      results.push({
+        type: "tool-result" as const,
+        toolCallId: ran.id,
+        toolName: ran.name,
+        output: ran.failed
+          ? { type: "error-text" as const, value: ran.result }
+          : { type: "text" as const, value: ran.result },
+      });
+      if (ran.name === done && !ran.failed) {
+        // As the tool ran it: with the schema's defaults and transforms.
+        finished ??= { input: doneTool.input.parse(ran.input) };
+      }
+    }
+    messages.push({ role: "tool", content: results });
+
+    if (finished !== undefined) return end("done", { done: finished.input });
+  }
+}

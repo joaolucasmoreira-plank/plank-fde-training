@@ -10,6 +10,7 @@ import type {
   Reply,
   Usage,
 } from "./providers.ts";
+import { requestCost } from "./models.ts";
 import { systemPrompt } from "./system-prompt.ts";
 import type { Tool, ToolCall } from "./tools.ts";
 
@@ -205,15 +206,7 @@ export class Session {
       for (const usage of turn.usage) {
         inputTokens += usage.inputTokens;
         outputTokens += usage.outputTokens;
-        const price =
-          model.longPrompt !== undefined &&
-          usage.inputTokens > model.longPrompt.over
-            ? model.longPrompt.price
-            : model.price;
-        dollars +=
-          (usage.inputTokens * price.input +
-            usage.outputTokens * price.output) /
-          1_000_000;
+        dollars += requestCost(model, usage);
       }
     }
     return { inputTokens, outputTokens, dollars };
