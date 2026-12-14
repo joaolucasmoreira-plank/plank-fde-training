@@ -4,6 +4,14 @@
 
 import { parseArgs } from "node:util";
 
+import type { AgentToolCall } from "../src/lib/agent.ts";
+import {
+  agentModel,
+  investigate,
+  type InvestigateOptions,
+  type Investigation,
+} from "../src/lib/investigate.ts";
+
 import {
   efforts,
   maxRounds,
@@ -142,6 +150,7 @@ export const help = `Commands:
   /system                     show the system prompt
   /system <text>              replace the system prompt
   /research <question>        answer from the policies and the web, citing each fact
+  /investigate <question>     run the investigation agent, ending with a report and its findings
   /cost                       tokens and dollars so far
   /help                       this list
   /exit                       leave the chat (Ctrl+D or Ctrl+C work too)
@@ -152,14 +161,20 @@ only, --max-tokens to both. After /model switches provider, a flag it doesn't
 take is left out.`;
 
 /**
- * What a command prints, and whether the chat should end. For /research, the
- * question for the chat to research: the chain streams, so the chat runs it.
+ * What a command prints, and whether the chat should end. For /research and
+ * /investigate, the question for the chat to run: each shows its steps as
+ * they happen, so the chat runs it.
  */
 export type CommandResult = {
   output: string;
   exit?: boolean;
   research?: string;
+  investigate?: string;
 };
+
+/** What /investigate says on a provider the agent loop can't run. */
+export const investigateOnAnthropic =
+  "/investigate runs on Anthropic. Switch with /model anthropic claude-haiku-5-5";
 
 /** Runs one slash command against the session. */
 export function runCommand(
@@ -181,6 +196,14 @@ export function runCommand(
     case "/research":
       if (rest === "") return { output: "Usage: /research <question>" };
       return { output: "", research: rest };
+    case "/investigate":
+      if (rest === "") return { output: "Usage: /investigate <question>" };
+      // The agent loop runs on the AI SDK, which reaches Qwen only through
+      // the terminal's own Ollama client.
+      if (session.provider !== providers.anthropic) {
+        return { output: investigateOnAnthropic };
+      }
+      return { output: "", investigate: rest };
     case "/cost":
       return { output: cost(session) };
     case "/help":
@@ -276,17 +299,58 @@ export function runResearch(
   );
 }
 
-/** A tool call as the chat shows it: the tool's name and input and, when it failed, why. */
-export function describeCall(call: ToolCall): string {
+/** What the chat shows while an investigation runs. */
+export type InvestigationOutput = {
+  thought(text: string): void;
+  tool(call: AgentToolCall): void;
+};
+
+/**
+ * Investigates a question with the session's model, one of Anthropic's, as
+ * runCommand checks, counting each model call in the session's cost as it
+ * answers, even when a later one fails. The report stays out of the
+ * conversation. Tests pass a model of their own.
+ */
+export function runInvestigation(
+  question: string,
+  session: Session,
+  output: InvestigationOutput,
+  options: Partial<
+    Pick<InvestigateOptions, "model" | "braveSearchApiKey" | "policies">
+  > = {},
+): Promise<Investigation> {
+  const { provider, model } = session;
+  return investigate(question, {
+    model: agentModel(model.id),
+    ...options,
+    on: {
+      thought: output.thought,
+      tool: output.tool,
+      spend: (usage) => session.record(model, usage, provider.name),
+    },
+  });
+}
+
+/** An investigation's steps, tokens and dollars, said after its report. */
+export function investigationLine({ steps, usage }: Investigation): string {
+  return `${steps} ${steps === 1 ? "step" : "steps"}, ${usage.inputTokens} tokens in, ${usage.outputTokens} out, $${usage.dollars.toFixed(4)}`;
+}
+
+/**
+ * A tool call as the chat shows it: the tool's name and input and, when it
+ * failed, why. Input is cut at `inputLength` characters, 160 for an
+ * investigation, whose calls carry whole findings and reports.
+ */
+export function describeCall(call: ToolCall, inputLength = 200): string {
   const failure = call.failed ? ` failed: ${shown(call.result)}` : "";
-  const input = shown(JSON.stringify(call.input) ?? "{}");
+  const input = shown(JSON.stringify(call.input) ?? "{}", inputLength);
   return `${printable(call.name)} ${input}${failure}`;
 }
 
 // At most a line's worth, so a long note or error doesn't fill the screen.
-function shown(text: string): string {
+function shown(text: string, length = 200): string {
   const line = printable(text);
-  return line.length > 200 ? `${line.slice(0, 199)}…` : line;
+  return line.length > length ? `${line.slice(0, length - 1)}…` : line;
 }
 
 // The model chooses a call's name, and a failure can quote its input: control

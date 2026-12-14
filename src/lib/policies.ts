@@ -119,3 +119,67 @@ export function listPolicies(): PolicySummary[] {
 export function getPolicy(slug: string): Policy | null {
   return loadPolicies().find((policy) => policy.slug === slug) ?? null;
 }
+
+/** A policy that matches a question, with the lines that matched. */
+export type PolicyMatch = {
+  slug: string;
+  title: string;
+  /** Each matching line once, plus 3 for each question word in the title. */
+  score: number;
+  lines: string[];
+};
+
+// Words nearly every question and policy has, which would match any line.
+const commonWords = new Set(
+  (
+    "a about after all also am an and any are as at be been before but by can " +
+    "could did do does for from get got had has have how i if in into is it " +
+    "its me my no not of on or our should so than that the their them then " +
+    "there these they this to up us was we were what when where which while " +
+    "who why will with without would you your"
+  ).split(" "),
+);
+
+/**
+ * A text's words, as search compares them: lower case, without common words,
+ * and with a trailing "s" dropped, so "refund" matches "refunds".
+ */
+function searchWords(text: string): Set<string> {
+  const words = text.toLowerCase().match(/[a-z0-9]+/g) ?? [];
+  return new Set(
+    words
+      .filter((word) => !commonWords.has(word))
+      .map((word) =>
+        word.length > 3 && word.endsWith("s") ? word.slice(0, -1) : word,
+      ),
+  );
+}
+
+/**
+ * The policies that mention the question's words, best first, each with the
+ * lines that matched. Plain word matching: the policies are few and short.
+ */
+export function searchPolicies(
+  question: string,
+  policies: readonly Policy[] = loadPolicies(),
+): PolicyMatch[] {
+  const asked = searchWords(question);
+  const mentions = (text: string) =>
+    [...searchWords(text)].filter((word) => asked.has(word)).length;
+
+  return policies
+    .map((policy) => {
+      const lines = policy.body
+        .split("\n")
+        .map((line) => line.trim())
+        .filter((line) => line !== "" && mentions(line) > 0);
+      return {
+        slug: policy.slug,
+        title: policy.title,
+        score: lines.length + 3 * mentions(policy.title),
+        lines,
+      };
+    })
+    .filter((match) => match.score > 0)
+    .sort((a, b) => b.score - a.score || a.title.localeCompare(b.title));
+}

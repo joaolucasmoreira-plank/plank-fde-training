@@ -1,3 +1,4 @@
+import { MockLanguageModelV4 } from "ai/test";
 import { describe, expect, it, vi } from "vitest";
 
 import type { Option, Provider } from "../src/lib/providers";
@@ -7,9 +8,12 @@ import {
   describeCall,
   FlagError,
   help,
+  investigateOnAnthropic,
+  investigationLine,
   parseFlags,
   printable,
   runCommand,
+  runInvestigation,
   runResearch,
   stopNote,
 } from "./commands";
@@ -345,6 +349,117 @@ describe("/research", () => {
   });
 });
 
+describe("/investigate", () => {
+  it("hands the chat the question, or says how to ask one, and is in /help", () => {
+    const session = new Session({ provider: providers.anthropic });
+
+    expect(
+      runCommand("/investigate  Can I refund $250?  ", session, providers),
+    ).toEqual({ output: "", investigate: "Can I refund $250?" });
+    expect(runCommand("/investigate", session, providers)).toEqual({
+      output: "Usage: /investigate <question>",
+    });
+    expect(help).toContain("/investigate <question>");
+  });
+
+  it("asks to switch to Anthropic on another provider", () => {
+    const session = new Session({ provider: providers.other });
+
+    expect(
+      runCommand("/investigate Can I refund $250?", session, providers),
+    ).toEqual({
+      output: investigateOnAnthropic,
+    });
+    expect(investigateOnAnthropic).toBe(
+      "/investigate runs on Anthropic. Switch with /model anthropic claude-haiku-5-5",
+    );
+  });
+
+  it("counts every model call in /cost, keeping the run out of the conversation", async () => {
+    const usage = {
+      inputTokens: {
+        total: 1000,
+        noCache: 1000,
+        cacheRead: undefined,
+        cacheWrite: undefined,
+      },
+      outputTokens: { total: 100, text: 100, reasoning: undefined },
+    };
+    const replies = [
+      [
+        { type: "text" as const, text: "Searching." },
+        {
+          type: "tool-call" as const,
+          toolCallId: "c1",
+          toolName: "search_knowledge_base",
+          input: JSON.stringify({ question: "refund" }),
+        },
+      ],
+      [
+        {
+          type: "tool-call" as const,
+          toolCallId: "c2",
+          toolName: "read_policy",
+          input: JSON.stringify({ slug: "customer-refunds" }),
+        },
+        {
+          type: "tool-call" as const,
+          toolCallId: "c3",
+          toolName: "save_finding",
+          input: JSON.stringify({
+            text: "Agents refund up to $200 per order.",
+            source: "customer-refunds",
+          }),
+        },
+      ],
+      [
+        {
+          type: "tool-call" as const,
+          toolCallId: "c4",
+          toolName: "write_report",
+          input: JSON.stringify({ report: "Up to $200." }),
+        },
+      ],
+    ];
+    const model = new MockLanguageModelV4({
+      modelId: "claude-haiku-5-5",
+      doGenerate: async () => ({
+        content: replies.shift()!,
+        finishReason: { unified: "tool-calls", raw: undefined },
+        usage,
+        warnings: [],
+      }),
+    });
+    const session = new Session({ provider: providers.anthropic });
+    const shown: string[] = [];
+
+    const result = await runInvestigation(
+      "Can I refund $250?",
+      session,
+      {
+        thought: (text) => shown.push(text),
+        tool: (call) => shown.push(describeCall(call, 160)),
+      },
+      { model, braveSearchApiKey: null },
+    );
+
+    expect(shown[0]).toBe("Searching.");
+    expect(shown[1]).toBe('search_knowledge_base {"question":"refund"}');
+    expect(result.stopped).toBe("done");
+    expect(result.text).toBe(
+      "Up to $200.\n\nFindings:\n- Agents refund up to $200 per order. [customer-refunds: Customer refunds (Support, updated 2026-06-30)]",
+    );
+    expect(session.messages).toEqual([]);
+    // 3 calls, each 1000 × $1 + 100 × $5 per million tokens at the session's price.
+    expect(runCommand("/cost", session, providers).output).toBe(
+      "0 turns: 3000 input tokens, 300 output tokens, $0.0045",
+    );
+    expect(investigationLine(result)).toMatch(
+      /^3 steps, 3000 tokens in, 300 out, \$\d+\.\d{4}$/,
+    );
+  });
+});
+
 describe("describeCall", () => {
   it("shows the tool's name and input, and why it failed", () => {
     expect(
@@ -383,6 +498,21 @@ describe("describeCall", () => {
         failed: false,
       }),
     ).toBe("calculator {}");
+  });
+
+  it("cuts the input at the length it is given", () => {
+    const line = describeCall(
+      {
+        name: "save_finding",
+        input: { text: "x".repeat(500) },
+        result: "Saved finding 1.",
+        failed: false,
+      },
+      160,
+    );
+    expect(line).toBe(
+      `save_finding ${`{"text":"${"x".repeat(500)}"}`.slice(0, 159)}…`,
+    );
   });
 
   it("escapes control characters the model put in the name or the failure", () => {

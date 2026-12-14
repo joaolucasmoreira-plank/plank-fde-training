@@ -1,6 +1,6 @@
 // WorkBot's chat in the terminal: a conversation with a model that keeps its
 // history, with slash commands to switch models, change the system prompt,
-// research a question and see the cost.
+// research or investigate a question and see the cost.
 //
 //   pnpm chat [--provider anthropic|qwen] [--model <id>] [--effort low|medium|high]
 //             [--temperature <0-2>] [--max-tokens <n>]
@@ -21,9 +21,11 @@ import type { ToolCall } from "../src/lib/tools.ts";
 import {
   describeCall,
   FlagError,
+  investigationLine,
   parseFlags,
   printable,
   runCommand,
+  runInvestigation,
   runResearch,
   stopNote,
   type Providers,
@@ -80,6 +82,8 @@ for await (const line of input) {
     const result = runCommand(text, session, providers);
     if (result.research !== undefined) {
       await research(result.research);
+    } else if (result.investigate !== undefined) {
+      await investigation(result.investigate);
     } else {
       console.log(result.output);
       if (result.exit) process.exit(0);
@@ -135,6 +139,24 @@ async function research(question: string): Promise<void> {
     });
     process.stdout.write("\n");
     if (stop !== "done") console.log(dim(stopNote(stop)));
+  } catch (error) {
+    console.error(`\nError: ${printable((error as Error).message)}`);
+  }
+}
+
+// Runs /investigate: the agent's words and each tool call dimmed as they
+// happen, then the report with its findings, and the run's steps and cost.
+// The chat goes on whether it succeeds or fails.
+async function investigation(question: string): Promise<void> {
+  process.stdout.write("\n");
+  try {
+    const result = await runInvestigation(question, session, {
+      thought: (text) => console.log(dim(printable(text, { keepLines: true }))),
+      tool: (call) => console.log(dim(describeCall(call, 160))),
+    });
+    // The report and findings can quote a web page.
+    console.log(`\nworkbot> ${printable(result.text, { keepLines: true })}`);
+    console.log(dim(investigationLine(result)));
   } catch (error) {
     console.error(`\nError: ${printable((error as Error).message)}`);
   }

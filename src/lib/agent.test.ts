@@ -554,7 +554,7 @@ describe("runAgent", () => {
     ]);
   });
 
-  it("reports the model's words and each tool call in order", async () => {
+  it("reports each call's tokens, the model's words and each tool call in order", async () => {
     const model = scripted(
       reply([
         say("Let me check the policy."),
@@ -572,10 +572,12 @@ describe("runAgent", () => {
       on: {
         thought: (text) => events.push(["thought", text]),
         tool: (c) => events.push(["tool", c]),
+        spend: (used) => events.push(["spend", used]),
       },
     });
 
     expect(events).toEqual([
+      ["spend", { inputTokens: 10, outputTokens: 5 }],
       ["thought", "Let me check the policy."],
       [
         "tool",
@@ -597,6 +599,7 @@ describe("runAgent", () => {
           failed: true,
         },
       ],
+      ["spend", { inputTokens: 10, outputTokens: 5 }],
       ["thought", "Writing it up."],
       [
         "tool",
@@ -609,6 +612,26 @@ describe("runAgent", () => {
         },
       ],
     ]);
+  });
+
+  it("reports a call's tokens even when a later call fails", async () => {
+    let calls = 0;
+    const model = new MockLanguageModelV4({
+      modelId: "claude-haiku-5-5",
+      doGenerate: async () => {
+        calls += 1;
+        if (calls === 1) {
+          return reply([call("c1", "lookup", { topic: "vacation" })]);
+        }
+        throw new Error("The API is down.");
+      },
+    });
+    const spent: unknown[] = [];
+
+    await expect(
+      run(model, { on: { spend: (used) => spent.push(used) } }),
+    ).rejects.toThrow("The API is down.");
+    expect(spent).toEqual([{ inputTokens: 10, outputTokens: 5 }]);
   });
 
   it("throws before calling a model it can't price", async () => {
