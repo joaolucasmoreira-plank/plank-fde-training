@@ -11,8 +11,14 @@ import { tool, type Tool } from "./tools.ts";
 const slugList = (policies: readonly Policy[]) =>
   policies.map(({ slug }) => slug).join(", ");
 
-/** search_knowledge_base: the policies that mention a question's words. */
-export function searchKnowledgeBase(policies: readonly Policy[]) {
+/**
+ * search_knowledge_base: the policies that mention a question's words.
+ * `onFound` hears the slug of each policy a search returns.
+ */
+export function searchKnowledgeBase(
+  policies: readonly Policy[],
+  onFound?: (slug: string) => void,
+) {
   return tool({
     name: "search_knowledge_base",
     description:
@@ -28,6 +34,7 @@ export function searchKnowledgeBase(policies: readonly Policy[]) {
       if (matches.length === 0) {
         return `No policy mentions those words. Try other words. The policies are: ${slugList(policies)}.`;
       }
+      for (const { slug } of matches) onFound?.(slug);
       return JSON.stringify(matches);
     },
   });
@@ -61,10 +68,14 @@ export function readPolicy(
   });
 }
 
-/** Both knowledge base tools, search first. */
+/**
+ * Both knowledge base tools, search first. `onRead` hears each policy read,
+ * and `onFound` each policy a search returns.
+ */
 export function knowledgeTools(
   policies: readonly Policy[],
   onRead?: (slug: string) => void,
+  onFound?: (slug: string) => void,
 ): Tool[] {
-  return [searchKnowledgeBase(policies), readPolicy(policies, onRead)];
+  return [searchKnowledgeBase(policies, onFound), readPolicy(policies, onRead)];
 }

@@ -478,4 +478,23 @@ describe("Session", () => {
     expect(session.turnCount()).toBe(1);
     expect(session.turnCount("Other")).toBe(0);
   });
+
+  it("counts a recorded request at the dollars it was billed, when given", () => {
+    const { provider } = fakeProvider([]);
+    const session = new Session({ provider });
+
+    // At the model's own price, $0.155.
+    session.record(
+      provider.models[0],
+      { inputTokens: 150_000, outputTokens: 1000 },
+      undefined,
+      0.0123,
+    );
+
+    expect(session.cost()).toEqual({
+      inputTokens: 150_000,
+      outputTokens: 1000,
+      dollars: 0.0123,
+    });
+  });
 });

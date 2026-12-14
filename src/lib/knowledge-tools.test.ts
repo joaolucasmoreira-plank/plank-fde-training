@@ -97,4 +97,17 @@ describe("knowledgeTools", () => {
 
     expect(onRead).toHaveBeenCalledWith("customer-refunds");
   });
+  it("passes onFound to search_knowledge_base, which hears each policy a search returns", async () => {
+    const onFound = vi.fn();
+    const [search] = knowledgeTools(policies, undefined, onFound);
+
+    const found = JSON.parse(await search.run({ question: "refund" })) as {
+      slug: string;
+    }[];
+
+    expect(found.length).toBeGreaterThan(0);
+    expect(onFound.mock.calls.map(([slug]) => slug)).toEqual(
+      found.map(({ slug }) => slug),
+    );
+  });
 });
