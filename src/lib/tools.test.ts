@@ -121,6 +121,26 @@ describe("the tools", () => {
     expect(undiciFetch).toHaveBeenCalledTimes(1);
   });
 
+  it("read_url stops reading when its signal fires", async () => {
+    undiciFetch.mockImplementation(
+      (_: unknown, init?: RequestInit) =>
+        new Promise((_, reject) => {
+          init?.signal?.addEventListener("abort", () =>
+            reject(init.signal?.reason),
+          );
+        }),
+    );
+    const stop = new AbortController();
+
+    const reading = readUrl.run(
+      { url: "https://example.com/" },
+      { signal: stop.signal },
+    );
+    stop.abort(new Error("Out of time."));
+
+    await expect(reading).rejects.toThrow("Out of time.");
+  });
+
   it("read_url refuses an internal address", async () => {
     await expect(
       readUrl.run({ url: "http://169.254.169.254/latest/meta-data/" }),
@@ -152,6 +172,29 @@ describe("the tools", () => {
     expect(await query("select content from notes")).toEqual([
       { content: "Remember this." },
     ]);
+  });
+
+  it("web_search passes its signal on to the search", async () => {
+    const fetch = vi.fn<typeof globalThis.fetch>(async () => Response.json({}));
+    vi.stubGlobal("fetch", fetch);
+    const stop = new AbortController();
+
+    await webSearch("BSA-test").run({ query: "q" }, { signal: stop.signal });
+    stop.abort();
+
+    expect(fetch.mock.calls[0][1]?.signal?.aborted).toBe(true);
+  });
+
+  it("save_note saves nothing once its signal has fired", async () => {
+    await query("truncate notes");
+
+    await expect(
+      saveNoteTool.run(
+        { content: "Too late." },
+        { signal: AbortSignal.abort(new Error("Out of time.")) },
+      ),
+    ).rejects.toThrow("Out of time.");
+    expect(await query("select content from notes")).toEqual([]);
   });
 
   it("schemas refuse input that doesn't fit", () => {
@@ -196,6 +239,20 @@ describe("runTool", () => {
       result: "7006652",
       failed: false,
     });
+  });
+
+  it("passes the caller's signal on to the tool", async () => {
+    const run = vi.fn(async () => "ok");
+    const signal = new AbortController().signal;
+
+    await runTool(
+      [tool({ name: "wait", description: "Waits.", input: z.object({}), run })],
+      "wait",
+      {},
+      { signal },
+    );
+
+    expect(run).toHaveBeenCalledWith({}, { signal });
   });
 
   it("answers an unknown tool as a failure that names the tools", async () => {

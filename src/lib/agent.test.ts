@@ -6,6 +6,8 @@ import {
   defaultLimits,
   outOfTime,
   runAgent,
+  stepOutputTokens,
+  type AgentResult,
   type AgentToolCall,
   type AgentOptions,
 } from "./agent.ts";
@@ -62,6 +64,42 @@ function scripted(...replies: Generate[]) {
     modelId: "claude-haiku-5-5",
     doGenerate: async () => replies[Math.min(next++, replies.length - 1)],
   });
+}
+
+/** A model reply cut where it reached its output cap. */
+function cut(content: Part[], tokens = usage()): Generate {
+  return {
+    ...reply(content, tokens),
+    finishReason: { unified: "length", raw: undefined },
+  };
+}
+
+/**
+ * Checks that a stopped run kept its first step: the task, the model's call
+ * to lookup, the tool's result, and the step and its cost.
+ */
+function expectFirstStepKept(result: AgentResult) {
+  expect(result.messages.slice(0, 3)).toEqual([
+    { role: "user", content: "How many vacation days do we get?" },
+    expect.objectContaining({
+      role: "assistant",
+      content: [
+        expect.objectContaining({ type: "tool-call", toolName: "lookup" }),
+      ],
+    }),
+    {
+      role: "tool",
+      content: [
+        expect.objectContaining({
+          toolName: "lookup",
+          output: { type: "text", value: "The vacation policy says 20 days." },
+        }),
+      ],
+    },
+  ]);
+  expect(result.steps).toBeGreaterThanOrEqual(1);
+  expect(result.usage.inputTokens).toBeGreaterThan(0);
+  expect(result.usage.dollars).toBeGreaterThan(0);
 }
 
 /** The tool message the model was sent in call `index`, the last message of its prompt. */
@@ -255,31 +293,127 @@ describe("runAgent", () => {
     expect(result.stopped).toBe("steps");
   });
 
-  it("stops once the run has spent its dollars", async () => {
-    // Haiku: $0.50 per million output tokens, so $0.10 a call.
+  it("lets a step write up to its own cap when the budget can pay for more", async () => {
+    const model = scripted(reply([say("20 days.")]));
+
+    await run(model);
+
+    expect(model.doGenerateCalls[0].maxOutputTokens).toBe(stepOutputTokens);
+  });
+
+  it("caps a call at what the budget left can pay for, and ends with dollars when it's cut there", async () => {
+    // Haiku: $0.10 per million input tokens and $0.50 per million output.
     const model = scripted(
-      reply([call("c", "lookup", { topic: "vacation" })], usage(0, 200_000)),
+      cut(
+        [say("The policy says"), call("c", "lookup", { topic: "vacation" })],
+        usage(100, 1_900),
+      ),
     );
 
-    const result = await run(model, { limits: { dollars: 0.25 } });
+    const result = await run(model, { limits: { dollars: 0.001 } });
 
-    // $0.10, $0.20, then $0.30 is over the limit.
-    expect(model.doGenerateCalls).toHaveLength(3);
-    expect(result.stopped).toBe("dollars");
-    expect(result.usage.outputTokens).toBe(600_000);
-    expect(result.usage.dollars).toBeCloseTo(0.3);
+    // $0.001 pays for 2,000 output tokens, less what the input costs.
+    const cap = model.doGenerateCalls[0].maxOutputTokens!;
+    expect(cap).toBeGreaterThan(1_900);
+    expect(cap).toBeLessThan(2_000);
+    expect(result).toMatchObject({ stopped: "dollars", steps: 1 });
+    expect(result.usage.dollars).toBeLessThanOrEqual(0.001);
+    // The words stay; the cut tool call doesn't run and isn't kept.
+    expect(result.messages.at(-1)).toEqual({
+      role: "assistant",
+      content: [
+        expect.objectContaining({ type: "text", text: "The policy says" }),
+      ],
+    });
+  });
+
+  it("doesn't make a call the budget left can't pay for, and keeps the work done", async () => {
+    // 90,000 input tokens cost $0.009: the next call would read as many.
+    const model = scripted(
+      reply([call("c", "lookup", { topic: "vacation" })], usage(90_000, 10)),
+    );
+
+    const result = await run(model, { limits: { dollars: 0.01 } });
+
+    expect(model.doGenerateCalls).toHaveLength(1);
+    expect(result).toMatchObject({ stopped: "dollars", steps: 1 });
+    expect(result.usage.dollars).toBeCloseTo(0.009005);
+    expectFirstStepKept(result);
   });
 
   it("stops at $1 by default", async () => {
+    // Past 100,000 input tokens, Haiku charges $0.50 per million: $0.75 a call.
     const model = scripted(
-      reply([call("c", "lookup", { topic: "vacation" })], usage(0, 1_000_000)),
+      reply([call("c", "lookup", { topic: "vacation" })], usage(1_500_000, 0)),
     );
 
     const result = await run(model);
 
-    // $0.50 a call: the second reaches $1.
-    expect(model.doGenerateCalls).toHaveLength(2);
+    // $0.25 is left, and the next call would read $0.75 worth.
+    expect(model.doGenerateCalls).toHaveLength(1);
     expect(result.stopped).toBe("dollars");
+    expect(result.usage.dollars).toBeCloseTo(0.75);
+  });
+
+  it("keeps the work done when it stops at the step limit", async () => {
+    const model = scripted(reply([call("c", "lookup", { topic: "vacation" })]));
+
+    const result = await run(model, { limits: { steps: 2 } });
+
+    expect(result).toMatchObject({ stopped: "steps", steps: 2 });
+    expect(result.messages).toHaveLength(5);
+    expectFirstStepKept(result);
+  });
+
+  it("keeps the work done when a slow model call runs out the time", async () => {
+    let calls = 0;
+    const model = new MockLanguageModelV4({
+      modelId: "claude-haiku-5-5",
+      doGenerate: ({ abortSignal }) =>
+        calls++ === 0
+          ? Promise.resolve(reply([call("c", "lookup", { topic: "vacation" })]))
+          : new Promise((_, reject) =>
+              abortSignal?.addEventListener("abort", () =>
+                reject(abortSignal.reason),
+              ),
+            ),
+    });
+
+    const result = await run(model, { limits: { time: 200 } });
+
+    expect(result).toMatchObject({ stopped: "time", steps: 1 });
+    expect(result.messages).toHaveLength(3);
+    expectFirstStepKept(result);
+  });
+
+  it("keeps the work done when a slow tool runs out the time", async () => {
+    const hang = tool({
+      name: "hang",
+      description: "Never returns.",
+      input: z.object({}),
+      run: () => new Promise<string>(() => {}),
+    });
+    const model = scripted(
+      reply([call("c1", "lookup", { topic: "vacation" })]),
+      reply([call("c2", "hang", {})]),
+    );
+
+    const result = await run(model, {
+      tools: [lookup, hang, finish],
+      limits: { time: 200 },
+    });
+
+    expect(result).toMatchObject({ stopped: "time", steps: 2 });
+    expectFirstStepKept(result);
+    expect(result.messages.at(-1)).toEqual({
+      role: "tool",
+      content: [
+        expect.objectContaining({
+          toolCallId: "c2",
+          output: { type: "error-text", value: outOfTime },
+        }),
+      ],
+    });
   });
 
   it("stops a model call that runs past the time limit", async () => {
@@ -316,13 +450,19 @@ describe("runAgent", () => {
     expect(result).toMatchObject({ stopped: "time", steps: 1 });
   });
 
-  it("cuts off a tool that never returns at the time limit, and starts no more", async () => {
+  it("tells a tool to stop at the time limit, doesn't wait for it, and starts no more", async () => {
     let started = false;
+    let told = false;
     const hang = tool({
       name: "hang",
-      description: "Never returns.",
+      description: "Never returns, but hears when to stop.",
       input: z.object({}),
-      run: () => new Promise<string>(() => {}),
+      run: (_, { signal } = {}) =>
+        new Promise<string>(() => {
+          signal?.addEventListener("abort", () => {
+            told = true;
+          });
+        }),
     });
     const after = tool({
       name: "after",
@@ -343,6 +483,7 @@ describe("runAgent", () => {
     });
 
     expect(result).toMatchObject({ stopped: "time", steps: 1 });
+    expect(told).toBe(true);
     expect(started).toBe(false);
     const last = result.messages.at(-1);
     expect(last?.role).toBe("tool");

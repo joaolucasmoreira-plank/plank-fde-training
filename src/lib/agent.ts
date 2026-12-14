@@ -19,7 +19,7 @@ import {
 } from "ai";
 import { z } from "zod";
 
-import { findModel, requestCost } from "./models.ts";
+import { findModel, requestCost, type Model } from "./models.ts";
 import { runTool, type Tool, type ToolCall } from "./tools.ts";
 
 /** How far a run may go: model calls, dollars spent and milliseconds. */
@@ -31,6 +31,12 @@ export const defaultLimits: AgentLimits = {
   dollars: 1,
   time: 5 * 60_000,
 };
+
+/**
+ * The most a single step may write, budget or not: enough for tool calls or
+ * a report, and small enough that one runaway step stays cheap.
+ */
+export const stepOutputTokens = 16_000;
 
 /** A tool call once it has run, with the id the model gave it. */
 export type AgentToolCall = ToolCall & { id: string };
@@ -113,7 +119,14 @@ export async function runAgent({
 
   const messages: ModelMessage[] = [{ role: "user", content: task }];
   const usage = { inputTokens: 0, outputTokens: 0, dollars: 0 };
-  const deadline = Date.now() + limit.time;
+  // One signal for the whole run, and the only clock: it aborts the model
+  // call in flight, tells a running tool to stop, and ends the loop.
+  const outOfTimeSignal = AbortSignal.timeout(limit.time);
+  // What the next call will read, in tokens: the model reports it only
+  // after the call, so the dollar cap works from an estimate.
+  let nextInput = tokensIn(
+    system + task + JSON.stringify(tools.map(inputSchema)),
+  );
   let steps = 0;
   const end = (stopped: Stopped, rest: Partial<AgentResult> = {}) => ({
     stopped,
@@ -125,11 +138,17 @@ export async function runAgent({
 
   while (true) {
     if (steps >= limit.steps) return end("steps");
-    if (usage.dollars >= limit.dollars) return end("dollars");
-    const left = deadline - Date.now();
-    if (left <= 0) return end("time");
+    // What the budget left can pay for once the call has read its input:
+    // nothing means the call isn't made.
+    const budget = outputBudget(
+      priced,
+      nextInput,
+      limit.dollars - usage.dollars,
+    );
+    if (budget === 0) return end("dollars");
+    if (outOfTimeSignal.aborted) return end("time");
+    const capped = budget < stepOutputTokens;
 
-    const timeout = AbortSignal.timeout(left);
     let step;
     // The AI SDK retries a request that failed, such as an overloaded API, up
     // to twice. A failed request isn't billed and brings no reply, so `steps`
@@ -140,10 +159,11 @@ export async function runAgent({
         system,
         messages,
         tools: toolSet,
-        abortSignal: timeout,
+        maxOutputTokens: Math.min(budget, stepOutputTokens),
+        abortSignal: outOfTimeSignal,
       });
     } catch (error) {
-      if (timeout.aborted) return end("time");
+      if (outOfTimeSignal.aborted) return end("time");
       throw error;
     }
     steps += 1;
@@ -157,9 +177,17 @@ export async function runAgent({
     usage.dollars += requestCost(priced, used);
     // The AI SDK answers an invalid call itself, in a tool message of its
     // own: leave that out, so the step's one tool message is the loop's.
-    messages.push(
-      ...step.response.messages.filter(({ role }) => role !== "tool"),
+    const replies = step.response.messages.filter(
+      ({ role }) => role !== "tool",
     );
+
+    if (capped && step.finishReason === "length") {
+      // Cut at what the budget could pay for: keep the words, but not the
+      // tool calls, which won't run and would leave calls with no results.
+      messages.push(...replies.flatMap(withoutToolCalls));
+      return end("dollars");
+    }
+    messages.push(...replies);
 
     if (step.toolCalls.length === 0) {
       return end("answered", { answer: step.text });
@@ -172,8 +200,11 @@ export async function runAgent({
       const ran: AgentToolCall = {
         id: call.toolCallId,
         ...(await runBefore(
-          deadline,
-          () => runTool(tools, call.toolName, call.input),
+          outOfTimeSignal,
+          () =>
+            runTool(tools, call.toolName, call.input, {
+              signal: outOfTimeSignal,
+            }),
           call.toolName,
           call.input,
         )),
@@ -194,6 +225,10 @@ export async function runAgent({
       }
     }
     messages.push({ role: "tool", content: results });
+    nextInput =
+      used.inputTokens +
+      used.outputTokens +
+      tokensIn(results.map(({ output }) => output.value).join(""));
 
     if (finished !== undefined) return end("done", { done: finished.input });
   }
@@ -203,29 +238,29 @@ export async function runAgent({
 export const outOfTime = "The run ran out of time before this tool finished.";
 
 /**
- * Waits for a tool until the deadline. A tool still running then, or a call
- * reached after it, comes back as a failed call, so a tool that never
- * returns can't hold the run past its time limit.
+ * Waits for a tool until the time signal fires. A tool still running then,
+ * or a call reached after it, comes back as a failed call, so a tool that
+ * ignores the signal can't hold the run past its time limit.
  */
 async function runBefore(
-  deadline: number,
+  outOfTimeSignal: AbortSignal,
   running: () => Promise<ToolCall>,
   name: string,
   input: unknown,
 ): Promise<ToolCall> {
   const timedOut: ToolCall = { name, input, result: outOfTime, failed: true };
-  const left = deadline - Date.now();
-  if (left <= 0) return timedOut;
-  let timer: ReturnType<typeof setTimeout> | undefined;
+  if (outOfTimeSignal.aborted) return timedOut;
+  let stop = () => {};
   try {
     return await Promise.race([
       running(),
       new Promise<ToolCall>((resolve) => {
-        timer = setTimeout(() => resolve(timedOut), left);
+        stop = () => resolve(timedOut);
+        outOfTimeSignal.addEventListener("abort", stop, { once: true });
       }),
     ]);
   } finally {
-    clearTimeout(timer);
+    outOfTimeSignal.removeEventListener("abort", stop);
   }
 }
 
@@ -241,4 +276,33 @@ function inputSchema(definition: Tool): JSONSchema7 {
   });
   delete schema.$schema;
   return { ...schema, type: "object" } as JSONSchema7;
+}
+
+/** Roughly how many tokens a text is: about 4 characters each in English. */
+function tokensIn(text: string): number {
+  return Math.ceil(text.length / 4);
+}
+
+/**
+ * How many tokens a call may write with the dollars left, after paying for
+ * the tokens it reads: 0 when it can't pay for those, no cap on a free model.
+ */
+function outputBudget(model: Model, input: number, dollars: number): number {
+  const price =
+    model.longPrompt !== undefined && input > model.longPrompt.over
+      ? model.longPrompt.price
+      : model.price;
+  const left = dollars - (input * price.input) / 1_000_000;
+  if (left <= 0) return 0;
+  if (price.output === 0) return Number.POSITIVE_INFINITY;
+  return Math.floor((left * 1_000_000) / price.output);
+}
+
+/** A reply without its tool calls, or nothing when that leaves it empty. */
+function withoutToolCalls(message: ModelMessage): ModelMessage[] {
+  if (message.role !== "assistant" || typeof message.content === "string") {
+    return [message];
+  }
+  const content = message.content.filter(({ type }) => type !== "tool-call");
+  return content.length === 0 ? [] : [{ ...message, content }];
 }

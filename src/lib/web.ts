@@ -39,7 +39,15 @@ export type WebOptions = {
   fetch?: typeof fetch;
   /** The DNS resolver the default fetch connects through. */
   resolve?: Resolve;
+  /** Stops the request early, such as when an agent run's time is up. */
+  signal?: AbortSignal;
 };
+
+/** The request's own timeout, and the caller's signal when there is one. */
+function requestSignal(signal: AbortSignal | undefined): AbortSignal {
+  const timeout = AbortSignal.timeout(timeoutMs);
+  return signal === undefined ? timeout : AbortSignal.any([timeout, signal]);
+}
 
 // Loopback, private, shared, link-local, unspecified, documentation,
 // benchmarking, multicast and reserved ranges. BlockList also matches
@@ -362,14 +370,16 @@ export async function readPage(
   } catch {
     throw new Error(`"${url}" is not a URL.`);
   }
-  if (options.fetch !== undefined) return read(current, options.fetch);
+  if (options.fetch !== undefined) {
+    return read(current, options.fetch, options.signal);
+  }
   if (options.resolve === undefined) {
     systemAgent ??= guardedAgent(systemResolve);
-    return read(current, guardedFetch(systemAgent));
+    return read(current, guardedFetch(systemAgent), options.signal);
   }
   const agent = guardedAgent(options.resolve);
   try {
-    return await read(current, guardedFetch(agent));
+    return await read(current, guardedFetch(agent), options.signal);
   } finally {
     await agent.close();
   }
@@ -377,10 +387,14 @@ export async function readPage(
 
 /**
  * Fetches the page, following and checking redirects, and reads its text,
- * all within one `timeoutMs`.
+ * all within one `timeoutMs`, or until the caller's signal fires.
  */
-async function read(start: URL, fetcher: typeof fetch): Promise<string> {
-  const signal = AbortSignal.timeout(timeoutMs);
+async function read(
+  start: URL,
+  fetcher: typeof fetch,
+  stop: AbortSignal | undefined,
+): Promise<string> {
+  const signal = requestSignal(stop);
   let current = start;
   let response: Response;
   for (let hops = 0; ; hops++) {
@@ -453,7 +467,7 @@ export async function searchWeb(
   url.searchParams.set("count", String(searchResultCount));
 
   const response = await (options.fetch ?? fetch)(url, {
-    signal: AbortSignal.timeout(timeoutMs),
+    signal: requestSignal(options.signal),
     headers: {
       Accept: "application/json",
       "X-Subscription-Token": options.apiKey,

@@ -22,7 +22,16 @@ export type Tool<Input extends ToolInput = ToolInput> = {
   description: string;
   input: Input;
   // A method, so a list of tools can hold tools with different inputs.
-  run(input: z.infer<Input>): Promise<string>;
+  run(input: z.infer<Input>, context?: ToolContext): Promise<string>;
+};
+
+/** What a tool gets besides its input. */
+export type ToolContext = {
+  /**
+   * Fires when the caller no longer wants the result, such as when an agent
+   * run's time is up or a chat reply is cancelled: stop the work then.
+   */
+  signal?: AbortSignal;
 };
 
 const toolName = /^[a-zA-Z0-9_-]{1,64}$/;
@@ -56,7 +65,7 @@ export const readUrl = tool({
   input: z.object({
     url: z.string().describe("The page's http or https URL."),
   }),
-  run: ({ url }) => readPage(url),
+  run: ({ url }, { signal } = {}) => readPage(url, { signal }),
 });
 
 export const saveNoteTool = tool({
@@ -70,7 +79,11 @@ export const saveNoteTool = tool({
       .max(10_000)
       .describe("The note, written so it makes sense on its own later."),
   }),
-  run: async ({ content }) => `Saved the note (id ${await saveNote(content)}).`,
+  run: async ({ content }, { signal } = {}) => {
+    // Nobody will read the answer, so don't leave a note behind.
+    signal?.throwIfAborted();
+    return `Saved the note (id ${await saveNote(content)}).`;
+  },
 });
 
 /** web_search, with the Brave Search key it calls with. */
@@ -82,8 +95,8 @@ export function webSearch(apiKey: string) {
     input: z.object({
       query: z.string().min(1).describe("What to search for."),
     }),
-    run: async ({ query }) =>
-      JSON.stringify(await searchWeb(query, { apiKey })),
+    run: async ({ query }, { signal } = {}) =>
+      JSON.stringify(await searchWeb(query, { apiKey, signal })),
   });
 }
 
@@ -129,6 +142,7 @@ export async function runTool(
   tools: readonly Tool[],
   name: string,
   input: unknown,
+  context: ToolContext = {},
 ): Promise<ToolCall> {
   const failed = (result: string): ToolCall => ({
     name,
@@ -149,7 +163,12 @@ export async function runTool(
   }
 
   try {
-    return { name, input, result: await found.run(parsed.data), failed: false };
+    return {
+      name,
+      input,
+      result: await found.run(parsed.data, context),
+      failed: false,
+    };
   } catch (error) {
     return failed(error instanceof Error ? error.message : String(error));
   }

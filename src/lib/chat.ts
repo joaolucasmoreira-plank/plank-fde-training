@@ -55,7 +55,8 @@ export function chatTools(tools: readonly Tool[] = registeredTools()): ToolSet {
         tool({
           description: definition.description,
           inputSchema: definition.input,
-          execute: (input) => definition.run(input),
+          execute: (input, { abortSignal }) =>
+            definition.run(input, { signal: abortSignal }),
         }),
       ]),
   );
