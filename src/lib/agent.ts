@@ -10,11 +10,14 @@ path, so the terminal or a script can run an agent outside Next.js.
 
 import {
   generateText,
+  jsonSchema,
   tool as sdkTool,
+  type JSONSchema7,
   type LanguageModel,
   type ModelMessage,
   type ToolSet,
 } from "ai";
+import { z } from "zod";
 
 import { findModel, requestCost } from "./models.ts";
 import { runTool, type Tool, type ToolCall } from "./tools.ts";
@@ -98,10 +101,12 @@ export async function runAgent({
   const toolSet: ToolSet = Object.fromEntries(
     tools.map((definition) => [
       definition.name,
-      // No execute: the loop runs each call itself.
+      // Only the JSON Schema, which tells the model the input's shape but
+      // checks nothing, and no execute: the loop runs each call itself, so
+      // runTool parses the raw input once, defaults and transforms included.
       sdkTool({
         description: definition.description,
-        inputSchema: definition.input,
+        inputSchema: jsonSchema(inputSchema(definition)),
       }),
     ]),
   );
@@ -126,6 +131,9 @@ export async function runAgent({
 
     const timeout = AbortSignal.timeout(left);
     let step;
+    // The AI SDK retries a request that failed, such as an overloaded API, up
+    // to twice. A failed request isn't billed and brings no reply, so `steps`
+    // counts the model calls that answered; the time limit still caps retries.
     try {
       step = await generateText({
         model,
@@ -163,7 +171,12 @@ export async function runAgent({
     for (const call of step.toolCalls) {
       const ran: AgentToolCall = {
         id: call.toolCallId,
-        ...(await runTool(tools, call.toolName, call.input)),
+        ...(await runBefore(
+          deadline,
+          () => runTool(tools, call.toolName, call.input),
+          call.toolName,
+          call.input,
+        )),
       };
       on.tool?.(ran);
       results.push({
@@ -175,7 +188,8 @@ export async function runAgent({
           : { type: "text" as const, value: ran.result },
       });
       if (ran.name === done && !ran.failed) {
-        // As the tool ran it: with the schema's defaults and transforms.
+        // The raw input runTool parsed, parsed the same way: with the
+        // schema's defaults and transforms, as the tool ran with it.
         finished ??= { input: doneTool.input.parse(ran.input) };
       }
     }
@@ -183,4 +197,48 @@ export async function runAgent({
 
     if (finished !== undefined) return end("done", { done: finished.input });
   }
+}
+
+/** What a call that the time limit cut off, or never let start, tells the model. */
+export const outOfTime = "The run ran out of time before this tool finished.";
+
+/**
+ * Waits for a tool until the deadline. A tool still running then, or a call
+ * reached after it, comes back as a failed call, so a tool that never
+ * returns can't hold the run past its time limit.
+ */
+async function runBefore(
+  deadline: number,
+  running: () => Promise<ToolCall>,
+  name: string,
+  input: unknown,
+): Promise<ToolCall> {
+  const timedOut: ToolCall = { name, input, result: outOfTime, failed: true };
+  const left = deadline - Date.now();
+  if (left <= 0) return timedOut;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      running(),
+      new Promise<ToolCall>((resolve) => {
+        timer = setTimeout(() => resolve(timedOut), left);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * A tool's input as JSON Schema, for the model: the input side, what the
+ * model sends before the schema's defaults and transforms apply, which
+ * toolSchema can't express for a schema that transforms.
+ */
+function inputSchema(definition: Tool): JSONSchema7 {
+  // The $schema key names the draft: the APIs don't need it.
+  const schema: Record<string, unknown> = z.toJSONSchema(definition.input, {
+    io: "input",
+  });
+  delete schema.$schema;
+  return { ...schema, type: "object" } as JSONSchema7;
 }

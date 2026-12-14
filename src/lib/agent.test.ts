@@ -4,6 +4,7 @@ import { z } from "zod";
 
 import {
   defaultLimits,
+  outOfTime,
   runAgent,
   type AgentToolCall,
   type AgentOptions,
@@ -313,6 +314,72 @@ describe("runAgent", () => {
 
     expect(model.doGenerateCalls).toHaveLength(1);
     expect(result).toMatchObject({ stopped: "time", steps: 1 });
+  });
+
+  it("cuts off a tool that never returns at the time limit, and starts no more", async () => {
+    let started = false;
+    const hang = tool({
+      name: "hang",
+      description: "Never returns.",
+      input: z.object({}),
+      run: () => new Promise<string>(() => {}),
+    });
+    const after = tool({
+      name: "after",
+      description: "Notes that it ran.",
+      input: z.object({}),
+      run: async () => {
+        started = true;
+        return "ran";
+      },
+    });
+    const model = scripted(
+      reply([call("c1", "hang", {}), call("c2", "after", {})]),
+    );
+
+    const result = await run(model, {
+      tools: [hang, after, finish],
+      limits: { time: 20 },
+    });
+
+    expect(result).toMatchObject({ stopped: "time", steps: 1 });
+    expect(started).toBe(false);
+    const last = result.messages.at(-1);
+    expect(last?.role).toBe("tool");
+    expect(last?.content).toEqual([
+      expect.objectContaining({
+        toolCallId: "c1",
+        output: { type: "error-text", value: outOfTime },
+      }),
+      expect.objectContaining({
+        toolCallId: "c2",
+        output: { type: "error-text", value: outOfTime },
+      }),
+    ]);
+  });
+
+  it("parses a tool's input once, so a schema that transforms it works", async () => {
+    let got: unknown;
+    const days = tool({
+      name: "days",
+      description: "Takes a number of days as text.",
+      input: z.object({ days: z.string().transform(Number) }),
+      run: async ({ days }) => {
+        got = days;
+        return "ok";
+      },
+    });
+    const model = scripted(
+      reply([call("c1", "days", { days: "20" })]),
+      reply([say("Done.")]),
+    );
+
+    await run(model, { tools: [days, finish] });
+
+    expect(got).toBe(20);
+    expect(toolMessageIn(model, 1)).toEqual([
+      expect.objectContaining({ output: { type: "text", value: "ok" } }),
+    ]);
   });
 
   it("reports the model's words and each tool call in order", async () => {
