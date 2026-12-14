@@ -28,3 +28,26 @@ export const anthropicModels = [
 export const qwenModels = [
   { id: "qwen3.5:9b", price: { input: 0, output: 0 } },
 ] as const satisfies readonly Model[];
+
+/** The model with this id, from either provider's list, or undefined. */
+export function findModel(id: string): Model | undefined {
+  return [...anthropicModels, ...qwenModels].find((model) => model.id === id);
+}
+
+/**
+ * What one request cost in dollars: its tokens at the model's price, or at its
+ * long-prompt price when the request's own prompt is over that size.
+ */
+export function requestCost(
+  model: Model,
+  usage: { inputTokens: number; outputTokens: number },
+): number {
+  const price =
+    model.longPrompt !== undefined && usage.inputTokens > model.longPrompt.over
+      ? model.longPrompt.price
+      : model.price;
+  return (
+    (usage.inputTokens * price.input + usage.outputTokens * price.output) /
+    1_000_000
+  );
+}
