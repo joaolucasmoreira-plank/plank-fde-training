@@ -12,11 +12,16 @@ import {
   investigationLine,
   parseFlags,
   printable,
+  replyLine,
+  replyOnAnthropic,
   runCommand,
+  runPipelineReply,
   runInvestigation,
   runResearch,
   stopNote,
+  traceLine,
 } from "./commands";
+import type { Reply } from "../src/lib/reply";
 
 function fakeProvider(
   name: string,
@@ -531,5 +536,99 @@ describe("stopNote", () => {
   it("says why a reply ended early", () => {
     expect(stopNote("cut_off")).toBe("(cut off at the token limit)");
     expect(stopNote("rounds")).toBe("(stopped after 8 rounds of tool calls)");
+  });
+});
+
+describe("/reply", () => {
+  it("hands the chat the question, or says how to ask one, and is in /help", () => {
+    const session = new Session({ provider: providers.anthropic });
+
+    expect(
+      runCommand("/reply  Can I refund $250?  ", session, providers),
+    ).toEqual({ output: "", reply: "Can I refund $250?" });
+    expect(runCommand("/reply", session, providers)).toEqual({
+      output: "Usage: /reply <question>",
+    });
+    expect(help).toContain("/reply <question>");
+  });
+
+  it("asks to switch to Anthropic on another provider", () => {
+    const session = new Session({ provider: providers.other });
+
+    expect(runCommand("/reply Can I refund $250?", session, providers)).toEqual(
+      { output: replyOnAnthropic },
+    );
+  });
+
+  const reply: Reply = {
+    status: "approved",
+    text: "No: refunds over $200 go to the support lead [customer-refunds].",
+    trace: [],
+    dollars: 0.0343,
+    usage: [
+      { model: "claude-haiku-5-5", inputTokens: 1000, outputTokens: 100 },
+      { model: "claude-sonnet-5-5", inputTokens: 2000, outputTokens: 200 },
+      { model: "an-internal-model", inputTokens: 5, outputTokens: 5 },
+    ],
+  };
+
+  it("counts each pipeline model's tokens in /cost, keeping the reply out of the conversation", async () => {
+    const session = new Session({ provider: providers.anthropic });
+    const onTrace = vi.fn();
+    const run = vi.fn(async () => reply);
+
+    expect(
+      await runPipelineReply("Can I refund $250?", session, onTrace, run),
+    ).toBe(reply);
+    expect(run).toHaveBeenCalledWith("Can I refund $250?", { onTrace });
+    expect(session.turns).toEqual([]);
+    expect(session.cost()).toMatchObject({
+      inputTokens: 3000,
+      outputTokens: 300,
+    });
+  });
+
+  it("shows a handoff, a block and a tool call on one line each, and how the reply ended", () => {
+    const time = "2026-12-14T18:56:14.010Z";
+
+    expect(
+      traceLine({
+        agent: "orchestrator",
+        event: "handoff",
+        tool: "Agent",
+        subagent: "researcher",
+        time,
+      }),
+    ).toBe("18:56:14 orchestrator → researcher");
+    expect(
+      traceLine({
+        agent: "orchestrator",
+        event: "blocked",
+        tool: "Agent",
+        subagent: "editor",
+        time,
+      }),
+    ).toBe("18:56:14 orchestrator ✗ editor refused by a hook");
+    expect(
+      traceLine({
+        agent: "researcher",
+        event: "call",
+        tool: "mcp__knowledge__read_policy",
+        time,
+      }),
+    ).toBe("18:56:14 researcher calls mcp__knowledge__read_policy");
+    expect(
+      traceLine({
+        agent: "orchestrator",
+        event: "handoff",
+        tool: "Agent",
+        subagent: "\u001b]0;x\u0007",
+        time,
+      }),
+    ).not.toContain("\u001b");
+    expect(replyLine(reply)).toBe("approved by the safety editor, $0.0343");
+    expect(replyLine({ ...reply, status: "not_approved" })).toBe(
+      "not approved after 2 revisions: left for a person to finish, $0.0343",
+    );
   });
 });

@@ -26,6 +26,9 @@ import {
   type ResearchOptions,
   type ResearchResult,
 } from "../src/lib/research.ts";
+import { findModel } from "../src/lib/models.ts";
+import type { Reply, ReplyOptions } from "../src/lib/reply.ts";
+import type { TraceEntry } from "../src/lib/reply-hooks.ts";
 import { Session, type Cost } from "../src/lib/session.ts";
 import type { ToolCall } from "../src/lib/tools.ts";
 
@@ -151,6 +154,7 @@ export const help = `Commands:
   /system <text>              replace the system prompt
   /research <question>        answer from the policies and the web, citing each fact
   /investigate <question>     run the investigation agent, ending with a report and its findings
+  /reply <question>           draft a reply through the researcher, writer and safety editor
   /cost                       tokens and dollars so far
   /help                       this list
   /exit                       leave the chat (Ctrl+D or Ctrl+C work too)
@@ -161,20 +165,25 @@ only, --max-tokens to both. After /model switches provider, a flag it doesn't
 take is left out.`;
 
 /**
- * What a command prints, and whether the chat should end. For /research and
- * /investigate, the question for the chat to run: each shows its steps as
- * they happen, so the chat runs it.
+ * What a command prints, and whether the chat should end. For /research,
+ * /investigate and /reply, the question for the chat to run: each shows its
+ * steps as they happen, so the chat runs it.
  */
 export type CommandResult = {
   output: string;
   exit?: boolean;
   research?: string;
   investigate?: string;
+  reply?: string;
 };
 
 /** What /investigate says on a provider the agent loop can't run. */
 export const investigateOnAnthropic =
   "/investigate runs on Anthropic. Switch with /model anthropic claude-haiku-5-5";
+
+/** What /reply says on a provider the pipeline can't run. */
+export const replyOnAnthropic =
+  "/reply runs on Anthropic. Switch with /model anthropic";
 
 /** Runs one slash command against the session. */
 export function runCommand(
@@ -204,6 +213,13 @@ export function runCommand(
         return { output: investigateOnAnthropic };
       }
       return { output: "", investigate: rest };
+    case "/reply":
+      if (rest === "") return { output: "Usage: /reply <question>" };
+      // The pipeline picks its own Anthropic models, whatever the session's.
+      if (session.provider !== providers.anthropic) {
+        return { output: replyOnAnthropic };
+      }
+      return { output: "", reply: rest };
     case "/cost":
       return { output: cost(session) };
     case "/help":
@@ -334,6 +350,65 @@ export function runInvestigation(
 /** An investigation's steps, tokens and dollars, said after its report. */
 export function investigationLine({ steps, usage }: Investigation): string {
   return `${steps} ${steps === 1 ? "step" : "steps"}, ${usage.inputTokens} tokens in, ${usage.outputTokens} out, $${usage.dollars.toFixed(4)}`;
+}
+
+/**
+ * Drafts a reply through the pipeline, counting what each of its models used
+ * in the session's cost. The reply stays out of the conversation. Tests pass
+ * a run of their own.
+ */
+export async function runPipelineReply(
+  question: string,
+  session: Session,
+  onTrace: (entry: TraceEntry) => void,
+  // Loaded on the first /reply, so the chat starts without the Agent SDK.
+  run: (question: string, options: ReplyOptions) => Promise<Reply> = (
+    question,
+    options,
+  ) =>
+    import("../src/lib/reply.ts").then(({ runReply }) =>
+      runReply(question, options),
+    ),
+): Promise<Reply> {
+  const reply = await run(question, { onTrace });
+  for (const { model: id, inputTokens, outputTokens } of reply.usage) {
+    const model = findModel(id);
+    if (model !== undefined) {
+      session.record(model, { inputTokens, outputTokens }, "anthropic");
+    }
+  }
+  return reply;
+}
+
+/** A traced moment as the chat shows it, such as `18:56:14 orchestrator → researcher`. */
+export function traceLine({
+  time,
+  agent,
+  event,
+  tool,
+  subagent,
+}: TraceEntry): string {
+  const at = time.slice(11, 19);
+  const target = subagent ?? tool;
+  const arrow = {
+    handoff: `→ ${target}`,
+    return: `← ${target}`,
+    blocked: `✗ ${target} refused by a hook`,
+    call: `calls ${target}`,
+    result: `got ${target}`,
+  }[event];
+  // The names come from the model, which reads the question.
+  return printable(`${at} ${agent} ${arrow}`);
+}
+
+/** How a reply ended, and its dollars, said after it. */
+export function replyLine({ status, dollars }: Reply): string {
+  const said = {
+    approved: "approved by the safety editor",
+    not_approved: "not approved after 2 revisions: left for a person to finish",
+    unfinished: "unfinished",
+  }[status];
+  return `${said}, $${dollars.toFixed(4)}`;
 }
 
 /**

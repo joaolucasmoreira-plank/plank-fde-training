@@ -1,6 +1,7 @@
 // WorkBot's chat in the terminal: a conversation with a model that keeps its
 // history, with slash commands to switch models, change the system prompt,
-// research or investigate a question and see the cost.
+// research or investigate a question, draft a reply through the reply
+// pipeline's agents and see the cost.
 //
 //   pnpm chat [--provider anthropic|qwen] [--model <id>] [--effort low|medium|high]
 //             [--temperature <0-2>] [--max-tokens <n>]
@@ -24,10 +25,13 @@ import {
   investigationLine,
   parseFlags,
   printable,
+  replyLine,
   runCommand,
+  runPipelineReply,
   runInvestigation,
   runResearch,
   stopNote,
+  traceLine,
   type Providers,
 } from "./commands.ts";
 
@@ -84,6 +88,8 @@ for await (const line of input) {
       await research(result.research);
     } else if (result.investigate !== undefined) {
       await investigation(result.investigate);
+    } else if (result.reply !== undefined) {
+      await reply(result.reply);
     } else {
       console.log(result.output);
       if (result.exit) process.exit(0);
@@ -157,6 +163,22 @@ async function investigation(question: string): Promise<void> {
     // The report and findings can quote a web page.
     console.log(`\nworkbot> ${printable(result.text, { keepLines: true })}`);
     console.log(dim(investigationLine(result)));
+  } catch (error) {
+    console.error(`\nError: ${printable((error as Error).message)}`);
+  }
+}
+
+// Runs /reply: each handoff and tool call dimmed as it happens, then the
+// reply, how it ended and its cost. The chat goes on whether it succeeds or
+// fails.
+async function reply(question: string): Promise<void> {
+  process.stdout.write("\n");
+  try {
+    const result = await runPipelineReply(question, session, (entry) =>
+      console.log(dim(traceLine(entry))),
+    );
+    console.log(`\nworkbot> ${printable(result.text, { keepLines: true })}`);
+    console.log(dim(replyLine(result)));
   } catch (error) {
     console.error(`\nError: ${printable((error as Error).message)}`);
   }
