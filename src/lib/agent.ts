@@ -119,13 +119,24 @@ export async function runAgent({
 
   const messages: ModelMessage[] = [{ role: "user", content: task }];
   const usage = { inputTokens: 0, outputTokens: 0, dollars: 0 };
-  // One signal for the whole run, and the only clock: it aborts the model
-  // call in flight, tells a running tool to stop, and ends the loop.
+  // One signal for the whole run: it aborts the model call in flight and
+  // tells a running tool to stop. Its timer can fire a moment late, so
+  // nothing starts once either it has fired or the deadline has passed.
   const outOfTimeSignal = AbortSignal.timeout(limit.time);
+  const deadline = Date.now() + limit.time;
+  const timeIsUp = () => outOfTimeSignal.aborted || Date.now() >= deadline;
   // What the next call will read, in tokens: the model reports it only
   // after the call, so the dollar cap works from an estimate.
   let nextInput = tokensIn(
-    system + task + JSON.stringify(tools.map(inputSchema)),
+    system +
+      task +
+      JSON.stringify(
+        tools.map((definition) => ({
+          name: definition.name,
+          description: definition.description,
+          input: inputSchema(definition),
+        })),
+      ),
   );
   let steps = 0;
   const end = (stopped: Stopped, rest: Partial<AgentResult> = {}) => ({
@@ -146,7 +157,7 @@ export async function runAgent({
       limit.dollars - usage.dollars,
     );
     if (budget === 0) return end("dollars");
-    if (outOfTimeSignal.aborted) return end("time");
+    if (timeIsUp()) return end("time");
     const capped = budget < stepOutputTokens;
 
     let step;
@@ -201,6 +212,7 @@ export async function runAgent({
         id: call.toolCallId,
         ...(await runBefore(
           outOfTimeSignal,
+          timeIsUp,
           () =>
             runTool(tools, call.toolName, call.input, {
               signal: outOfTimeSignal,
@@ -244,12 +256,13 @@ export const outOfTime = "The run ran out of time before this tool finished.";
  */
 async function runBefore(
   outOfTimeSignal: AbortSignal,
+  timeIsUp: () => boolean,
   running: () => Promise<ToolCall>,
   name: string,
   input: unknown,
 ): Promise<ToolCall> {
   const timedOut: ToolCall = { name, input, result: outOfTime, failed: true };
-  if (outOfTimeSignal.aborted) return timedOut;
+  if (timeIsUp()) return timedOut;
   let stop = () => {};
   try {
     return await Promise.race([

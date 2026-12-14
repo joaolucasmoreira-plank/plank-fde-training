@@ -432,6 +432,37 @@ describe("runAgent", () => {
     expect(result).toMatchObject({ stopped: "time", steps: 0 });
   });
 
+  it("makes no call when the time limit is 0", async () => {
+    const model = scripted(reply([say("20 days.")]));
+
+    const result = await run(model, { limits: { time: 0 } });
+
+    expect(model.doGenerateCalls).toHaveLength(0);
+    expect(result).toMatchObject({ stopped: "time", steps: 0 });
+  });
+
+  it("counts each tool's name and description in the first call's estimate", async () => {
+    const wordy = tool({
+      name: "wordy",
+      description: "x".repeat(4_000),
+      input: z.object({}),
+      run: async () => "ok",
+    });
+    const plain = scripted(reply([say("20 days.")]));
+    const verbose = scripted(reply([say("20 days.")]));
+
+    await run(plain, { tools: [finish], limits: { dollars: 0.001 } });
+    await run(verbose, { tools: [wordy, finish], limits: { dollars: 0.001 } });
+
+    // 4,000 characters are about 1,000 input tokens: $0.0001 at Haiku's
+    // input price, so 200 fewer output tokens at its output price.
+    const less =
+      plain.doGenerateCalls[0].maxOutputTokens! -
+      verbose.doGenerateCalls[0].maxOutputTokens!;
+    expect(less).toBeGreaterThanOrEqual(200);
+    expect(less).toBeLessThan(210);
+  });
+
   it("stops before the next call once the time is up", async () => {
     const slow = tool({
       name: "slow",
