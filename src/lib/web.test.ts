@@ -19,6 +19,22 @@ function fakeFetch(response: () => Response) {
   return vi.fn<typeof fetch>(async () => response());
 }
 
+/**
+ * A fetch that never answers, and fails the way fetch does once its signal
+ * fires.
+ */
+function hangingFetch() {
+  return vi.fn<typeof fetch>(
+    (_, init) =>
+      new Promise((_, reject) => {
+        if (init?.signal?.aborted) reject(init.signal.reason);
+        init?.signal?.addEventListener("abort", () =>
+          reject(init.signal?.reason),
+        );
+      }),
+  );
+}
+
 const html = (body: string, status = 200) =>
   new Response(body, {
     status,
@@ -199,6 +215,33 @@ describe("readPage", () => {
 
     expect(text.endsWith("[The page was cut short.]")).toBe(true);
     expect(text.length).toBeLessThan(maxPageChars + 50);
+  });
+});
+
+describe("readPage's signal", () => {
+  it("stops the request when the caller's signal fires", async () => {
+    const fetch = hangingFetch();
+    const stop = new AbortController();
+
+    const reading = readPage("https://example.com/", {
+      fetch,
+      signal: stop.signal,
+    });
+    stop.abort(new Error("Out of time."));
+
+    await expect(reading).rejects.toThrow("Out of time.");
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("fails at once when the signal has already fired", async () => {
+    const fetch = hangingFetch();
+
+    await expect(
+      readPage("https://example.com/", {
+        fetch,
+        signal: AbortSignal.abort(new Error("Out of time.")),
+      }),
+    ).rejects.toThrow("Out of time.");
   });
 });
 
@@ -497,6 +540,20 @@ describe("searchWeb", () => {
     const fetch = fakeFetch(() => Response.json({}));
 
     expect(await searchWeb("q", { apiKey: "BSA-test", fetch })).toEqual([]);
+  });
+
+  it("stops the request when the caller's signal fires", async () => {
+    const fetch = hangingFetch();
+    const stop = new AbortController();
+
+    const search = searchWeb("q", {
+      apiKey: "BSA-test",
+      fetch,
+      signal: stop.signal,
+    });
+    stop.abort(new Error("Out of time."));
+
+    await expect(search).rejects.toThrow("Out of time.");
   });
 
   it("names the status of a failed search, never the key", async () => {

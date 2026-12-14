@@ -132,7 +132,27 @@ describe("chatTools", () => {
         { toolCallId: "1", messages: [], context: undefined },
       ),
     ).resolves.toBe("HI");
-    expect(run).toHaveBeenCalledWith({ word: "hi" });
+    expect(run).toHaveBeenCalledWith({ word: "hi" }, { signal: undefined });
+  });
+
+  it("passes the chat's abort signal on to the tool", async () => {
+    const run = vi.fn(async () => "ok");
+    const { wait } = chatTools([
+      tool({ name: "wait", description: "Waits.", input: z.object({}), run }),
+    ]);
+    const signal = new AbortController().signal;
+
+    await wait.execute!(
+      {},
+      {
+        toolCallId: "1",
+        messages: [],
+        context: undefined,
+        abortSignal: signal,
+      },
+    );
+
+    expect(run).toHaveBeenCalledWith({}, { signal });
   });
 });
 
