@@ -3,6 +3,7 @@
 import {
   generateText,
   NoObjectGeneratedError,
+  NoOutputGeneratedError,
   Output,
   type LanguageModel,
 } from "ai";
@@ -125,7 +126,11 @@ export async function intake(
   } catch (error) {
     // The caller went away: nothing to file, and nothing worth logging.
     if (abortSignal?.aborted) return { ok: false, reason: "unavailable" };
-    const rejected = NoObjectGeneratedError.isInstance(error);
+    // The model answered, but not with a triage: output that doesn't fit the
+    // schema, or none at all, as when it refuses.
+    const rejected =
+      NoObjectGeneratedError.isInstance(error) ||
+      NoOutputGeneratedError.isInstance(error);
     console.error(
       rejected
         ? "Intake's triage didn't fit the triage schema:"
@@ -146,6 +151,10 @@ export async function intake(
     );
     return { ok: false, reason: "rejected" };
   }
+
+  // The caller may have gone away while the model answered: filing now would
+  // save a request they never saw, and file it twice if they send it again.
+  if (abortSignal?.aborted) return { ok: false, reason: "unavailable" };
 
   return { ok: true, request: await createRequest(input.data) };
 }

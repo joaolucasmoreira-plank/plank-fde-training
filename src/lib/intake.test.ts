@@ -155,6 +155,47 @@ describe("intake", () => {
     expect(console.error).not.toHaveBeenCalled();
   });
 
+  it("files nothing when the caller goes away after the model answers", async () => {
+    const left = new AbortController();
+    const answered = fakeModel(triaged);
+    const model = new MockLanguageModelV4({
+      doGenerate: async (options) => {
+        const result = await answered.doGenerate(options);
+        left.abort();
+        return result;
+      },
+    });
+
+    const result = await intake(printer, model, left.signal);
+
+    expect(result).toEqual({ ok: false, reason: "unavailable" });
+    expect(await listRequests()).toEqual([]);
+  });
+
+  it("files nothing, and calls it rejected, when the model refuses", async () => {
+    const model = new MockLanguageModelV4({
+      doGenerate: {
+        content: [],
+        finishReason: { unified: "content-filter", raw: "refusal" },
+        usage: {
+          inputTokens: {
+            total: 10,
+            noCache: 10,
+            cacheRead: undefined,
+            cacheWrite: undefined,
+          },
+          outputTokens: { total: 0, text: 0, reasoning: undefined },
+        },
+        warnings: [],
+      },
+    });
+
+    const result = await intake(printer, model);
+
+    expect(result).toEqual({ ok: false, reason: "rejected" });
+    expect(await listRequests()).toEqual([]);
+  });
+
   it("logs which fields were wrong, never what the message said", async () => {
     await intake(
       printer,
