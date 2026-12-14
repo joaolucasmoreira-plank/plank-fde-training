@@ -1,6 +1,7 @@
 /*
 The agent loop: runs one task with a model and tools until the model answers,
-calls the tool that ends the task, or runs out of steps, dollars or time.
+calls the tool that ends the task, writes a reply its step's cap cuts off, or
+runs out of steps, dollars or time.
 Each step is one model call through the AI SDK; the loop runs the tools
 itself, with the same definitions the terminal and chat use, so a tool that
 fails, a call to a tool it wasn't given and input a schema rejects all reach
@@ -55,14 +56,19 @@ export type AgentEvents = {
 };
 
 /**
- * Why a run ended: the model answered in text, the done tool ran, or the
+ * Why a run ended: the model answered in text, the done tool ran, a reply
+ * with no tool calls stopped at the step's own output cap (`cut`), or the
  * steps, dollars or time ran out.
  */
-export type Stopped = "answered" | "done" | "steps" | "dollars" | "time";
+export type Stopped =
+  "answered" | "done" | "cut" | "steps" | "dollars" | "time";
 
 export type AgentResult = {
   stopped: Stopped;
-  /** The model's text, when it answered without calling a tool. */
+  /**
+   * The model's text, when it answered without calling a tool: the whole
+   * answer, or what it wrote before the step's cap cut it off.
+   */
   answer?: string;
   /** The done tool's input, as its schema parsed it, when it ran. */
   done?: unknown;
@@ -207,7 +213,12 @@ export async function runAgent({
     messages.push(...replies);
 
     if (step.toolCalls.length === 0) {
-      return end("answered", { answer: step.text });
+      // A reply cut at the step's own cap may stop mid-sentence: keep it,
+      // but don't pass it off as a finished answer. A cut step with tool
+      // calls goes on: the calls that came through whole still run.
+      return end(step.finishReason === "length" ? "cut" : "answered", {
+        answer: step.text,
+      });
     }
     if (step.text.trim() !== "") on.thought?.(step.text);
 

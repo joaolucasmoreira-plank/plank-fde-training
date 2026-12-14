@@ -230,6 +230,39 @@ describe("investigate", () => {
     );
   });
 
+  it("says a report cut off mid-reply was cut, with the findings so far", async () => {
+    const model = scripted(
+      reply(
+        call("c1", "read_policy", { slug: "customer-refunds" }),
+        call("c2", "save_finding", {
+          text: "Agents refund up to $200 per order on their own.",
+          source: "customer-refunds",
+        }),
+      ),
+      {
+        ...reply(say("No. Agents can approve up to")),
+        finishReason: { unified: "length", raw: undefined },
+      },
+    );
+
+    const result = await investigate(question, {
+      model,
+      policies,
+      braveSearchApiKey: null,
+    });
+
+    expect(result.stopped).toBe("cut");
+    expect(result.report).toBeUndefined();
+    expect(result.text).toBe(
+      [
+        "The investigation stopped (cut) before a report was written.",
+        "",
+        "Findings:",
+        "- Agents refund up to $200 per order on their own. [customer-refunds: Customer refunds (Support, updated 2026-06-30)]",
+      ].join("\n"),
+    );
+  });
+
   it("refuses a finding whose source the run didn't read", async () => {
     const model = scripted(
       reply(
