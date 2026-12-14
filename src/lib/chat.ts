@@ -75,6 +75,9 @@ export function chatTools(
       if (message.role === "user" && part.type === "text") {
         allow(linksIn(part.text));
       }
+      // The browser sends the history, so a signed-in person could forge a
+      // search result here. They gain nothing: they could type the link
+      // instead. A page can't add a part, only a real web_search call does.
       if (
         part.type === `tool-${searchName}` &&
         part.state === "output-available"

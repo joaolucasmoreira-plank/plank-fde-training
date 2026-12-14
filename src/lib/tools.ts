@@ -69,17 +69,22 @@ export const readUrl = tool({
 });
 
 /**
- * The http and https links in a text, without the punctuation that may end a
- * sentence after them, such as the comma in "read https://example.com/a, then"
- * or the bracket in "(see https://example.com/a)". A bracket the link opened
- * itself, as in https://en.wikipedia.org/wiki/Foo_(bar), stays.
+ * The http and https links in a text. Punctuation after a link may end the
+ * sentence, as the comma in "read https://example.com/a, then" or the bracket
+ * in "(see https://example.com/a)", or belong to the link, as the "!" in
+ * https://example.com/search?q=wow!, so a link that ends in it comes twice: as
+ * written, then without it. A bracket the link opened itself, as in
+ * https://en.wikipedia.org/wiki/Foo_(bar), always stays.
  */
 export function linksIn(text: string): string[] {
   return (
     text.match(/https?:\/\/[^\s<>"`。、，；：！？（）「」『』【】]+/g) ?? []
   )
     .filter((link) => link.length <= maxLinkLength)
-    .map(trimEnd);
+    .flatMap((link) => {
+      const trimmed = trimEnd(link);
+      return trimmed === link ? [link] : [link, trimmed];
+    });
 }
 
 /** Longer links are left out: servers and browsers seldom take more. */
@@ -109,9 +114,10 @@ function trimEnd(link: string): string {
 }
 
 /**
- * A link in the one form two links are compared in: the host's case, a
- * trailing slash and the fragment don't count. Undefined for what isn't an
- * http or https URL.
+ * A link in the one form two links are compared in: the host's case and the
+ * fragment don't count, nor the slash after a bare host. The path and query
+ * must match as written, since a server may serve /policy and /policy/ as two
+ * pages. Undefined for what isn't an http or https URL.
  */
 export function sameLink(link: string): string | undefined {
   let url: URL;
@@ -122,9 +128,6 @@ export function sameLink(link: string): string | undefined {
   }
   if (url.protocol !== "http:" && url.protocol !== "https:") return undefined;
   url.hash = "";
-  if (url.pathname.length > 1 && url.pathname.endsWith("/")) {
-    url.pathname = url.pathname.slice(0, -1);
-  }
   return url.href;
 }
 

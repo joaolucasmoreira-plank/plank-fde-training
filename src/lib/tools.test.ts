@@ -322,16 +322,27 @@ describe("in plain Node, as pnpm chat runs", () => {
 });
 
 describe("linksIn", () => {
-  it("finds the links, without the punctuation that ends a sentence", () => {
+  it("finds each link as written and without the punctuation after it", () => {
     expect(
       linksIn(
         "Read https://example.com/a, then (https://example.com/b) and https://example.com/c?x=1. Done!",
       ),
     ).toEqual([
+      "https://example.com/a,",
       "https://example.com/a",
+      "https://example.com/b)",
       "https://example.com/b",
+      "https://example.com/c?x=1.",
       "https://example.com/c?x=1",
     ]);
+  });
+
+  it("keeps a link that ends in punctuation of its own", () => {
+    expect(linksIn("<https://example.com/search?q=wow!>")).toEqual([
+      "https://example.com/search?q=wow!",
+      "https://example.com/search?q=wow",
+    ]);
+    expect(linksIn("https://example.com/a")).toEqual(["https://example.com/a"]);
   });
 
   it("keeps a bracket the link opened, and drops one the sentence did", () => {
@@ -341,7 +352,9 @@ describe("linksIn", () => {
       ),
     ).toEqual([
       "https://en.wikipedia.org/wiki/Foo_(bar)",
+      "https://example.com/a?x[0]=1).",
       "https://example.com/a?x[0]=1",
+      "https://example.com/q'",
       "https://example.com/q",
     ]);
   });
@@ -361,8 +374,8 @@ describe("linksIn", () => {
   it("trims a long run of punctuation quickly", () => {
     const started = performance.now();
 
-    expect(linksIn(`https://a${".".repeat(2000)}`)).toEqual(["https://a"]);
-    expect(linksIn(`https://a${")".repeat(2000)}`)).toEqual(["https://a"]);
+    expect(linksIn(`https://a${".".repeat(2000)}`).at(-1)).toBe("https://a");
+    expect(linksIn(`https://a${")".repeat(2000)}`).at(-1)).toBe("https://a");
     expect(performance.now() - started).toBeLessThan(100);
   });
 
@@ -372,13 +385,19 @@ describe("linksIn", () => {
 });
 
 describe("sameLink", () => {
-  it("ignores the host's case, a trailing slash and the fragment", () => {
+  it("ignores the host's case, the fragment and a bare host's slash", () => {
     const link = sameLink("https://example.com/policy");
 
-    expect(sameLink("https://EXAMPLE.com/policy/")).toBe(link);
+    expect(sameLink("https://EXAMPLE.com/policy")).toBe(link);
     expect(sameLink("https://example.com/policy#refunds")).toBe(link);
     expect(sameLink("https://example.com")).toBe(
       sameLink("https://example.com/"),
+    );
+  });
+
+  it("keeps the path as written, so /policy/ isn't /policy", () => {
+    expect(sameLink("https://example.com/policy/")).not.toBe(
+      sameLink("https://example.com/policy"),
     );
   });
 
@@ -405,7 +424,7 @@ describe("limitedReadUrl", () => {
 
     expect(
       await limitedReadUrl(allowed).run({
-        url: "https://EXAMPLE.com/policy/#top",
+        url: "https://EXAMPLE.com/policy#top",
       }),
     ).toBe("Hi");
   });
@@ -415,6 +434,9 @@ describe("limitedReadUrl", () => {
       limitedReadUrl(allowed).run({
         url: "https://example.com/policy?d=the%20conversation",
       }),
+    ).rejects.toThrow("Ask the user for the link.");
+    await expect(
+      limitedReadUrl(allowed).run({ url: "https://example.com/policy/" }),
     ).rejects.toThrow("Ask the user for the link.");
     await expect(
       limitedReadUrl(allowed).run({ url: "not a url" }),
