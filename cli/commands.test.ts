@@ -399,6 +399,23 @@ describe("/investigate", () => {
         {
           type: "tool-call" as const,
           toolCallId: "c2",
+          toolName: "read_policy",
+          input: JSON.stringify({ slug: "customer-refunds" }),
+        },
+        {
+          type: "tool-call" as const,
+          toolCallId: "c3",
+          toolName: "save_finding",
+          input: JSON.stringify({
+            text: "Agents refund up to $200 per order.",
+            source: "customer-refunds",
+          }),
+        },
+      ],
+      [
+        {
+          type: "tool-call" as const,
+          toolCallId: "c4",
           toolName: "write_report",
           input: JSON.stringify({ report: "Up to $200." }),
         },
@@ -429,14 +446,16 @@ describe("/investigate", () => {
     expect(shown[0]).toBe("Searching.");
     expect(shown[1]).toBe('search_knowledge_base {"question":"refund"}');
     expect(result.stopped).toBe("done");
-    expect(result.text).toMatch(/^Up to \$200\.\n\nFindings: none saved\.$/);
+    expect(result.text).toBe(
+      "Up to $200.\n\nFindings:\n- Agents refund up to $200 per order. [customer-refunds: Customer refunds (Support, updated 2026-06-30)]",
+    );
     expect(session.messages).toEqual([]);
-    // 2 calls, each 1000 × $1 + 100 × $5 per million tokens at the session's price.
+    // 3 calls, each 1000 × $1 + 100 × $5 per million tokens at the session's price.
     expect(runCommand("/cost", session, providers).output).toBe(
-      "0 turns: 2000 input tokens, 200 output tokens, $0.0030",
+      "0 turns: 3000 input tokens, 300 output tokens, $0.0045",
     );
     expect(investigationLine(result)).toMatch(
-      /^2 steps, 2000 tokens in, 200 out, \$\d+\.\d{4}$/,
+      /^3 steps, 3000 tokens in, 300 out, \$\d+\.\d{4}$/,
     );
   });
 });

