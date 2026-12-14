@@ -68,6 +68,7 @@ const submitted = {
   team: "it",
   priority: "high",
   status: "open",
+  channel: "form",
 } as const;
 
 describe("track", () => {

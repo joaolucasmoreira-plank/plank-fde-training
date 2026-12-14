@@ -156,6 +156,7 @@ describe("submitRequest", () => {
           team: "it",
           priority: "high",
           status: "open",
+          channel: "form",
         },
       ],
     ]);

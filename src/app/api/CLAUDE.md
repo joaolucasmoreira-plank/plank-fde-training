@@ -33,15 +33,16 @@ Rules for every route under `src/app/api/`. Scaffold new routes with `/api-route
 | 429  | The person went over a rate limit from `@/lib/rate-limit`.                             | `{ error: "Too many requests" }`, with `Retry-After` and `no-store`.       |
 | 404  | The route doesn't exist, or a route with a dynamic segment doesn't find what it names. | `{ error }` for a route's own 404.                                         |
 | 405  | A method the route doesn't export. Next.js answers this itself.                        | None.                                                                      |
+| 502  | A model answered, but not with something valid, such as intake's triage.               | `{ error }`, with `no-store`. Nothing was saved.                           |
 | 503  | Something the route depends on, such as the database, didn't answer.                   | The route's error schema, saying what didn't answer and nothing more.      |
 
 Every 400 has the same shape, so clients handle all of them one way. Body methods read the body with `readJson(request, maxBytes)` and answer 400 with `invalid(issues)`, both from `@/lib/json-body`, so the 400, 413 and 415 are written in one place. Its issues keep only `path` and `message`: Zod issues can carry the input back, and the client doesn't need it. Malformed JSON is a 400 with an issue at path `[]`, rejected before validation.
 
 Answers that depend on stored data send `Cache-Control: no-store`.
 
-Every route that reads or changes requests, or costs money to answer (`/api/chat`, `/api/generate`), checks `currentUser()` from `@/lib/auth` first and answers 401 without it; the proxy doesn't run on `/api`, so the route is the only check. `/api/health` stays open, but names the deployed commit only to a signed-in person.
+Every route that reads or changes requests, or costs money to answer (`/api/chat`, `/api/generate`, `/api/intake`), checks `currentUser()` from `@/lib/auth` first and answers 401 without it; the proxy doesn't run on `/api`, so the route is the only check. `/api/health` stays open, but names the deployed commit only to a signed-in person.
 
-A route that creates something or costs money to answer also takes a rate limit from `@/lib/rate-limit` (`takeRateLimit`), per signed-in person and counted in Postgres, after the input is valid and just before the work: `POST /api/requests` shares `requestCreationLimit` with the intake form, `/api/chat` has `chatReplyLimit`, and `/api/generate` has `generateLimit`. Invalid input doesn't count. When the count can't be read, the route answers 503 rather than skipping the limit.
+A route that creates something or costs money to answer also takes a rate limit from `@/lib/rate-limit` (`takeRateLimit`), per signed-in person and counted in Postgres, after the input is valid and just before the work: `POST /api/requests` and `POST /api/intake` share `requestCreationLimit` with the intake form, `/api/chat` has `chatReplyLimit`, and `/api/generate` has `generateLimit`. Invalid input doesn't count. When the count can't be read, the route answers 503 rather than skipping the limit.
 
 A route that streams, such as `/api/chat`, answers 200 with its stream once the input is valid. Everything checkable is checked before the stream starts, so a bad request gets a 400, never a stream that fails partway.
 
