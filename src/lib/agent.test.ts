@@ -270,6 +270,51 @@ describe("runAgent", () => {
     expect(result.done).toBeUndefined();
   });
 
+  it("ends with cut, keeping the text, when a reply stops at the step's own cap", async () => {
+    const model = scripted(
+      cut([say("The policy says agents may")], usage(100, stepOutputTokens)),
+    );
+
+    const result = await run(model);
+
+    expect(model.doGenerateCalls[0].maxOutputTokens).toBe(stepOutputTokens);
+    expect(result).toMatchObject({
+      stopped: "cut",
+      answer: "The policy says agents may",
+      steps: 1,
+    });
+    expect(result.messages.at(-1)).toEqual({
+      role: "assistant",
+      content: [
+        expect.objectContaining({
+          type: "text",
+          text: "The policy says agents may",
+        }),
+      ],
+    });
+  });
+
+  it("runs the tool calls of a step cut at its own cap, and goes on", async () => {
+    const model = scripted(
+      cut([say("Looking it up."), call("c1", "lookup", { topic: "vacation" })]),
+      reply([say("We get 20 days.")]),
+    );
+
+    const result = await run(model);
+
+    expect(toolMessageIn(model, 1)).toEqual([
+      expect.objectContaining({
+        toolName: "lookup",
+        output: { type: "text", value: "The vacation policy says 20 days." },
+      }),
+    ]);
+    expect(result).toMatchObject({
+      stopped: "answered",
+      answer: "We get 20 days.",
+      steps: 2,
+    });
+  });
+
   it("defaults to 15 steps, $1 and 5 minutes", () => {
     expect(defaultLimits).toEqual({ steps: 15, dollars: 1, time: 300_000 });
   });
