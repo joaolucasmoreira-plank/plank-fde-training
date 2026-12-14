@@ -133,6 +133,7 @@ describe("/api/requests", () => {
           team: "it",
           priority: "high",
           status: "open",
+          channel: "page",
         },
       ],
     ]);

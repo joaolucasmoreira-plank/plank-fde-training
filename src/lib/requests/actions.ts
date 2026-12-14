@@ -128,7 +128,10 @@ async function file(
 
   const saved = await forForm(values, () => createRequest(input));
   if (!saved.ok) return saved;
-  await track("request_submitted", requestProperties(saved.value));
+  await track("request_submitted", {
+    ...requestProperties(saved.value),
+    channel: "form",
+  });
   return saved;
 }
 

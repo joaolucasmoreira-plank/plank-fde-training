@@ -15,7 +15,7 @@ import { visitorId } from "@/lib/visitor";
  */
 export type Events = {
   request_form_viewed: Record<string, never>;
-  request_submitted: RequestProperties;
+  request_submitted: RequestProperties & { channel: Channel };
   request_viewed: RequestProperties;
   /** Title, details, team or priority saved from the edit form. */
   request_edited: RequestProperties;
@@ -23,6 +23,12 @@ export type Events = {
   /** As the request was when it was deleted. */
   request_deleted: RequestProperties;
 };
+
+/**
+ * Where a request was filed from: the request form, a generated page (through
+ * `POST /api/requests`), or a message triaged by `POST /api/intake`.
+ */
+export type Channel = "form" | "page" | "api";
 
 /**
  * What every event about one request carries, so each funnel step can be

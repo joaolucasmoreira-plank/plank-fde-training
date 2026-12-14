@@ -108,7 +108,10 @@ export async function POST(request: Request) {
   if (!created.ok) return created.response;
   // Counted in the intake funnel like the request form's, since generated
   // pages file through here.
-  await track("request_submitted", requestProperties(created.value));
+  await track("request_submitted", {
+    ...requestProperties(created.value),
+    channel: "page",
+  });
 
   return Response.json(
     { request: created.value } satisfies PostRequestsResponse,
