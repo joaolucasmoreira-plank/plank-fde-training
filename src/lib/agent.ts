@@ -47,6 +47,11 @@ export type AgentEvents = {
   thought?(text: string): void;
   /** Each tool call after it runs, in the order the model made them. */
   tool?(call: AgentToolCall): void;
+  /**
+   * Each model call's tokens, as soon as it answers, so a caller can price
+   * every call on its own, even when a later one fails.
+   */
+  spend?(usage: { inputTokens: number; outputTokens: number }): void;
 };
 
 /**
@@ -186,6 +191,7 @@ export async function runAgent({
     usage.inputTokens += used.inputTokens;
     usage.outputTokens += used.outputTokens;
     usage.dollars += requestCost(priced, used);
+    on.spend?.(used);
     // The AI SDK answers an invalid call itself, in a tool message of its
     // own: leave that out, so the step's one tool message is the loop's.
     const replies = step.response.messages.filter(
