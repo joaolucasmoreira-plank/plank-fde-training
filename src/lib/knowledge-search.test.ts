@@ -27,14 +27,31 @@ describe("find over the real knowledge base", () => {
     expect(after).toBe(chunks);
   });
 
-  it("leaves a table that has chunks as it is", async () => {
-    await query("delete from chunks where path = 'it/vpn-access'");
-    await find("vpn");
-    const [{ count }] = await query<{ count: number }>(
-      "select count(*)::int as count from chunks where path = 'it/vpn-access'",
+  it("finishes a first build that stopped partway, and changes nothing else", async () => {
+    // As if a server stopped after writing some documents, with an edit
+    // waiting for pnpm knowledge:index.
+    await query("delete from chunks where section = 'people'");
+    await query(
+      "update chunks set text = 'Old text.' where path = 'it/vpn-access' and position = 0",
     );
-    expect(count).toBe(0);
-    // Put it back for the tests below.
+    delete (globalThis as { workbotKnowledgeBuild?: unknown })
+      .workbotKnowledgeBuild;
+
+    await find("parental leave");
+    const [{ total, people, old }] = await query<{
+      total: number;
+      people: number;
+      old: number;
+    }>(
+      `select count(*)::int as total,
+         count(*) filter (where section = 'people')::int as people,
+         count(*) filter (where text = 'Old text.')::int as old
+       from chunks`,
+    );
+    expect(total).toBe(chunks);
+    expect(people).toBeGreaterThan(0);
+    expect(old).toBe(1);
+    // Put the edit back for the tests below.
     await indexKnowledge();
   });
 

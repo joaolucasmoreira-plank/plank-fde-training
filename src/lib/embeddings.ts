@@ -43,6 +43,10 @@ export const VOYAGE_BATCH_CHARACTERS = 24_000;
 /** How many times a rate-limited request is tried before giving up. */
 const ATTEMPTS = 6;
 
+// A question is embedded while someone waits: one try, with a short timeout,
+// and search matches words if it fails.
+const QUERY_TIMEOUT_MS = 10_000;
+
 export type VoyageOptions = {
   apiKey?: string;
   fetch?: typeof fetch;
@@ -124,8 +128,9 @@ function embeddingsOf(body: unknown, count: number): number[][] {
 
 /**
  * Voyage AI's voyage-3.5, through its HTTP API, or undefined when there's no
- * VOYAGE_API_KEY. Texts go in batches (batchesOf), and a rate-limited batch
- * waits and tries again, up to 6 times in all.
+ * VOYAGE_API_KEY. Texts go in batches (batchesOf). A rate-limited batch of
+ * documents waits and tries again, up to 6 times in all; a question is tried
+ * once, with a 10-second timeout.
  */
 export function voyageEmbedder(
   options: VoyageOptions = {},
@@ -139,6 +144,7 @@ export function voyageEmbedder(
     texts: readonly string[],
     kind: EmbeddingKind,
   ): Promise<number[][]> {
+    const query = kind === "query";
     for (let attempt = 1; ; attempt++) {
       const response = await fetcher(VOYAGE_URL, {
         method: "POST",
@@ -152,9 +158,9 @@ export function voyageEmbedder(
           input_type: kind,
           output_dimension: EMBEDDING_DIMENSIONS,
         }),
-        signal: AbortSignal.timeout(60_000),
+        signal: AbortSignal.timeout(query ? QUERY_TIMEOUT_MS : 60_000),
       });
-      if (response.status === 429 && attempt < ATTEMPTS) {
+      if (response.status === 429 && !query && attempt < ATTEMPTS) {
         await sleep(retryDelay(response));
         continue;
       }

@@ -19,10 +19,13 @@ const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 export function indexLine(report: IndexReport, model?: string): string {
   const what = `Indexed ${plural(report.documents, "document")} in ${plural(report.chunks, "chunk")}`;
   const changes = `${report.indexed} written, ${report.removed} removed`;
-  const mode = report.embedded
-    ? `with ${model ?? "embeddings"} embeddings: search compares meanings`
-    : model === undefined
-      ? "without embeddings (VOYAGE_API_KEY isn't set): search matches words"
-      : "but some chunks have no embedding: search matches words";
+  const mode =
+    model === undefined
+      ? report.embedded
+        ? "keeping the stored embeddings, but VOYAGE_API_KEY isn't set: search matches words"
+        : "without embeddings (VOYAGE_API_KEY isn't set): search matches words"
+      : report.embedded
+        ? `with ${model} embeddings: search compares meanings`
+        : "but some chunks have no embedding: search matches words";
   return `${what} (${changes}), ${mode}.`;
 }

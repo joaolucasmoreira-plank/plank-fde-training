@@ -227,6 +227,23 @@ describe("indexKnowledge", () => {
     expect(await rows()).toHaveLength(3);
   });
 
+  it("writes only documents with no chunks when onlyMissing is set", async () => {
+    await indexKnowledge(undefined, { documents: [vpn, expenses] });
+    const edited = { ...vpn, body: vpn.body.replace("slow", "sluggish") };
+    const report = await indexKnowledge(undefined, {
+      documents: [edited, travel],
+      onlyMissing: true,
+    });
+    expect(report).toMatchObject({ indexed: 1, removed: 0 });
+    const paths = new Set((await rows()).map((row) => row.path));
+    expect(paths).toEqual(
+      new Set(["it/vpn", "manuals/expenses", "faq/travel"]),
+    );
+    expect(
+      (await rows()).some((row) => row.heading?.includes("sluggish")),
+    ).toBe(false);
+  });
+
   it("keeps the same number of rows when two runs overlap", async () => {
     await Promise.all([
       indexKnowledge(undefined, { documents: [vpn, expenses] }),

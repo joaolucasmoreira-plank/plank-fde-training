@@ -36,6 +36,12 @@ describe("indexLine", () => {
     );
   });
 
+  it("says search matches words without a key, even when embeddings are stored", () => {
+    expect(indexLine({ ...report, indexed: 0 })).toBe(
+      "Indexed 52 documents in 241 chunks (0 written, 0 removed), keeping the stored embeddings, but VOYAGE_API_KEY isn't set: search matches words.",
+    );
+  });
+
   it("says so when some chunks still lack embeddings", () => {
     expect(indexLine({ ...report, embedded: false }, "voyage-3.5")).toMatch(
       /but some chunks have no embedding: search matches words\.$/,

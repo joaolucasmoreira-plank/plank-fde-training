@@ -118,6 +118,19 @@ describe("voyageEmbedder", () => {
     expect(fetch).toHaveBeenCalledTimes(6);
   });
 
+  it("tries a question once, without waiting, when Voyage rate-limits it", async () => {
+    const fetch = vi.fn(
+      async () => new Response("too many requests", { status: 429 }),
+    );
+    const sleep = vi.fn(async () => {});
+    const embedder = voyageEmbedder({ apiKey: "pa-test", fetch, sleep })!;
+    await expect(embedder.embed(["a question"], "query")).rejects.toThrow(
+      "Voyage AI answered 429",
+    );
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(sleep).not.toHaveBeenCalled();
+  });
+
   it("throws with Voyage's status and message on another error", async () => {
     const fetch = vi.fn(
       async () => new Response("Provided API key is invalid.", { status: 401 }),

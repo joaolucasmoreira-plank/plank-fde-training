@@ -322,11 +322,17 @@ export type IndexReport = {
  * embedder is given and its chunks have no embeddings yet. A changed one gets
  * its chunks written again, and the chunks of a document that's gone are
  * deleted. Without an embedder, written chunks have no embedding. `force`
- * writes every document again. Tests pass their own `documents`.
+ * writes every document again; `onlyMissing` writes only the documents that
+ * have no chunks at all, and changes and deletes nothing else. Tests pass
+ * their own `documents`.
  */
 export async function indexKnowledge(
   embedder?: Embedder,
-  options: { documents?: KnowledgeDocument[]; force?: boolean } = {},
+  options: {
+    documents?: KnowledgeDocument[];
+    force?: boolean;
+    onlyMissing?: boolean;
+  } = {},
 ): Promise<IndexReport> {
   const documents = options.documents ?? loadKnowledge();
   const stored = new Map(
@@ -352,6 +358,7 @@ export async function indexKnowledge(
     })
     .filter(({ path, chunks, hash }) => {
       const row = stored.get(path);
+      if (options.onlyMissing) return row === undefined;
       // A run that stopped between writing a document's chunks and deleting
       // its old ones leaves two hashes, or more rows than chunks: write it
       // again.
@@ -405,11 +412,13 @@ export async function indexKnowledge(
   }
 
   const paths = documents.map(pathOf);
-  const [{ removed }] = await query<{ removed: number }>(
-    `with gone as (delete from chunks where not (path = any($1::text[])) returning 1)
-     select count(*)::int as removed from gone`,
-    [paths],
-  );
+  const [{ removed }] = options.onlyMissing
+    ? [{ removed: 0 }]
+    : await query<{ removed: number }>(
+        `with gone as (delete from chunks where not (path = any($1::text[])) returning 1)
+         select count(*)::int as removed from gone`,
+        [paths],
+      );
   const [{ total, missing }] = await query<{ total: number; missing: number }>(
     `select count(*)::int as total,
        count(*) filter (where embedding is null)::int as missing
@@ -431,19 +440,17 @@ const builds = globalThis as typeof globalThis & {
 };
 
 /**
- * On the first search in a process, builds the index if the table is empty,
- * without embeddings: embedding all of it takes a minute or more on Voyage's
- * free tier, too long for a request. pnpm knowledge:index embeds it, and
- * brings in edited documents. A failed build is tried again on the next
+ * On the first search in a process, writes the documents that have no chunks
+ * in the index, without embeddings: an empty table, or a first build that
+ * stopped partway. Embedding takes a minute or more on Voyage's free tier,
+ * too long for a request. pnpm knowledge:index embeds the index, and brings in
+ * edited and removed documents. A failed build is tried again on the next
  * search.
  */
-function buildIfEmpty(): Promise<unknown> {
-  builds.workbotKnowledgeBuild ??= (async () => {
-    const [{ empty }] = await query<{ empty: boolean }>(
-      "select not exists (select 1 from chunks) as empty",
-    );
-    if (empty) await indexKnowledge();
-  })().catch((error: unknown) => {
+function buildMissing(): Promise<unknown> {
+  builds.workbotKnowledgeBuild ??= indexKnowledge(undefined, {
+    onlyMissing: true,
+  }).catch((error: unknown) => {
     builds.workbotKnowledgeBuild = undefined;
     throw error;
   });
@@ -618,7 +625,7 @@ export async function searchIndex(
 /**
  * Finds the chunks that best answer a question, at most MAX_RESULTS, only
  * from the `only` sections when it's given. The first search in a process
- * builds the index if the table is empty, without embeddings. It compares meanings
+ * writes the documents missing from the index, without embeddings. It compares meanings
  * when an embedder is given and every chunk has an embedding, and otherwise
  * matches any of the question's words, most matched first; `mode` says
  * which.
@@ -630,7 +637,7 @@ export async function find(
 ): Promise<FindResult> {
   checkQuestion(question);
   allowedSections(only);
-  await buildIfEmpty();
+  await buildMissing();
   return searchIndex(question, embedder, only);
 }
 

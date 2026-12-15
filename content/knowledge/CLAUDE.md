@@ -78,5 +78,5 @@ What renders on the policy pages: `##` and `###` headings (a `#` heading shows a
 ## Checking a document
 
 1. `pnpm test`: validates every document, its slug, title and headings, and the number of documents in each section.
-2. `pnpm knowledge:index`: writes the documents you changed to the search index, one chunk for the opening and one per `##` section, and leaves the rest alone. Only this command writes edits and embeddings: a search builds the index itself only when the table is empty, and then without embeddings.
+2. `pnpm knowledge:index`: writes the documents you changed to the search index, one chunk for the opening and one per `##` section, and leaves the rest alone. Only this command writes edits and embeddings: a search writes only the documents missing from the index, and without embeddings.
 3. For a policy, `pnpm dev`, then open `/policies` to see it in the list, sorted by title, and `/policies/<slug>` to read it.
