@@ -15,6 +15,7 @@ import {
   browse,
   describeStep,
   serveLocalFile,
+  untilAborted,
   type LocalFile,
 } from "../src/lib/browse.ts";
 import { chromeBrowser, type Browser } from "../src/lib/browser-agent.ts";
@@ -43,13 +44,21 @@ const runTimeoutMs = 5 * 60_000;
 const interrupted = new AbortController();
 process.once("SIGINT", () => interrupted.abort(new Error("interrupted")));
 
+// The deadline starts before Chrome does, so it covers the whole run.
+const signal = AbortSignal.any([
+  interrupted.signal,
+  AbortSignal.timeout(runTimeoutMs),
+]);
+
 let local: LocalFile | undefined;
+let launching: Promise<Browser> | undefined;
 let browser: Browser | undefined;
 let code = 1;
 try {
   if (args.file !== undefined) local = await serveLocalFile(args.file);
   const start = local?.url ?? args.start;
-  browser = await chromeBrowser(start);
+  launching = chromeBrowser(start);
+  browser = await untilAborted(launching, signal);
   const result = await browse(
     args.task,
     start,
@@ -57,10 +66,7 @@ try {
     browser,
     {
       maxSteps: args.steps,
-      signal: AbortSignal.any([
-        interrupted.signal,
-        AbortSignal.timeout(runTimeoutMs),
-      ]),
+      signal,
       on: (step) => console.error(describeStep(step)),
     },
   );
@@ -70,7 +76,9 @@ try {
 } catch (error) {
   console.error(`The run stopped: ${message(error)}`);
 } finally {
-  await browser?.close().catch(() => {});
+  // A Chrome still starting when the run ended closes once it's up.
+  const closing = browser ?? (await launching?.catch(() => undefined));
+  await closing?.close().catch(() => {});
   await local?.close();
 }
 // Exit once stdout has taken the result, as a pipe on macOS writes later.

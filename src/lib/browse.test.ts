@@ -13,6 +13,7 @@ import {
   describeStep,
   maxMaxSteps,
   serveLocalFile,
+  untilAborted,
   type BrowseStep,
 } from "./browse";
 import { OutOfBoundsError, viewport, type Browser } from "./browser-agent";
@@ -279,7 +280,7 @@ describe("browse", () => {
     expect(calls[0].prompt[0]).toMatchObject({ role: "system" });
   });
 
-  it("goes to the start first unless the browser is already there", async () => {
+  it("goes to the start only when the browser has no page yet", async () => {
     const away = fakeBrowser();
     await browse(goal, start, scriptedModel([portalRun[3]]), away.browser);
     expect(away.calls[0]).toBe(`goto ${start}`);
@@ -419,17 +420,44 @@ describe("browse", () => {
     expect(actions()).toEqual(["press Enter", "wait 200", "type x"]);
   });
 
-  it("takes the start as the browser writes it, with a trailing slash", async () => {
-    const { browser, calls } = fakeBrowser({ at: "http://127.0.0.1:4000/" });
+  it("doesn't load the start again when it redirected elsewhere", async () => {
+    const { browser, calls } = fakeBrowser({
+      at: "http://127.0.0.1:4000/login?next=portal",
+    });
 
-    await browse(
-      goal,
-      "http://127.0.0.1:4000",
-      scriptedModel([portalRun[3]]),
-      browser,
-    );
+    await browse(goal, start, scriptedModel([portalRun[3]]), browser);
 
     expect(calls.filter((call) => call.startsWith("goto"))).toEqual([]);
+  });
+
+  it("records an empty answer as a step, keeping its tokens, and goes on", async () => {
+    const { browser } = fakeBrowser({ at: start });
+    const answers = scriptedModel([portalRun[3]]);
+    let call = 0;
+    const model = new MockLanguageModelV4({
+      doGenerate: async (options) => {
+        const answer = await answers.doGenerate(options);
+        // The first answer is empty and filtered, as a refusal can be.
+        return call++ === 0
+          ? {
+              ...answer,
+              content: [],
+              finishReason: { unified: "content-filter", raw: undefined },
+            }
+          : answer;
+      },
+    });
+
+    const result = await browse(goal, start, model, browser);
+
+    expect(result.steps[0]).toMatchObject({
+      action: undefined,
+      error: "the model gave no answer",
+      inputTokens: 1_500,
+      outputTokens: 40,
+    });
+    expect(result.outcome).toBe("done");
+    expect(result.inputTokens).toBe(3_000);
   });
 
   it("records a step whose answer takes too long, and goes on", async () => {
@@ -487,6 +515,37 @@ describe("browse", () => {
         signal: controller.signal,
       }),
     ).rejects.toThrow();
+  });
+
+  it("stops a browser call that never ends when its signal aborts", async () => {
+    const { browser } = fakeBrowser({ at: start });
+    browser.screenshot = () => new Promise(() => {});
+    const controller = new AbortController();
+    setTimeout(() => controller.abort(new Error("deadline")), 20);
+
+    await expect(
+      browse(goal, start, scriptedModel(portalRun), browser, {
+        signal: controller.signal,
+      }),
+    ).rejects.toThrow("deadline");
+  });
+});
+
+describe("untilAborted", () => {
+  it("gives the work's value, or its signal's reason once aborted", async () => {
+    await expect(untilAborted(Promise.resolve(1), undefined)).resolves.toBe(1);
+    await expect(
+      untilAborted(Promise.resolve(2), new AbortController().signal),
+    ).resolves.toBe(2);
+    await expect(
+      untilAborted(
+        Promise.reject(new Error("no")),
+        new AbortController().signal,
+      ),
+    ).rejects.toThrow("no");
+    await expect(
+      untilAborted(new Promise(() => {}), AbortSignal.abort(new Error("gone"))),
+    ).rejects.toThrow("gone");
   });
 });
 

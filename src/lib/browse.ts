@@ -13,6 +13,7 @@ import { basename } from "node:path";
 import {
   generateText,
   NoObjectGeneratedError,
+  NoOutputGeneratedError,
   Output,
   type LanguageModel,
 } from "ai";
@@ -265,19 +266,23 @@ export async function browse(
     calls,
   });
 
-  // The browser may already be there, as chromeBrowser(start) is.
+  const signal = options.signal;
+
+  // A browser that has a page already loaded it, as chromeBrowser(start)
+  // does, maybe through a redirect: loading the start again could undo that.
   let startError: string | undefined;
-  if (browser.url() !== new URL(start).href) {
+  if (browser.url() === "about:blank") {
     try {
-      await browser.goto(start);
+      await untilAborted(browser.goto(start), signal);
     } catch (error) {
+      signal?.throwIfAborted();
       startError = `page did not load: ${message(error)}`;
     }
   }
 
   for (let number = 1; number <= maxSteps; number++) {
-    options.signal?.throwIfAborted();
-    const screenshot = await browser.screenshot();
+    signal?.throwIfAborted();
+    const screenshot = await untilAborted(browser.screenshot(), signal);
     const prompt = browsePrompt(goal, browser.url(), steps, maxSteps);
     const timeout = AbortSignal.timeout(stepTimeout);
     let action: Action | undefined;
@@ -317,6 +322,9 @@ export async function browse(
       if (NoObjectGeneratedError.isInstance(error)) {
         stepIn = error.usage?.inputTokens ?? 0;
         stepOut = error.usage?.outputTokens ?? 0;
+      } else if (NoOutputGeneratedError.isInstance(error)) {
+        // An empty answer, such as a filtered one: its usage is already read.
+        noAnswer = "the model gave no answer";
       } else if (timeout.aborted && !options.signal?.aborted) {
         // One slow answer costs a step, not the run.
         noAnswer = `the model didn't answer within ${stepTimeout / 1_000} seconds`;
@@ -336,7 +344,7 @@ export async function browse(
     };
     if (noAnswer !== undefined) step.error = noAnswer;
     if (action !== undefined) {
-      const error = await run(browser, action);
+      const error = await untilAborted(run(browser, action), signal);
       if (error !== undefined) step.error = error;
       // Give a click or key press time to start a load before the next screenshot.
       if (
@@ -344,7 +352,7 @@ export async function browse(
         (action.action === "click" || action.action === "press") &&
         (options.settleMs ?? settleMs) > 0
       ) {
-        await browser.wait(options.settleMs ?? settleMs);
+        await untilAborted(browser.wait(options.settleMs ?? settleMs), signal);
       }
     }
     steps.push(step);
@@ -354,6 +362,32 @@ export async function browse(
     if (action?.action === "give_up") return end("gave_up", action.reason);
   }
   return end("stopped", `Stopped after ${maxSteps} steps`);
+}
+
+/**
+ * Waits for `work`, or rejects as soon as `signal` aborts, so a stuck browser
+ * call doesn't outlive the run: the caller then closes the browser.
+ */
+export function untilAborted<T>(
+  work: Promise<T>,
+  signal: AbortSignal | undefined,
+): Promise<T> {
+  if (signal === undefined) return work;
+  if (signal.aborted) return Promise.reject(signal.reason);
+  return new Promise<T>((resolve, reject) => {
+    const abort = () => reject(signal.reason);
+    signal.addEventListener("abort", abort, { once: true });
+    work.then(
+      (value) => {
+        signal.removeEventListener("abort", abort);
+        resolve(value);
+      },
+      (error) => {
+        signal.removeEventListener("abort", abort);
+        reject(error);
+      },
+    );
+  });
 }
 
 /** A local server for one file, so a browser can start at it over http. */
