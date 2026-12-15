@@ -10,8 +10,8 @@ const nextConfig: NextConfig = {
   // src/lib/policies.ts reads these files at runtime, e.g. to 404 an unknown
   // /policies/<slug>, so ship them with those routes.
   outputFileTracingIncludes: {
-    "/policies": ["./content/policies/**/*.md"],
-    "/policies/*": ["./content/policies/**/*.md"],
+    "/policies": ["./content/knowledge/policies/*.md"],
+    "/policies/*": ["./content/knowledge/policies/*.md"],
   },
   turbopack: {
     rules: {

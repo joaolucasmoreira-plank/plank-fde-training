@@ -27,7 +27,7 @@ The repository is a pnpm workspace (`pnpm-workspace.yaml`) with one lockfile and
 Some folders have their own `CLAUDE.md` with the rules for working there. Read it before changing anything in that folder:
 
 - `src/app/api/CLAUDE.md`: how an API route is laid out, its schemas, status codes, and what a handler may do.
-- `content/policies/CLAUDE.md`: one policy per file, the front matter each needs, and how to write one.
+- `content/knowledge/CLAUDE.md`: the knowledge base's 5 sections, one document per file, the front matter each needs, and why every heading must stand on its own.
 - `site/AGENTS.md`: what the public site is and what it is not.
 - `cli/CLAUDE.md`: the terminal chat's flags, research chain and Qwen setup.
 

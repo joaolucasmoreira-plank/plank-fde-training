@@ -503,7 +503,7 @@ describe("research", () => {
     ).rejects.toThrow('Scripted has no model "huge"');
   });
 
-  it("reads the policies in content/policies when none are given", async () => {
+  it("reads the policies in content/knowledge/policies when none are given", async () => {
     const { provider, requests } = scriptedProvider({ plans: [refundsPlan] });
 
     await research("Refunds?", provider, recorder().on, {

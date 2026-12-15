@@ -61,7 +61,7 @@ export type InvestigateOptions = {
   limits?: Partial<AgentLimits>;
   /** Adds web_search and read_url when set: the configured key unless another is passed. */
   braveSearchApiKey?: string | null;
-  /** content/policies when left out. */
+  /** content/knowledge/policies when left out. */
   policies?: readonly Policy[];
   on?: AgentEvents;
 };

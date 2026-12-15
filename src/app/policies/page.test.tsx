@@ -46,7 +46,7 @@ describe("/policies/[slug]", () => {
     expect(markup).toContain('href="/policies"');
     expect(markup).toContain(">Customer refunds</h1>");
     expect(markup).toContain("Support · updated");
-    expect(markup).toContain(">What agents can approve</h2>");
+    expect(markup).toContain(">Refunds support agents can approve</h2>");
     expect(markup).toContain(
       '<li class="pl-1">Store credit up to $300 per order</li>',
     );
