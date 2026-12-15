@@ -36,6 +36,12 @@ export const maxRecordTokens = 8_000;
 /** The most pages one scrape reads, whatever its caller asks. */
 export const maxScrapePages = 10;
 
+/**
+ * How long a scrape waits before each page after the first, in
+ * milliseconds, so it doesn't fetch a site's pages as fast as it can.
+ */
+export const pageDelayMs = 1_000;
+
 /** How long the model has to answer for one page, in milliseconds. */
 export const modelTimeoutMs = 120_000;
 
@@ -181,6 +187,8 @@ export type ScrapeOptions = WebOptions & {
   pages?: number;
   /** The most characters of each page's text the model reads. */
   limit?: number;
+  /** How long to wait before each page after the first. Defaults to 1 s. */
+  delay?: number;
 };
 
 /** One page the scraper read. */
@@ -232,10 +240,21 @@ export async function scrape<T>(
   model: LanguageModel,
   options: ScrapeOptions = {},
 ): Promise<Scrape<T>> {
-  const { pages = 1, limit = defaultScrapeChars, ...web } = options;
+  const {
+    pages = 1,
+    limit = defaultScrapeChars,
+    delay = pageDelayMs,
+    ...web
+  } = options;
   if (!Number.isInteger(pages) || pages < 1 || pages > maxScrapePages) {
     throw new Error(
       `pages must be a whole number from 1 to ${maxScrapePages}, not ${pages}.`,
+    );
+  }
+  // setTimeout fires at once for anything over 2^31 - 1 ms, about 24 days.
+  if (!Number.isFinite(delay) || delay < 0 || delay > 2 ** 31 - 1) {
+    throw new Error(
+      `delay must be 0 to ${2 ** 31 - 1} milliseconds, not ${delay}.`,
     );
   }
   // The model gets the schema to answer in, but nothing is checked yet, so
@@ -245,6 +264,7 @@ export async function scrape<T>(
   const read = new Set<string>();
   let next: string | undefined = url;
   while (next !== undefined && result.pages.length < pages) {
+    if (result.pages.length > 0) await wait(delay, web.signal);
     read.add(pageAddress(next));
     const page = await fetchPage(next, web);
     // A link that redirects back to a page already read ends the scrape
@@ -325,4 +345,20 @@ async function readRecords<T>(
     inputTokens: answer.usage.inputTokens ?? 0,
     outputTokens: answer.usage.outputTokens ?? 0,
   };
+}
+
+/** Waits `ms` milliseconds, or rejects as soon as `signal` fires. */
+function wait(ms: number, signal: AbortSignal | undefined): Promise<void> {
+  return new Promise((resolve, reject) => {
+    signal?.throwIfAborted();
+    const stop = () => {
+      clearTimeout(timer);
+      reject(signal?.reason);
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", stop);
+      resolve();
+    }, ms);
+    signal?.addEventListener("abort", stop, { once: true });
+  });
 }

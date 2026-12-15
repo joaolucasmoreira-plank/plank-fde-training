@@ -375,6 +375,12 @@ export function htmlToText(html: string): string {
     .trim();
 }
 
+/**
+ * Who is asking, sent with every page WorkBot fetches, so a site can tell
+ * its requests apart and knows where to find out more.
+ */
+export const userAgent = "WorkBot/1.0 (+https://plank-fde-training.vercel.app)";
+
 const redirectStatuses = new Set([301, 302, 303, 307, 308]);
 
 /** A page as fetchPage downloaded it. */
@@ -454,7 +460,10 @@ async function download(
     checkUrl(current);
     response = await fetcher(current, {
       signal,
-      headers: { Accept: "text/html, text/plain;q=0.9, */*;q=0.1" },
+      headers: {
+        Accept: "text/html, text/plain;q=0.9, */*;q=0.1",
+        "User-Agent": userAgent,
+      },
       redirect: "manual",
     });
     const location = response.headers.get("location");
