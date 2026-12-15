@@ -1,6 +1,6 @@
-// The web for the read_url and web_search tools: read a page as plain text,
-// and search with Brave Search. Both take `fetch` so tests never use the
-// network.
+// The web for the read_url and web_search tools and the scraper: fetch a page
+// or read it as plain text, and search with Brave Search. Each takes `fetch`
+// so tests never use the network.
 //
 // A model chooses the URLs read_url reads, so the reader refuses every
 // internal address: names such as localhost, IP literals in private ranges,
@@ -238,9 +238,32 @@ const entities: Record<string, string> = {
   quot: '"',
   apos: "'",
   nbsp: " ",
+  // The typographic marks pages write as entities, so a value reads as the
+  // page shows it: Stuart’s, not Stuart&rsquo;s.
+  lsquo: "\u2018",
+  rsquo: "\u2019",
+  ldquo: "\u201c",
+  rdquo: "\u201d",
+  ndash: "\u2013",
+  mdash: "\u2014",
+  hellip: "\u2026",
+  bull: "\u2022",
+  middot: "\u00b7",
+  copy: "\u00a9",
+  reg: "\u00ae",
+  trade: "\u2122",
+  deg: "\u00b0",
+  // Arrows, as a pager writes its next and previous links: Next &raquo;.
+  laquo: "\u00ab",
+  raquo: "\u00bb",
+  lsaquo: "\u2039",
+  rsaquo: "\u203a",
+  larr: "\u2190",
+  rarr: "\u2192",
 };
 
-function decodeEntities(text: string): string {
+/** Decodes HTML character references, named and numeric. */
+export function decodeEntities(text: string): string {
   return text.replace(
     /&(#x[0-9a-f]+|#\d+|[a-z]+);/gi,
     (match, entity: string) => {
@@ -263,7 +286,7 @@ function decodeEntities(text: string): string {
  * quoted attribute value, or -1 when it never ends. Only a quote right after
  * `=` opens a value, so an apostrophe in stray text can't swallow the page.
  */
-function tagEnd(html: string, from: number): number {
+export function tagEnd(html: string, from: number): number {
   let j = from;
   while (j < html.length) {
     const char = html[j];
@@ -286,7 +309,7 @@ function tagEnd(html: string, from: number): number {
 }
 
 // Tags whose content is never text a reader sees.
-const hiddenTags = new Set(["script", "style", "noscript", "template"]);
+export const hiddenTags = new Set(["script", "style", "noscript", "template"]);
 
 // Tags that end a line of text.
 const lineBreakTags = new Set(["br", "p", "div", "li", "tr"]);
@@ -354,16 +377,28 @@ export function htmlToText(html: string): string {
 
 const redirectStatuses = new Set([301, 302, 303, 307, 308]);
 
+/** A page as fetchPage downloaded it. */
+export type FetchedPage = {
+  /** The page's body, decoded: HTML, or plain text when `isHtml` is false. */
+  html: string;
+  /** The address the page was finally read from, after any redirects. */
+  url: string;
+  isHtml: boolean;
+  /** Whether the body was over `maxPageBytes` and cut there. */
+  truncated: boolean;
+};
+
 /**
- * Reads an http or https page and returns its text: HTML as plain text, other
- * text as it is. Follows up to `maxRedirects` redirects, checking each one.
- * Throws for any other URL, an internal address, a failed request, or content
- * that isn't text.
+ * Downloads an http or https page, HTML or text, and returns its body with
+ * the address it was finally read from. Follows up to `maxRedirects`
+ * redirects, checking each one, and reads at most `maxPageBytes`. Throws for
+ * any other URL, an internal address, a failed request, or content that isn't
+ * text.
  */
-export async function readPage(
+export async function fetchPage(
   url: string,
   options: WebOptions = {},
-): Promise<string> {
+): Promise<FetchedPage> {
   let current: URL;
   try {
     current = new URL(url);
@@ -371,29 +406,47 @@ export async function readPage(
     throw new Error(`"${url}" is not a URL.`);
   }
   if (options.fetch !== undefined) {
-    return read(current, options.fetch, options.signal);
+    return download(current, options.fetch, options.signal);
   }
   if (options.resolve === undefined) {
     systemAgent ??= guardedAgent(systemResolve);
-    return read(current, guardedFetch(systemAgent), options.signal);
+    return download(current, guardedFetch(systemAgent), options.signal);
   }
   const agent = guardedAgent(options.resolve);
   try {
-    return await read(current, guardedFetch(agent), options.signal);
+    return await download(current, guardedFetch(agent), options.signal);
   } finally {
     await agent.close();
   }
 }
 
 /**
- * Fetches the page, following and checking redirects, and reads its text,
+ * Reads an http or https page and returns its text: HTML as plain text, other
+ * text as it is, cut to `maxPageChars`. Throws as fetchPage does.
+ */
+export async function readPage(
+  url: string,
+  options: WebOptions = {},
+): Promise<string> {
+  const page = await fetchPage(url, options);
+  let text = page.isHtml ? htmlToText(page.html) : page.html.trim();
+  let cut = page.truncated;
+  if (text.length > maxPageChars) {
+    text = text.slice(0, maxPageChars);
+    cut = true;
+  }
+  return cut ? `${text}\n\n[The page was cut short.]` : text;
+}
+
+/**
+ * Fetches the page, following and checking redirects, and reads its body,
  * all within one `timeoutMs`, or until the caller's signal fires.
  */
-async function read(
+async function download(
   start: URL,
   fetcher: typeof fetch,
   stop: AbortSignal | undefined,
-): Promise<string> {
+): Promise<FetchedPage> {
   const signal = requestSignal(stop);
   let current = start;
   let response: Response;
@@ -433,17 +486,12 @@ async function read(
       `The page is ${type || "of an unknown type"}, not HTML or text.`,
     );
   }
-  if (response.body === null) return "";
+  const url = current.href;
+  if (response.body === null)
+    return { html: "", url, isHtml, truncated: false };
 
   const { bytes, truncated } = await readCapped(response.body, maxPageBytes);
-  const raw = decode(bytes, type);
-  let text = isHtml ? htmlToText(raw) : raw.trim();
-  let cut = truncated;
-  if (text.length > maxPageChars) {
-    text = text.slice(0, maxPageChars);
-    cut = true;
-  }
-  return cut ? `${text}\n\n[The page was cut short.]` : text;
+  return { html: decode(bytes, type), url, isHtml, truncated };
 }
 
 /** One search result. */

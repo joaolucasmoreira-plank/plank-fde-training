@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { LookupAddress } from "node:dns";
 
 import {
+  fetchPage,
   guardedLookup,
   htmlToText,
   InternalAddressError,
@@ -49,6 +50,19 @@ describe("htmlToText", () => {
         <h1>Hello&nbsp;&amp; welcome</h1><p>A &lt;b&gt; &#65;&#x42; &quot;q&quot;</p>
         <ul><li>one</li><li>two</li></ul></body></html>`),
     ).toBe('T\nHello & welcome\nA <b> AB "q"\none\ntwo');
+  });
+
+  it("decodes the typographic marks pages write as entities", () => {
+    expect(
+      htmlToText(
+        "<p>Stuart&rsquo;s &ldquo;best&rdquo; 8am&ndash;6pm &mdash; &copy; 2026&hellip; &bogus;</p>",
+      ),
+    ).toBe("Stuart’s “best” 8am–6pm — © 2026… &bogus;");
+    expect(
+      htmlToText(
+        "<p>&laquo; Prev &lsaquo; &larr; | &rarr; &rsaquo; Next &raquo;</p>",
+      ),
+    ).toBe("« Prev ‹ ← | → › Next »");
   });
 });
 
@@ -484,6 +498,85 @@ describe("readPage redirects", () => {
     await expect(readPage("https://example.com/", { fetch })).rejects.toThrow(
       "The page answered 302.",
     );
+  });
+});
+
+describe("fetchPage", () => {
+  /** A fetch that answers each call with the next response. */
+  function fetchSequence(...responses: (() => Response)[]) {
+    let call = 0;
+    return vi.fn<typeof fetch>(async () => responses[call++]());
+  }
+
+  it("returns the HTML as it is, with the address it was read from", async () => {
+    const page = "<h1>Suppliers</h1><a href='?p=2'>More</a>";
+    const fetch = fakeFetch(() => html(page));
+
+    expect(await fetchPage("https://example.com/list", { fetch })).toEqual({
+      html: page,
+      url: "https://example.com/list",
+      isHtml: true,
+      truncated: false,
+    });
+  });
+
+  it("returns the final address after a redirect", async () => {
+    const fetch = fetchSequence(
+      () => new Response(null, { status: 301, headers: { location: "/new" } }),
+      () => html("<p>moved</p>"),
+    );
+
+    const page = await fetchPage("https://example.com/old", { fetch });
+
+    expect(page.url).toBe("https://example.com/new");
+    expect(page.html).toBe("<p>moved</p>");
+  });
+
+  it("says when plain text isn't HTML", async () => {
+    const fetch = fakeFetch(
+      () => new Response("a, b", { headers: { "content-type": "text/csv" } }),
+    );
+
+    const page = await fetchPage("https://example.com/a.csv", { fetch });
+
+    expect(page.isHtml).toBe(false);
+    expect(page.html).toBe("a, b");
+  });
+
+  it("fails on a page that isn't there, naming its status", async () => {
+    const fetch = fakeFetch(() => html("Not found", 404));
+
+    await expect(
+      fetchPage("https://example.com/missing", { fetch }),
+    ).rejects.toThrow("The page answered 404.");
+  });
+
+  it("caps the bytes it reads, and says it did", async () => {
+    const fetch = fakeFetch(() => html("x".repeat(maxPageBytes + 10)));
+
+    const page = await fetchPage("https://example.com/", { fetch });
+
+    expect(page.html).toHaveLength(maxPageBytes);
+    expect(page.truncated).toBe(true);
+  });
+
+  it("refuses an internal address, and a redirect to one", async () => {
+    const fetch = fetchSequence(
+      () =>
+        new Response(null, {
+          status: 302,
+          headers: { location: "http://169.254.169.254/" },
+        }),
+      () => html("secret"),
+    );
+
+    await expect(
+      fetchPage("http://127.0.0.1/", { fetch: fakeFetch(() => html("")) }),
+    ).rejects.toThrow(InternalAddressError);
+    await expect(fetchPage("https://example.com/", { fetch })).rejects.toThrow(
+      InternalAddressError,
+    );
+    expect(fetch).toHaveBeenCalledOnce();
   });
 });
 
