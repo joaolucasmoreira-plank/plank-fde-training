@@ -1,0 +1,137 @@
+<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN">
+<!--
+  A legacy invoice portal, the fixture pnpm browse and its live test drive:
+  no API and no clean HTML, just a field, a button and a result drawn by
+  script. It makes no network request; every invoice is in the page.
+-->
+<html>
+  <head>
+    <meta http-equiv="Content-Type" content="text/html; charset=utf-8" />
+    <title>Fairstone Supply - Accounts Receivable Portal</title>
+    <style type="text/css">
+      body {
+        margin: 0;
+        background: #d4d0c8;
+        font-family: Tahoma, Verdana, Arial, sans-serif;
+        font-size: 13px;
+      }
+      #banner {
+        background: #0a246a;
+        color: #ffffff;
+        padding: 8px 12px;
+        font-size: 16px;
+        font-weight: bold;
+      }
+      #menu {
+        background: #ece9d8;
+        border-bottom: 1px solid #808080;
+        padding: 4px 12px;
+        font-size: 11px;
+        color: #000080;
+      }
+      #main {
+        padding: 16px 12px;
+      }
+      fieldset {
+        width: 560px;
+        background: #ffffff;
+        border: 2px groove #c0c0c0;
+        padding: 12px;
+      }
+      legend {
+        font-weight: bold;
+        color: #0a246a;
+      }
+      input.text {
+        width: 160px;
+        font-family: "Courier New", monospace;
+        font-size: 13px;
+        padding: 2px;
+        border: 2px inset #c0c0c0;
+      }
+      input.button {
+        font-family: Tahoma, sans-serif;
+        font-size: 12px;
+        padding: 2px 10px;
+        background: #ece9d8;
+        border: 2px outset #ffffff;
+      }
+      #result {
+        margin-top: 14px;
+        padding: 8px;
+        min-height: 18px;
+        border: 1px dashed #808080;
+        background: #ffffe1;
+      }
+      #footer {
+        margin-top: 24px;
+        font-size: 10px;
+        color: #404040;
+      }
+    </style>
+    <script type="text/javascript">
+      var invoices = {
+        "INV-4409": "Open, due 2026-10-01.",
+        "INV-4410": "Paid on 2026-08-28 by check, reference FS-88102.",
+        "INV-4411": "Paid on 2026-09-10 by ACH, reference FS-88213.",
+        "INV-4412": "Disputed, under review since 2026-09-15.",
+      };
+      function lookUp() {
+        var number = document
+          .getElementById("invoice")
+          .value.replace(/^\s+|\s+$/g, "")
+          .toUpperCase();
+        var box = document.getElementById("result");
+        if (number === "") {
+          box.innerHTML = "Please enter an invoice number.";
+        } else if (invoices.hasOwnProperty(number)) {
+          box.innerHTML =
+            "<b>Payment status of invoice " +
+            number +
+            "</b><br>" +
+            invoices[number];
+        } else {
+          box.innerHTML =
+            "No invoice found with number " +
+            number.replace(/[<>&"]/g, "") +
+            ".";
+        }
+        return false;
+      }
+    </script>
+  </head>
+  <body>
+    <div id="banner">Fairstone Supply &mdash; Accounts Receivable</div>
+    <div id="menu">
+      Home | Invoices | Statements | Remittance | Help &nbsp;&nbsp; Logged in
+      as: ap-clerk
+    </div>
+    <div id="main">
+      <form onsubmit="return lookUp();">
+        <fieldset>
+          <legend>Invoice status lookup</legend>
+          <table cellpadding="4" cellspacing="0" border="0">
+            <tr>
+              <td><label for="invoice">Invoice number:</label></td>
+              <td>
+                <input
+                  class="text"
+                  type="text"
+                  id="invoice"
+                  name="invoice"
+                  autocomplete="off"
+                />
+              </td>
+              <td><input class="button" type="submit" value="Look up" /></td>
+            </tr>
+          </table>
+          <div id="result">Enter an invoice number and press Look up.</div>
+        </fieldset>
+      </form>
+      <div id="footer">
+        Best viewed in Internet Explorer 6.0 at 1024 x 768. &copy; 2004
+        Fairstone Supply Ltd.
+      </div>
+    </div>
+  </body>
+</html>
