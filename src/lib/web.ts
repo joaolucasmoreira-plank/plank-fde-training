@@ -52,8 +52,8 @@ function requestSignal(signal: AbortSignal | undefined): AbortSignal {
 // Loopback, private, shared, link-local, unspecified, documentation,
 // benchmarking, multicast and reserved ranges. BlockList also matches
 // IPv4-mapped IPv6 (::ffff:127.0.0.1) against the IPv4 ranges. The IPv6
-// ranges that can carry an IPv4 address inside them (IPv4-compatible, NAT64,
-// 6to4, Teredo) are refused whole.
+// ranges that can carry an IPv4 address inside them (IPv4-compatible,
+// IPv4-translated, NAT64, 6to4, Teredo) are refused whole.
 const internalAddresses = new BlockList();
 for (const [network, prefix] of [
   ["0.0.0.0", 8],
@@ -75,9 +75,11 @@ for (const [network, prefix] of [
 }
 for (const [network, prefix] of [
   ["::", 96],
+  ["::ffff:0:0:0", 96],
   ["64:ff9b::", 96],
   ["64:ff9b:1::", 48],
   ["2001::", 32],
+  ["2001:db8::", 32],
   ["2002::", 16],
   ["fc00::", 7],
   ["fe80::", 10],
@@ -107,7 +109,7 @@ export function isInternalAddress(address: string): boolean {
  * name nor an internal IP literal. Hostnames are checked again, on their DNS
  * answer, when the connection opens.
  */
-function checkUrl(url: URL): void {
+export function checkUrl(url: URL): void {
   if (url.protocol !== "http:" && url.protocol !== "https:") {
     throw new Error(
       `Only http and https URLs can be read, not ${url.protocol}`,
@@ -164,7 +166,8 @@ export function guardedLookup(resolve: Resolve): LookupFunction {
   };
 }
 
-const systemResolve: Resolve = (hostname) =>
+/** The system resolver: every address dns.lookup finds for a name. */
+export const systemResolve: Resolve = (hostname) =>
   dns.promises.lookup(hostname, { all: true });
 
 /** An undici Agent whose connections only reach addresses guardedLookup allows. */
