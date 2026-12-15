@@ -21,6 +21,8 @@ Top-5 got **7 of 10** right, and the agent got **9 of 10**.
 | 9   | Which incidents need a postmortem, and by when must it be shared?                     | ✅    | ❌    |
 | 10  | What checks does a new vendor go through before we pay their first invoice?           | ❌    | ✅    |
 
+Question 8 asks for both deadlines: 30 days from spending the money, and the 3rd working day of the next month for that month's claims. This fact was added after the run, and both answers already gave it, so their grades stand.
+
 ## The questions one approach got wrong
 
 - **3. Clicking a suspicious link: top-5 wrong.** Its 5 chunks came from the security FAQ, which only says to report the click in #security. It missed the 2 steps that only the phishing guide gives: change the password of any account you typed in, from the password manager, and disconnect the laptop if an opened file did something unexpected. The agent read `it/reporting-phishing` and gave all 3 steps.

@@ -96,6 +96,7 @@ export const retrievalQuestions: RetrievalQuestion[] = [
     question: "How long do I have to submit an expense, and when is it paid?",
     expected: [
       "Within 30 days of spending the money",
+      "Claims for a month are also due by the 3rd working day of the next month",
       "Paid with the next payroll, on the last working day of the month, after the manager and Finance approve",
     ],
     sources: ["faq/faq-expenses", "policies/expense-reimbursement"],
@@ -195,26 +196,24 @@ export async function topFiveAnswer(
   };
 }
 
+/** What the find tool adds when its search fell back to matching words. */
+const WORDS_NOTE = "(This search matched words, not meanings.)";
+
 /**
- * Wraps an embedder to count the questions it embedded: a find call that
- * didn't get one matched words. Close enough for the printed note, though it
- * counts a search whose database query failed after embedding as by meaning,
- * and one with no letters or digits, which embeds nothing, as by words.
+ * How a find call that ran searched, from what it returned: with an embedder,
+ * by meaning unless its result says it matched words. One that found nothing
+ * counts as by words, since a search by meaning over a non-empty index always
+ * finds the closest chunks, and an empty one or a question with no words
+ * compares nothing.
  */
-function counting(embedder: Embedder | undefined) {
-  const count = { embedded: 0 };
-  if (embedder === undefined) return { count, embedder };
-  return {
-    count,
-    embedder: {
-      model: embedder.model,
-      async embed(texts, kind) {
-        const embeddings = await embedder.embed(texts, kind);
-        if (kind === "query") count.embedded += 1;
-        return embeddings;
-      },
-    } satisfies Embedder,
-  };
+export function searchedBy(
+  result: string,
+  embedder: Embedder | undefined,
+): keyof Searches {
+  const found = !result.startsWith("Nothing in the knowledge base matches");
+  return embedder !== undefined && found && !result.includes(WORDS_NOTE)
+    ? "vector"
+    : "words";
 }
 
 /** Answers with the investigation agent, on the knowledge tools only. */
@@ -223,23 +222,20 @@ export async function agentAnswer(
   model: Model,
   embedder?: Embedder,
 ): Promise<Answer> {
-  const { count, embedder: wrapped } = counting(embedder);
-  let finds = 0;
+  const searches: Searches = { vector: 0, words: 0 };
   const { text, usage } = await investigate(question, {
     model,
     braveSearchApiKey: null,
-    embedder: wrapped,
+    embedder,
     on: {
+      // A find that failed or ran out of time searched nothing to count.
       tool: (call) => {
-        if (call.name === "find" && !call.failed) finds += 1;
+        if (call.name === "find" && !call.failed)
+          searches[searchedBy(call.result, embedder)] += 1;
       },
     },
   });
-  return {
-    text: text.trim(),
-    usage,
-    searches: { vector: count.embedded, words: finds - count.embedded },
-  };
+  return { text: text.trim(), usage, searches };
 }
 
 const add = (a: Usage, b: Usage): Usage => ({

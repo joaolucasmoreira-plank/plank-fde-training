@@ -11,6 +11,7 @@ import {
   retrievalQuestions,
   TOP_CHUNKS,
   agentAnswer,
+  searchedBy,
   topFiveAnswer,
   type Comparison,
 } from "./retrieval.ts";
@@ -190,6 +191,27 @@ describe("agentAnswer", () => {
     vi.restoreAllMocks();
   });
 
+  it("counts a find whose search failed after embedding as matching words", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    // The question embeds, but to a vector the index can't compare, so the
+    // database query fails and the search falls back to words.
+    const misfit: Embedder = {
+      model: "fake",
+      embed: async (texts, kind) =>
+        kind === "query"
+          ? texts.map(() => [0.1, 0.2])
+          : embedder.embed(texts, kind),
+    };
+
+    const { searches } = await agentAnswer(
+      "How much can a support agent refund?",
+      fakeModel(),
+      misfit,
+    );
+    expect(searches).toEqual({ vector: 0, words: 1 });
+    vi.restoreAllMocks();
+  });
+
   it("counts every find as matching words without an embedder", async () => {
     const { searches } = await agentAnswer(
       "How much can a support agent refund?",
@@ -197,6 +219,27 @@ describe("agentAnswer", () => {
       undefined,
     );
     expect(searches).toEqual({ vector: 0, words: 1 });
+  });
+});
+
+describe("searchedBy", () => {
+  const found = "0.912  faq/faq-refunds#limits  (Refunds: Limits)";
+
+  it("reads a find result as by meaning only with an embedder, hits and no words note", () => {
+    expect(searchedBy(found, embedder)).toBe("vector");
+    expect(searchedBy(found, undefined)).toBe("words");
+    expect(
+      searchedBy(
+        `${found}\n\n(This search matched words, not meanings.)`,
+        embedder,
+      ),
+    ).toBe("words");
+    expect(
+      searchedBy(
+        "Nothing in the knowledge base matches. Try other words, or call ls to browse it.",
+        embedder,
+      ),
+    ).toBe("words");
   });
 });
 
