@@ -9,6 +9,7 @@ import {
   createServer,
   request as httpRequest,
   type IncomingHttpHeaders,
+  type ServerResponse,
 } from "node:http";
 import {
   connect,
@@ -25,7 +26,7 @@ import {
   InternalAddressError,
   systemResolve,
   type Resolve,
-} from "./web";
+} from "./web.ts";
 
 /** How long bounds trusts a name's DNS answer before looking it up again. */
 const lookupTtlMs = 60_000;
@@ -143,6 +144,15 @@ function forwardHeaders(raw: string[]): string[] {
   return kept;
 }
 
+/** The proxy's own answer to a request it refused: a 403 naming the address. */
+function answerRefused(response: ServerResponse, refusal: OutOfBoundsError) {
+  response.writeHead(403, {
+    "Content-Type": "text/plain; charset=utf-8",
+    [refusedHeader]: "1",
+  });
+  response.end(refusal.message);
+}
+
 /** A running bounds proxy. */
 export type BoundsProxy = {
   /** The address to give Chrome as its proxy, such as http://127.0.0.1:52345. */
@@ -215,12 +225,7 @@ export async function boundsProxy(
       } catch (error) {
         // An answer, not a closed connection, which Chrome would retry and
         // then load an error page over whatever the agent does next.
-        const refusal = refuse(address, error);
-        response.writeHead(403, {
-          "Content-Type": "text/plain; charset=utf-8",
-          [refusedHeader]: "1",
-        });
-        response.end(refusal.message);
+        answerRefused(response, refuse(address, error));
         return;
       }
       if (response.destroyed) return;
@@ -252,7 +257,12 @@ export async function boundsProxy(
       });
       upstream.on("timeout", () => upstream.destroy());
       upstream.on("error", (error) => {
-        if (error instanceof InternalAddressError) refuse(address, error);
+        // The name's answer turned internal after the check: refused the
+        // same way, while nothing of the answer has been sent.
+        if (error instanceof InternalAddressError && !response.headersSent) {
+          answerRefused(response, refuse(address, error));
+          return;
+        }
         response.destroy();
       });
       // The browser gave up on it, so the site's side closes too.
@@ -288,17 +298,26 @@ export async function boundsProxy(
       upstream.setTimeout(proxyIdleMs, () => upstream.destroy());
       client.setTimeout(proxyIdleMs, () => client.destroy());
       upstream.on("connect", () => {
+        connected = true;
         client.write("HTTP/1.1 200 Connection Established\r\n\r\n");
         if (head.length > 0) upstream.write(head);
         upstream.pipe(client);
         client.pipe(upstream);
       });
+      let connected = false;
       upstream.on("error", (error) => {
-        if (error instanceof InternalAddressError) refuse(address, error);
+        if (error instanceof InternalAddressError && !connected) {
+          refuse(address, error);
+          client.end("HTTP/1.1 403 Forbidden\r\n\r\n");
+          return;
+        }
         client.destroy();
       });
       client.on("close", () => upstream.destroy());
-      upstream.on("close", () => client.destroy());
+      // Before the tunnel opened, the error handler answers the client.
+      upstream.on("close", () => {
+        if (connected) client.destroy();
+      });
     })().catch(() => client.destroy());
   });
 

@@ -22,7 +22,7 @@ import {
   OutOfBoundsError,
   refusedHeader,
   type BoundsOptions,
-} from "./bounds";
+} from "./bounds.ts";
 
 export { bounds, OutOfBoundsError };
 

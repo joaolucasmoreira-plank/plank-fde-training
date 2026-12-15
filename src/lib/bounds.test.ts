@@ -235,8 +235,12 @@ describe("boundsProxy", () => {
     );
 
     const port = new URL(secret).port;
-    await expect(viaProxy(`http://rebind.test:${port}/`)).rejects.toThrow();
-    await expect(tunnel(`rebind.test:${port}`)).rejects.toThrow();
+    const answer = await viaProxy(`http://rebind.test:${port}/`);
+    expect(answer).toMatchObject({ status: 403, refused: true });
+    expect(answer.body).toContain(
+      `http://rebind.test:${port}/ is out of bounds: rebind.test (127.0.0.1)`,
+    );
+    await expect(tunnel(`rebind.test:${port}`)).resolves.toBe(403);
     expect(secretHits).toEqual([]);
     expect(proxy.refused.map((error) => error.message)).toEqual([
       expect.stringContaining("rebind.test (127.0.0.1) is an internal address"),
