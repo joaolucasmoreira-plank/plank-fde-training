@@ -13,6 +13,7 @@ import {
   maxRedirects,
   readPage,
   searchWeb,
+  userAgent,
 } from "./web";
 
 /** A fetch that answers every call with this response, and records them. */
@@ -518,6 +519,21 @@ describe("fetchPage", () => {
       isHtml: true,
       truncated: false,
     });
+  });
+
+  it("names WorkBot in every request, redirects included", async () => {
+    const fetch = fetchSequence(
+      () => new Response(null, { status: 301, headers: { location: "/new" } }),
+      () => html("<p>moved</p>"),
+    );
+
+    await fetchPage("https://example.com/old", { fetch });
+
+    expect(userAgent).toMatch(/^WorkBot\//);
+    expect(fetch).toHaveBeenCalledTimes(2);
+    for (const [, init] of fetch.mock.calls) {
+      expect(new Headers(init?.headers).get("user-agent")).toBe(userAgent);
+    }
   });
 
   it("returns the final address after a redirect", async () => {

@@ -5,6 +5,7 @@ import { z } from "zod";
 import {
   defaultScrapeChars,
   nextLink,
+  pageDelayMs,
   scrape,
   scrapeInstructions,
   scrapePrompt,
@@ -224,6 +225,7 @@ describe("scrape", () => {
 
     const result = await scrape(one, Supplier, model, {
       pages: 5,
+      delay: 0,
       fetch: siteFetch(site),
     });
 
@@ -246,6 +248,7 @@ describe("scrape", () => {
     const first = await scrape(one, Supplier, pageModel(answers), { fetch });
     const two_ = await scrape(one, Supplier, pageModel(answers), {
       pages: 2,
+      delay: 0,
       fetch,
     });
 
@@ -262,6 +265,7 @@ describe("scrape", () => {
 
     const result = await scrape(one, Supplier, pageModel(answers), {
       pages: 10,
+      delay: 0,
       fetch,
     });
 
@@ -284,6 +288,7 @@ describe("scrape", () => {
 
     const result = await scrape(one, Supplier, model, {
       pages: 5,
+      delay: 0,
       fetch: redirecting,
     });
 
@@ -309,6 +314,76 @@ describe("scrape", () => {
     expect(result.pages.map(({ url }) => url)).toEqual([three]);
     expect(result.items).toEqual(answers[three]);
   });
+
+  it("waits 1 second before each page after the first", async () => {
+    vi.useFakeTimers();
+    try {
+      const fetched: number[] = [];
+      const serve = siteFetch(site);
+      const fetch = vi.fn<typeof globalThis.fetch>(async (input, init) => {
+        fetched.push(Date.now());
+        return serve(input, init);
+      });
+
+      const run = scrape(one, Supplier, pageModel(answers), {
+        pages: 3,
+        fetch,
+      });
+      await vi.advanceTimersByTimeAsync(999);
+      expect(fetched).toHaveLength(1);
+      await vi.advanceTimersByTimeAsync(5_000);
+      const result = await run;
+
+      expect(pageDelayMs).toBe(1_000);
+      expect(result.pages).toHaveLength(3);
+      expect(fetched[1] - fetched[0]).toBeGreaterThanOrEqual(1_000);
+      expect(fetched[2] - fetched[1]).toBeGreaterThanOrEqual(1_000);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("doesn't wait before the first page", async () => {
+    vi.useFakeTimers();
+    try {
+      const fetch = siteFetch(site);
+      const run = scrape(one, Supplier, pageModel(answers), { fetch });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(fetch).toHaveBeenCalledTimes(1);
+      await run;
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("stops waiting for the next page when the caller's signal fires", async () => {
+    const controller = new AbortController();
+    const fetch = siteFetch(site);
+    const run = scrape(one, Supplier, pageModel(answers), {
+      pages: 2,
+      delay: 60_000,
+      fetch,
+      signal: controller.signal,
+    });
+    await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    controller.abort(new Error("stopped"));
+
+    await expect(run).rejects.toThrow("stopped");
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([-1, Number.NaN, Number.POSITIVE_INFINITY, 2 ** 31])(
+    "refuses a delay of %s",
+    async (delay) => {
+      await expect(
+        scrape(one, Supplier, pageModel(answers), {
+          delay,
+          fetch: siteFetch(site),
+        }),
+      ).rejects.toThrow("delay must be 0 to 2147483647 milliseconds");
+    },
+  );
 
   it("gives an empty list for a page with no matching records", async () => {
     const result = await scrape(
@@ -362,6 +437,7 @@ describe("scrape", () => {
 
     const result = await scrape(one, Supplier, model, {
       pages: 2,
+      delay: 0,
       fetch: siteFetch(site),
     });
 
@@ -407,6 +483,7 @@ describe("scrape", () => {
     await expect(
       scrape(one, Supplier, pageModel(answers), {
         pages: 2,
+        delay: 0,
         fetch: siteFetch(broken),
       }),
     ).rejects.toThrow("The page answered 404.");
