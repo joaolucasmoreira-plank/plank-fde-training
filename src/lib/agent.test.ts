@@ -693,4 +693,60 @@ describe("runAgent", () => {
       run(scripted(reply([say("Hi.")])), { done: "submit" }),
     ).rejects.toThrow('The done tool "submit"');
   });
+
+  it("runs without a done tool, ending when the model answers in text", async () => {
+    const model = scripted(
+      reply([call("c1", "finish", { report: "Not the end." })]),
+      reply([say("20 days.")]),
+    );
+
+    const result = await run(model, { done: undefined });
+
+    expect(result).toMatchObject({ stopped: "answered", answer: "20 days." });
+    expect(result.done).toBeUndefined();
+    expect(result.steps).toBe(2);
+  });
+
+  it("counts dollars spent outside the loop toward its limit", async () => {
+    const model = scripted(reply([call("c", "lookup", { topic: "vacation" })]));
+    let outside = 0;
+
+    const result = await run(model, {
+      limits: { dollars: 0.01 },
+      spent: () => outside,
+      on: {
+        // Something the agent runs, such as another agent, spends $0.01.
+        tool: () => {
+          outside = 0.01;
+        },
+      },
+    });
+
+    expect(model.doGenerateCalls).toHaveLength(1);
+    expect(result).toMatchObject({ stopped: "dollars", steps: 1 });
+  });
+
+  it("ends as out of time when the caller's signal aborts, failing the tool still running", async () => {
+    const caller = new AbortController();
+    const slow = tool({
+      name: "lookup",
+      description: "Looks up a policy, slowly.",
+      input: z.object({ topic: z.string() }),
+      run: () => new Promise<string>(() => {}),
+    });
+    const model = scripted(reply([call("c", "lookup", { topic: "vacation" })]));
+    const calls: AgentToolCall[] = [];
+    setTimeout(() => caller.abort(), 20);
+
+    const result = await run(model, {
+      tools: [slow, finish],
+      signal: caller.signal,
+      on: { tool: (ran) => calls.push(ran) },
+    });
+
+    expect(result.stopped).toBe("time");
+    expect(calls).toEqual([
+      expect.objectContaining({ failed: true, result: outOfTime }),
+    ]);
+  });
 });

@@ -1,7 +1,7 @@
 /*
 The agent loop: runs one task with a model and tools until the model answers,
-calls the tool that ends the task, writes a reply its step's cap cuts off, or
-runs out of steps, dollars or time.
+calls the tool that ends the task, if it has one, writes a reply its step's
+cap cuts off, or runs out of steps, dollars or time.
 Each step is one model call through the AI SDK; the loop runs the tools
 itself, with the same definitions the terminal and chat use, so a tool that
 fails, a call to a tool it wasn't given and input a schema rejects all reach
@@ -85,10 +85,23 @@ export type AgentOptions = {
   system: string;
   task: string;
   tools: readonly Tool[];
-  /** The name of the tool that ends the task: one of `tools`. */
-  done: string;
+  /**
+   * The name of the tool that ends the task: one of `tools`. Without one,
+   * the run ends when the model answers in text.
+   */
+  done?: string;
   limits?: Partial<AgentLimits>;
   on?: AgentEvents;
+  /**
+   * Dollars spent outside this loop that count toward its dollar limit, read
+   * before each step, such as what the agents it runs as tools have spent.
+   */
+  spent?: () => number;
+  /**
+   * Ends the run as its time limit would, when it aborts: a caller's own
+   * deadline, such as that of the agent that runs this one as a tool.
+   */
+  signal?: AbortSignal;
 };
 
 /**
@@ -104,13 +117,16 @@ export async function runAgent({
   done,
   limits,
   on = {},
+  spent = () => 0,
+  signal,
 }: AgentOptions): Promise<AgentResult> {
   const priced = findModel(model.modelId);
   if (priced === undefined) {
     throw new Error(`No price for model "${model.modelId}" in models.ts.`);
   }
-  const doneTool = tools.find((tool) => tool.name === done);
-  if (doneTool === undefined) {
+  const doneTool =
+    done === undefined ? undefined : tools.find((tool) => tool.name === done);
+  if (done !== undefined && doneTool === undefined) {
     throw new Error(`The done tool "${done}" isn't one of the tools.`);
   }
   const limit = { ...defaultLimits, ...limits };
@@ -132,8 +148,12 @@ export async function runAgent({
   const usage = { inputTokens: 0, outputTokens: 0, dollars: 0 };
   // One signal for the whole run: it aborts the model call in flight and
   // tells a running tool to stop. Its timer can fire a moment late, so
-  // nothing starts once either it has fired or the deadline has passed.
-  const outOfTimeSignal = AbortSignal.timeout(limit.time);
+  // nothing starts once either it has fired or the deadline has passed. The
+  // caller's signal, when it aborts, ends the run the same way.
+  const outOfTimeSignal =
+    signal === undefined
+      ? AbortSignal.timeout(limit.time)
+      : AbortSignal.any([AbortSignal.timeout(limit.time), signal]);
   const deadline = Date.now() + limit.time;
   const timeIsUp = () => outOfTimeSignal.aborted || Date.now() >= deadline;
   // What the next call will read, in tokens: the model reports it only
@@ -165,7 +185,7 @@ export async function runAgent({
     const budget = outputBudget(
       priced,
       nextInput,
-      limit.dollars - usage.dollars,
+      limit.dollars - usage.dollars - spent(),
     );
     if (budget === 0) return end("dollars");
     if (timeIsUp()) return end("time");
@@ -247,7 +267,7 @@ export async function runAgent({
           ? { type: "error-text" as const, value: ran.result }
           : { type: "text" as const, value: ran.result },
       });
-      if (ran.name === done && !ran.failed) {
+      if (doneTool !== undefined && ran.name === done && !ran.failed) {
         // The raw input runTool parsed, parsed the same way: with the
         // schema's defaults and transforms, as the tool ran with it.
         finished ??= { input: doneTool.input.parse(ran.input) };

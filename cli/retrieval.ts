@@ -1,7 +1,8 @@
 // The plain functions behind pnpm compare:retrieval, so tests can call them
 // with fake models. Each question is answered twice on the same model: once
-// from the 5 best chunks pasted into a single call, once by the investigation
-// agent exploring the knowledge base with find, ls, cat and grep.
+// from the 5 best chunks pasted into a single call, once by the research
+// analyst, whose knowledge specialist explores the knowledge base with find,
+// ls, cat and grep.
 
 import { generateText, type LanguageModel } from "ai";
 
@@ -216,26 +217,39 @@ export function searchedBy(
     : "words";
 }
 
-/** Answers with the investigation agent, on the knowledge tools only. */
+/**
+ * Answers with the research analyst and its knowledge specialist, both on
+ * `model`, with no web.
+ */
 export async function agentAnswer(
   question: string,
   model: Model,
   embedder?: Embedder,
 ): Promise<Answer> {
   const searches: Searches = { vector: 0, words: 0 };
-  const { text, usage } = await investigate(question, {
-    model,
-    braveSearchApiKey: null,
-    embedder,
-    on: {
+  const { text, total } = await investigate(
+    question,
+    { analyst: model, specialist: model },
+    {
+      braveSearchApiKey: null,
+      embedder,
       // A find that failed or ran out of time searched nothing to count.
-      tool: (call) => {
-        if (call.name === "find" && !call.failed)
-          searches[searchedBy(call.result, embedder)] += 1;
+      on: (entry) => {
+        if (
+          entry.kind === "tool" &&
+          entry.call.name === "find" &&
+          !entry.call.failed
+        )
+          searches[searchedBy(entry.call.result, embedder)] += 1;
       },
     },
-  });
-  return { text: text.trim(), usage, searches };
+  );
+  const { inputTokens, outputTokens, dollars } = total;
+  return {
+    text: text.trim(),
+    usage: { inputTokens, outputTokens, dollars },
+    searches,
+  };
 }
 
 const add = (a: Usage, b: Usage): Usage => ({

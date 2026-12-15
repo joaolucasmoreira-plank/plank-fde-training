@@ -23,6 +23,7 @@ import {
   describeCall,
   FlagError,
   investigationLine,
+  logLine,
   parseFlags,
   printable,
   replyLine,
@@ -150,16 +151,24 @@ async function research(question: string): Promise<void> {
   }
 }
 
-// Runs /investigate: the agent's words and each tool call dimmed as they
-// happen, then the report with its findings, and the run's steps and cost.
-// The chat goes on whether it succeeds or fails.
+// Runs /investigate: each agent's words, tool calls, answers and finish
+// dimmed as they happen, then the report with its findings, and the run's
+// cost by agent and in all. The web specialist may browse a site the question
+// names in the installed Chrome, loaded only when it does. The chat goes on
+// whether it succeeds or fails.
 async function investigation(question: string): Promise<void> {
   process.stdout.write("\n");
   try {
-    const result = await runInvestigation(question, session, {
-      thought: (text) => console.log(dim(printable(text, { keepLines: true }))),
-      tool: (call) => console.log(dim(describeCall(call, 160))),
-    });
+    const result = await runInvestigation(
+      question,
+      session,
+      (entry) =>
+        console.log(dim(printable(logLine(entry), { keepLines: true }))),
+      {
+        browser: async (start) =>
+          (await import("../src/lib/browser-agent.ts")).chromeBrowser(start),
+      },
+    );
     // The report and findings can quote a web page.
     console.log(`\nworkbot> ${printable(result.text, { keepLines: true })}`);
     console.log(dim(investigationLine(result)));
