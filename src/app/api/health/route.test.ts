@@ -1,8 +1,8 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { currentUser } from "@/lib/auth";
 import { config } from "@/lib/config";
-import { databaseReachable } from "@/lib/db";
+import { databaseReachable, query } from "@/lib/db";
 
 import { GET } from "./route";
 import { GetHealthResponse, UnavailableHealthResponse } from "./types";
@@ -20,6 +20,10 @@ vi.mock("@/lib/db", async (importOriginal) => {
 
 vi.mock("@/lib/auth", () => ({ currentUser: vi.fn() }));
 const ana = { email: "ana@example.com", name: "Ana", admin: false };
+
+// Open the in-memory database before the first check: opening it can take
+// longer than the check's 3 seconds while the whole suite runs at once.
+beforeAll(() => query("select 1"));
 
 beforeEach(() => {
   vi.mocked(currentUser).mockResolvedValue(null);

@@ -121,6 +121,20 @@ describe("config.braveSearchApiKey", () => {
   });
 });
 
+describe("config.voyageApiKey", () => {
+  it("is undefined when VOYAGE_API_KEY is unset or empty", async () => {
+    vi.stubEnv("VOYAGE_API_KEY", "");
+
+    expect((await loadConfig()).voyageApiKey).toBeUndefined();
+  });
+
+  it("reads the key as it is", async () => {
+    vi.stubEnv("VOYAGE_API_KEY", "pa-test");
+
+    expect((await loadConfig()).voyageApiKey).toBe("pa-test");
+  });
+});
+
 describe("config.chatModel", () => {
   it("is the first Anthropic model, the terminal's default, when CHAT_MODEL is unset or empty", async () => {
     vi.stubEnv("CHAT_MODEL", "");

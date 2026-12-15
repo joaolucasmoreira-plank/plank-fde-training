@@ -1,15 +1,22 @@
 import "server-only";
 
+import { createHash } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
 import { z } from "zod";
 
+import { query } from "./db.ts";
+import type { Embedder } from "./embeddings.ts";
 import { splitFrontMatter } from "./front-matter.ts";
 
 // The only module that reads the knowledge base in content/knowledge. Each
 // document is one file, content/knowledge/<section>/<slug>.md: front matter
 // on top, Markdown below. content/knowledge/CLAUDE.md has the rules.
+//
+// It also keeps the knowledge base's search index: every document split into
+// chunks, in the database's chunks table (src/lib/schema.ts), searched by
+// meaning when the chunks have embeddings and by words otherwise.
 
 /** The knowledge base's sections, each a folder of content/knowledge. */
 export const sections = ["policies", "manuals", "it", "faq", "people"] as const;
@@ -54,18 +61,26 @@ export type DocumentFile = { slug: string; source: string };
 
 const fileName = (section: string, slug: string) => `${section}/${slug}.md`;
 
+// A fenced code block: a `## ` line inside one is code, not a heading.
+const CODE_BLOCK = /^(`{3,}|~{3,})[^\n]*\n[\s\S]*?^\1[ \t]*$/gm;
+
+// Markdown allows up to 3 spaces before `##` and closing hashes after the
+// text (`## Hotel bookings ##`); neither is part of the heading.
+const HEADING = /^ {0,3}##[ \t]+(.+?)(?:[ \t]+#+)?[ \t]*$/;
+
+/** The body's lines, with every line of a fenced code block left blank. */
+function linesOutsideCode(body: string): string[] {
+  return body
+    .replace(CODE_BLOCK, (block) => block.replace(/[^\n]/g, ""))
+    .split("\n");
+}
+
 /** The text of each `##` heading in a Markdown body, in order. */
 export function headingsOf(body: string): string[] {
-  // A `## ` line inside a fenced code block is code, not a heading.
-  const outsideCode = body.replace(
-    /^(`{3,}|~{3,})[^\n]*\n[\s\S]*?^\1[ \t]*$/gm,
-    "",
-  );
-  // Markdown allows up to 3 spaces before `##` and closing hashes after the
-  // text (`## Hotel bookings ##`); neither is part of the heading.
-  return [
-    ...outsideCode.matchAll(/^ {0,3}##[ \t]+(.+?)(?:[ \t]+#+)?[ \t]*$/gm),
-  ].map((match) => match[1].trim());
+  return linesOutsideCode(body).flatMap((line) => {
+    const match = HEADING.exec(line);
+    return match ? [match[1].trim()] : [];
+  });
 }
 
 /** Parses and validates one document file. Throws, naming the file, if it's invalid. */
@@ -197,4 +212,493 @@ export function loadKnowledge(
       ),
     ),
   );
+}
+
+// ---------------------------------------------------------------------------
+// Documents by path
+
+/** Where a document lives in the knowledge base: <section>/<slug>. */
+export const pathOf = (document: { section: Section; slug: string }) =>
+  `${document.section}/${document.slug}`;
+
+/** A document's summary, with its path. */
+export type DocumentListing = DocumentSummary & { path: string };
+
+/** Every document's front matter and path, sorted by title. */
+export function listDocuments(): DocumentListing[] {
+  return loadKnowledge().map(({ body, ...summary }) => {
+    void body; // A listing leaves the body out.
+    return { ...summary, path: pathOf(summary) };
+  });
+}
+
+/** The document at a <section>/<slug> path, or null if there's none. */
+export function getDocument(
+  documentPath: string,
+): (KnowledgeDocument & { path: string }) | null {
+  const document = loadKnowledge().find((d) => pathOf(d) === documentPath);
+  return document ? { ...document, path: documentPath } : null;
+}
+
+// ---------------------------------------------------------------------------
+// Chunks
+
+/** A piece of a document that search returns on its own. */
+export type Chunk = {
+  path: string;
+  /** The chunk's place in its document, from 0. */
+  position: number;
+  section: Section;
+  slug: string;
+  title: string;
+  /** The `##` heading it sits under, or null for the opening. */
+  heading: string | null;
+  text: string;
+};
+
+/**
+ * A document's chunks: its opening (the text before the first `##`
+ * heading), then one per `##` section. Each carries the document's title and
+ * its heading, so it makes sense on its own.
+ */
+export function chunksOf(document: KnowledgeDocument): Chunk[] {
+  const lines = document.body.split("\n");
+  const pieces: { heading: string | null; lines: string[] }[] = [
+    { heading: null, lines: [] },
+  ];
+  linesOutsideCode(document.body).forEach((line, index) => {
+    const match = HEADING.exec(line);
+    if (match) pieces.push({ heading: match[1].trim(), lines: [] });
+    else pieces.at(-1)!.lines.push(lines[index]);
+  });
+  return pieces
+    .map(({ heading, lines }) => ({ heading, text: lines.join("\n").trim() }))
+    .filter(({ heading, text }) => heading !== null || text !== "")
+    .map(({ heading, text }, position) => ({
+      path: pathOf(document),
+      position,
+      section: document.section,
+      slug: document.slug,
+      title: document.title,
+      heading,
+      text,
+    }));
+}
+
+/** What an embedding is made of: the chunk with its title and heading. */
+export const chunkText = ({ title, heading, text }: Chunk) =>
+  [title, heading, text].filter(Boolean).join("\n\n");
+
+// Changing how documents are chunked changes this, so every document is
+// indexed again on the next sync.
+const CHUNKING = 1;
+
+const hashOf = (chunks: Chunk[]) =>
+  createHash("sha256")
+    .update(JSON.stringify([CHUNKING, chunks]))
+    .digest("hex");
+
+/** pgvector's text form of an embedding: [0.1,0.2,...]. */
+const vectorText = (embedding: number[]) => `[${embedding.join(",")}]`;
+
+// ---------------------------------------------------------------------------
+// The index
+
+/** What indexKnowledge did. */
+export type IndexReport = {
+  documents: number;
+  chunks: number;
+  /** Documents written again because they're new, changed or lacked embeddings. */
+  indexed: number;
+  /** Chunks of documents no longer in content/knowledge, deleted. */
+  removed: number;
+  /** Whether every chunk in the index now has an embedding. */
+  embedded: boolean;
+};
+
+/**
+ * Brings the chunks table in line with the documents, one document at a
+ * time: a document whose chunks haven't changed is left alone, unless an
+ * embedder is given and its chunks have no embeddings yet. A changed one gets
+ * its chunks written again, and the chunks of a document that's gone are
+ * deleted. Without an embedder, written chunks have no embedding. `force`
+ * writes every document again. Tests pass their own `documents`.
+ */
+export async function indexKnowledge(
+  embedder?: Embedder,
+  options: { documents?: KnowledgeDocument[]; force?: boolean } = {},
+): Promise<IndexReport> {
+  const documents = options.documents ?? loadKnowledge();
+  const stored = new Map(
+    (
+      await query<{
+        path: string;
+        hash: string;
+        hashes: number;
+        rows: number;
+        embedded: boolean;
+      }>(
+        `select path, min(hash) as hash, count(distinct hash)::int as hashes,
+           count(*)::int as rows, bool_and(embedding is not null) as embedded
+         from chunks group by path`,
+      )
+    ).map((row) => [row.path, row]),
+  );
+
+  const changed = documents
+    .map((document) => {
+      const chunks = chunksOf(document);
+      return { path: pathOf(document), chunks, hash: hashOf(chunks) };
+    })
+    .filter(({ path, chunks, hash }) => {
+      const row = stored.get(path);
+      // A run that stopped between writing a document's chunks and deleting
+      // its old ones leaves two hashes, or more rows than chunks: write it
+      // again.
+      return (
+        options.force ||
+        row === undefined ||
+        row.hashes !== 1 ||
+        row.hash !== hash ||
+        row.rows !== chunks.length ||
+        (embedder !== undefined && !row.embedded)
+      );
+    });
+
+  // Embed every changed chunk first, in as few requests as the embedder
+  // allows, so a failed request leaves the table as it was.
+  const all = changed.flatMap(({ chunks }) => chunks);
+  const embeddings = embedder
+    ? await embedder.embed(all.map(chunkText), "document")
+    : undefined;
+  let next = 0;
+  for (const { path, chunks, hash } of changed) {
+    const vectors = chunks.map(() => embeddings?.[next++]);
+    // An upsert, then deleting the positions past the last chunk: two syncs
+    // running at once write the same rows instead of adding twice as many.
+    await query(
+      `insert into chunks (path, position, section, slug, title, heading, text, hash, embedding)
+       select $1, c.position, $2, $3, $4, c.heading, c.text, $5, c.embedding::vector
+       from unnest($6::int[], $7::text[], $8::text[], $9::text[])
+         as c(position, heading, text, embedding)
+       on conflict (path, position) do update set
+         section = excluded.section, slug = excluded.slug,
+         title = excluded.title, heading = excluded.heading,
+         text = excluded.text, hash = excluded.hash,
+         embedding = excluded.embedding`,
+      [
+        path,
+        chunks[0].section,
+        chunks[0].slug,
+        chunks[0].title,
+        hash,
+        chunks.map((chunk) => chunk.position),
+        chunks.map((chunk) => chunk.heading),
+        chunks.map((chunk) => chunk.text),
+        vectors.map((vector) => (vector ? vectorText(vector) : null)),
+      ],
+    );
+    await query(`delete from chunks where path = $1 and position >= $2`, [
+      path,
+      chunks.length,
+    ]);
+  }
+
+  const paths = documents.map(pathOf);
+  const [{ removed }] = await query<{ removed: number }>(
+    `with gone as (delete from chunks where not (path = any($1::text[])) returning 1)
+     select count(*)::int as removed from gone`,
+    [paths],
+  );
+  const [{ total, missing }] = await query<{ total: number; missing: number }>(
+    `select count(*)::int as total,
+       count(*) filter (where embedding is null)::int as missing
+     from chunks`,
+  );
+  return {
+    documents: documents.length,
+    chunks: total,
+    indexed: changed.length,
+    removed,
+    embedded: total > 0 && missing === 0,
+  };
+}
+
+// The check the first search in this process runs, shared by every search
+// that starts while it's running.
+const builds = globalThis as typeof globalThis & {
+  workbotKnowledgeBuild?: Promise<unknown>;
+};
+
+/**
+ * On the first search in a process, builds the index if the table is empty,
+ * without embeddings: embedding all of it takes a minute or more on Voyage's
+ * free tier, too long for a request. pnpm knowledge:index embeds it, and
+ * brings in edited documents. A failed build is tried again on the next
+ * search.
+ */
+function buildIfEmpty(): Promise<unknown> {
+  builds.workbotKnowledgeBuild ??= (async () => {
+    const [{ empty }] = await query<{ empty: boolean }>(
+      "select not exists (select 1 from chunks) as empty",
+    );
+    if (empty) await indexKnowledge();
+  })().catch((error: unknown) => {
+    builds.workbotKnowledgeBuild = undefined;
+    throw error;
+  });
+  return builds.workbotKnowledgeBuild;
+}
+
+// ---------------------------------------------------------------------------
+// Search
+
+/** The most chunks a search returns. */
+export const MAX_RESULTS = 5;
+
+/** The longest question a search takes, in characters. */
+export const MAX_QUESTION = 1000;
+
+/** The most of a question's words that word search matches. */
+const MAX_TERMS = 32;
+
+/** Rejects a question too long to search, before it reaches Voyage. */
+function checkQuestion(question: string) {
+  if (question.length > MAX_QUESTION) {
+    throw new Error(
+      `The question is ${question.length} characters; the most is ${MAX_QUESTION}.`,
+    );
+  }
+}
+
+/** Whether a question has any letter or digit to search for. */
+const hasWords = (question: string) => /[\p{L}\p{N}]/u.test(question);
+
+/** A chunk a search found, best first. */
+export type Hit = Omit<Chunk, "position"> & {
+  /**
+   * In vector mode, how close in meaning, from -1 to 1; in word mode, how
+   * many of the question's words it has.
+   */
+  score: number;
+};
+
+/** What a search found, and how. */
+export type FindResult = {
+  /** "vector" compared meanings; "words" matched the question's words. */
+  mode: "vector" | "words";
+  /** Why a search given an embedder still matched words. */
+  reason?: string;
+  hits: Hit[];
+};
+
+type HitRow = Omit<Hit, "section"> & { section: string };
+
+/** The allowed sections, checked: an unknown one is a caller's mistake. */
+function allowedSections(only?: readonly string[]): Section[] {
+  if (only === undefined) return [...sections];
+  for (const section of only) {
+    if (!(sections as readonly string[]).includes(section)) {
+      throw new Error(
+        `Unknown section "${section}". The sections are: ${sections.join(", ")}.`,
+      );
+    }
+  }
+  return [...new Set(only)] as Section[];
+}
+
+/** The question's words, stemmed by Postgres, as tsquery terms. */
+async function termsOf(question: string): Promise<string[]> {
+  // Letters and digits only, so nothing in the question is tsquery syntax.
+  const words = question.match(/[\p{L}\p{N}]+/gu)?.join(" ") ?? "";
+  if (words === "") return [];
+  const [{ lexemes }] = await query<{ lexemes: string[] }>(
+    `select array(
+       select distinct lexeme from unnest(to_tsvector('english', $1)) order by 1
+     ) as lexemes`,
+    [words],
+  );
+  // to_tsvector drops words like "the" and "how", so a question of only
+  // those has no terms.
+  return lexemes
+    .slice(0, MAX_TERMS)
+    .map((lexeme) => `'${lexeme.replaceAll("'", "''")}'`);
+}
+
+/** Chunks with any of the question's words, the ones with the most first. */
+async function searchWords(
+  question: string,
+  allowed: Section[],
+): Promise<Hit[]> {
+  const terms = await termsOf(question);
+  if (terms.length === 0) return [];
+  const rows = await query<HitRow>(
+    `select path, section, slug, title, heading, text,
+       (select count(*) from unnest($2::text[]) term where tsv @@ term::tsquery)::int as score
+     from chunks
+     where tsv @@ $1::tsquery and section = any($3::text[])
+     order by score desc, ts_rank(tsv, $1::tsquery) desc, path, position
+     limit $4`,
+    [terms.join(" | "), terms, allowed, MAX_RESULTS],
+  );
+  return rows as Hit[];
+}
+
+/** The chunks closest in meaning to the question. */
+async function searchVectors(
+  question: string,
+  embedder: Embedder,
+  allowed: Section[],
+): Promise<Hit[]> {
+  const [embedding] = await embedder.embed([question], "query");
+  const rows = await query<HitRow>(
+    `select path, section, slug, title, heading, text,
+       1 - (embedding <=> $1::vector) as score
+     from chunks
+     where section = any($2::text[])
+     order by embedding <=> $1::vector, path, position
+     limit $3`,
+    [vectorText(embedding), allowed, MAX_RESULTS],
+  );
+  return rows.map((row) => ({ ...row, score: Number(row.score) }) as Hit);
+}
+
+/**
+ * Searches the index as it is, without syncing it first: by meaning when an
+ * embedder is given and every chunk has an embedding, by words otherwise.
+ * Only chunks in `only` sections come back, when it's given.
+ */
+export async function searchIndex(
+  question: string,
+  embedder?: Embedder,
+  only?: readonly string[],
+): Promise<FindResult> {
+  checkQuestion(question);
+  const allowed = allowedSections(only);
+  const words = async (reason?: string): Promise<FindResult> => ({
+    mode: "words",
+    ...(reason === undefined ? {} : { reason }),
+    hits:
+      allowed.length && hasWords(question)
+        ? await searchWords(question, allowed)
+        : [],
+  });
+  if (embedder === undefined) return words();
+
+  const [{ total, missing }] = await query<{ total: number; missing: number }>(
+    `select count(*)::int as total,
+       count(*) filter (where embedding is null)::int as missing
+     from chunks`,
+  );
+  if (total === 0 || missing > 0) {
+    return words(
+      `${missing} of ${total} chunks in the index have no embedding, so this search matched words. Run pnpm knowledge:index with VOYAGE_API_KEY set to embed them.`,
+    );
+  }
+  if (allowed.length === 0 || !hasWords(question)) {
+    return { mode: "vector", hits: [] };
+  }
+  try {
+    return {
+      mode: "vector",
+      hits: await searchVectors(question, embedder, allowed),
+    };
+  } catch (error) {
+    // Voyage's message stays in the server's log: it may say something
+    // about the account that the person searching shouldn't see.
+    console.error(
+      `Couldn't embed a question: ${error instanceof Error ? error.message : String(error)}`,
+    );
+    return words(
+      `${embedder.model} couldn't embed the question, so this search matched words.`,
+    );
+  }
+}
+
+/**
+ * Finds the chunks that best answer a question, at most MAX_RESULTS, only
+ * from the `only` sections when it's given. The first search in a process
+ * builds the index if the table is empty, without embeddings. It compares meanings
+ * when an embedder is given and every chunk has an embedding, and otherwise
+ * matches any of the question's words, most matched first; `mode` says
+ * which.
+ */
+export async function find(
+  question: string,
+  embedder?: Embedder,
+  only?: readonly string[],
+): Promise<FindResult> {
+  checkQuestion(question);
+  allowedSections(only);
+  await buildIfEmpty();
+  return searchIndex(question, embedder, only);
+}
+
+// ---------------------------------------------------------------------------
+// Raw text
+
+/** The most lines grep returns. */
+export const MAX_GREP_LINES = 50;
+
+/** The longest pattern grep takes, in characters. */
+export const MAX_PATTERN = 200;
+
+/** A line of a document file that has the pattern. */
+export type GrepMatch = { path: string; line: number; text: string };
+
+/**
+ * Searches the documents' files, front matter included, for lines that hold
+ * `pattern` as plain text, ignoring case. `scope` is a section (`it`) or a
+ * document (`it/vpn-access`); without it, the whole knowledge base. Returns
+ * at most MAX_GREP_LINES lines, and whether there were more.
+ */
+export function grep(
+  pattern: string,
+  scope?: string,
+  root = path.join(process.cwd(), "content", "knowledge"),
+): { matches: GrepMatch[]; truncated: boolean } {
+  if (pattern.trim() === "") throw new Error("The pattern is empty.");
+  if (pattern.length > MAX_PATTERN) {
+    throw new Error(
+      `The pattern is ${pattern.length} characters; the most is ${MAX_PATTERN}.`,
+    );
+  }
+  const [section, slug, ...rest] = scope?.split("/") ?? [];
+  if (
+    scope !== undefined &&
+    (!(sections as readonly string[]).includes(section) ||
+      rest.length > 0 ||
+      (slug !== undefined && !SLUG.test(slug)))
+  ) {
+    throw new Error(
+      `Unknown path "${scope}". Use a section (${sections.join(", ")}) or <section>/<slug>.`,
+    );
+  }
+
+  const files = (scope === undefined ? sections : [section as Section]).flatMap(
+    (name) =>
+      readDocumentFiles(path.join(root, name)).map((file) => ({
+        path: `${name}/${file.slug}`,
+        source: file.source,
+      })),
+  );
+  const scoped =
+    slug === undefined ? files : files.filter((file) => file.path === scope);
+  if (slug !== undefined && scoped.length === 0) {
+    throw new Error(`No document "${scope}".`);
+  }
+
+  const needle = pattern.toLowerCase();
+  const matches: GrepMatch[] = [];
+  for (const file of scoped.sort((a, b) => a.path.localeCompare(b.path))) {
+    const lines = file.source.split("\n");
+    for (const [index, text] of lines.entries()) {
+      if (!text.toLowerCase().includes(needle)) continue;
+      if (matches.length === MAX_GREP_LINES) {
+        return { matches, truncated: true };
+      }
+      matches.push({ path: file.path, line: index + 1, text });
+    }
+  }
+  return { matches, truncated: false };
 }

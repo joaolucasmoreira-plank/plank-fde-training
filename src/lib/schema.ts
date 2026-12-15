@@ -9,6 +9,9 @@ const oneOf = (values: readonly string[]) =>
   values.map((value) => `'${value}'`).join(", ");
 
 export const schema: readonly string[] = [
+  // pgvector, for the knowledge base's embeddings. Neon has it; a Homebrew
+  // Postgres needs `brew install pgvector`; PGlite loads it in src/lib/db.ts.
+  `create extension if not exists vector`,
   `create table if not exists requests (
     id uuid primary key default gen_random_uuid(),
     title text not null check (char_length(title) between 1 and 120),
@@ -62,6 +65,28 @@ export const schema: readonly string[] = [
     asker text primary key,
     reset_at timestamptz not null
   )`,
+  // The knowledge base, one row per chunk (src/lib/knowledge.ts): a
+  // document's opening, or one of its `##` sections. `path` is
+  // <section>/<slug>, and `hash` the document's, so an unchanged document is
+  // skipped on the next sync. `tsv` is the chunk's words, stemmed in English
+  // so "expenses" matches "expense". `embedding` is voyage-3.5's, 1,024
+  // numbers, or null when the index was built without a Voyage key.
+  `create table if not exists chunks (
+    path text not null,
+    position integer not null check (position >= 0),
+    section text not null,
+    slug text not null,
+    title text not null,
+    heading text,
+    text text not null,
+    hash text not null,
+    tsv tsvector generated always as (
+      to_tsvector('english', title || ' ' || coalesce(heading, '') || ' ' || text)
+    ) stored,
+    embedding vector(1024),
+    primary key (path, position)
+  )`,
+  `create index if not exists chunks_tsv_idx on chunks using gin (tsv)`,
   // What people tell WorkBot about themselves stays out of the database MCP
   // server's reach (mcp/database-role.sql), even though the role's default
   // privileges let it read every new table.

@@ -101,6 +101,15 @@ function readBraveSearchApiKey(): string | undefined {
   return value;
 }
 
+// VOYAGE_API_KEY lets src/lib/embeddings.ts embed the knowledge base with
+// Voyage AI's voyage-3.5, so search finds chunks by meaning. Unset, the index
+// has no embeddings and search matches words only. Its format isn't checked.
+function readVoyageApiKey(): string | undefined {
+  const value = process.env.VOYAGE_API_KEY;
+  if (value === undefined || value === "") return undefined;
+  return value;
+}
+
 export type ChatModel = (typeof anthropicModels)[number]["id"];
 
 // CHAT_MODEL picks the Claude model the web chat (/api/chat) runs. Unset, it
@@ -202,6 +211,7 @@ export const config = {
   posthog: readPostHog(),
   anthropicApiKey: readAnthropicApiKey(),
   braveSearchApiKey: readBraveSearchApiKey(),
+  voyageApiKey: readVoyageApiKey(),
   chatModel: readChatModel(),
   chatContextBudget: readChatContextBudget(),
   neonAuth: readNeonAuth(),

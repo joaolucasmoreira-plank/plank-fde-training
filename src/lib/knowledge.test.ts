@@ -5,8 +5,14 @@ import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
 import {
+  chunksOf,
+  chunkText,
+  getDocument,
+  grep,
   headingsOf,
+  listDocuments,
   loadKnowledge,
+  MAX_GREP_LINES,
   owners,
   parseDocument,
   sections,
@@ -296,5 +302,176 @@ describe("loadKnowledge", () => {
     expect(() => loadKnowledge(root)).toThrow(
       'Invalid document "faq/notes.txt": a section holds only .md files.',
     );
+  });
+});
+
+describe("listDocuments and getDocument", () => {
+  it("lists every document with its path and no body", () => {
+    const listed = listDocuments();
+    expect(listed).toHaveLength(52);
+    const vpn = listed.find((d) => d.slug === "vpn-access");
+    expect(vpn).toMatchObject({ path: "it/vpn-access", section: "it" });
+    expect(vpn).not.toHaveProperty("body");
+  });
+
+  it("reads a document by its path, or null", () => {
+    expect(getDocument("it/vpn-access")).toMatchObject({
+      path: "it/vpn-access",
+      slug: "vpn-access",
+      body: expect.stringContaining("## "),
+    });
+    expect(getDocument("faq/vpn-access")).toBeNull();
+    expect(getDocument("vpn-access")).toBeNull();
+  });
+});
+
+describe("chunksOf", () => {
+  it("splits a document into its opening and one chunk per ## heading", () => {
+    const document = doc("travel-booking", "Travel booking");
+    expect(chunksOf(document)).toEqual([
+      {
+        path: "manuals/travel-booking",
+        position: 0,
+        section: "manuals",
+        slug: "travel-booking",
+        title: "Travel booking",
+        heading: null,
+        text: "Book through the portal.",
+      },
+      expect.objectContaining({
+        position: 1,
+        heading: "Booking business travel early",
+        text: "Some text.",
+      }),
+      expect.objectContaining({
+        position: 2,
+        heading: "Booking hotels near the office",
+        text: "Some text.",
+      }),
+    ]);
+  });
+
+  it("skips an empty opening", () => {
+    const document = {
+      ...doc("a", "Travel booking"),
+      body: "## Booking business travel early\n\nText one.\n\n## Booking hotels near the office\n\nText two.",
+    };
+    expect(chunksOf(document).map((c) => [c.position, c.heading])).toEqual([
+      [0, "Booking business travel early"],
+      [1, "Booking hotels near the office"],
+    ]);
+  });
+
+  it("keeps ### headings and code blocks inside their ## chunk", () => {
+    const document = {
+      ...doc("a", "Travel booking"),
+      body: "Opening.\n\n## Booking business travel early\n\n### Flights\n\n```sh\n## not a heading\n```\n\n## Booking hotels near the office ##\n\nText.",
+    };
+    const chunks = chunksOf(document);
+    expect(chunks.map((c) => c.heading)).toEqual([
+      null,
+      "Booking business travel early",
+      "Booking hotels near the office",
+    ]);
+    expect(chunks[1].text).toBe("### Flights\n\n```sh\n## not a heading\n```");
+  });
+
+  it("gives every real document's headings a chunk each, plus its opening", () => {
+    for (const document of loadKnowledge()) {
+      const chunks = chunksOf(document);
+      expect(chunks.map((c) => c.heading)).toEqual([
+        null,
+        ...headingsOf(document.body),
+      ]);
+      expect(chunks.every((c) => c.text !== "")).toBe(true);
+    }
+  });
+
+  it("embeds a chunk with its title and heading", () => {
+    const [opening, first] = chunksOf(doc("a", "Travel booking"));
+    expect(chunkText(opening)).toBe(
+      "Travel booking\n\nBook through the portal.",
+    );
+    expect(chunkText(first)).toBe(
+      "Travel booking\n\nBooking business travel early\n\nSome text.",
+    );
+  });
+});
+
+describe("grep", () => {
+  let root = "";
+  afterEach(() => rmSync(root, { recursive: true, force: true }));
+
+  const folder = (files: Record<string, string>) => {
+    root = mkdtempSync(path.join(tmpdir(), "knowledge-"));
+    for (const section of sections) mkdirSync(path.join(root, section));
+    for (const [file, text] of Object.entries(files)) {
+      writeFileSync(path.join(root, file), text);
+    }
+    return root;
+  };
+
+  it("finds the pattern as plain text in any case, front matter included, with line numbers", () => {
+    const root = folder({
+      "it/vpn.md": source("VPN access"),
+      "faq/travel.md": source("Travel (2026)"),
+    });
+    expect(grep("travel (2026", undefined, root)).toEqual({
+      matches: [{ path: "faq/travel", line: 2, text: "title: Travel (2026)" }],
+      truncated: false,
+    });
+    expect(grep("BOOK THROUGH", undefined, root).matches).toEqual([
+      { path: "faq/travel", line: 8, text: "Book through the portal." },
+      { path: "it/vpn", line: 8, text: "Book through the portal." },
+    ]);
+  });
+
+  it("searches one section or one document", () => {
+    const root = folder({
+      "it/vpn.md": source("VPN access"),
+      "it/laptops.md": source("Laptops"),
+      "faq/travel.md": source("Travel"),
+    });
+    expect(grep("portal", "it", root).matches.map((m) => m.path)).toEqual([
+      "it/laptops",
+      "it/vpn",
+    ]);
+    expect(grep("portal", "it/vpn", root).matches.map((m) => m.path)).toEqual([
+      "it/vpn",
+    ]);
+  });
+
+  it(`returns at most ${MAX_GREP_LINES} lines, saying there were more`, () => {
+    const lines = Array.from({ length: 60 }, (_, i) => `vpn line ${i}`);
+    const root = folder({
+      "it/vpn.md": source("VPN access") + lines.join("\n"),
+    });
+    const { matches, truncated } = grep("vpn line", undefined, root);
+    expect(matches).toHaveLength(MAX_GREP_LINES);
+    expect(truncated).toBe(true);
+  });
+
+  it.each([
+    ["legal", "Unknown path"],
+    ["it/../faq", "Unknown path"],
+    ["it/vpn/x", "Unknown path"],
+    ["it/VPN", "Unknown path"],
+    ["it/missing", 'No document "it/missing"'],
+  ])("rejects the path %s", (scope, message) => {
+    const root = folder({ "it/vpn.md": source("VPN access") });
+    expect(() => grep("portal", scope, root)).toThrow(message);
+  });
+
+  it("rejects an empty pattern, or one over 200 characters", () => {
+    expect(() => grep("  ")).toThrow("The pattern is empty.");
+    expect(() => grep("x".repeat(201))).toThrow(
+      "The pattern is 201 characters; the most is 200.",
+    );
+  });
+
+  it("searches the real knowledge base by default", () => {
+    const { matches } = grep("vpn", "it/vpn-access");
+    expect(matches.length).toBeGreaterThan(0);
+    expect(matches[0]).toMatchObject({ path: "it/vpn-access", line: 2 });
   });
 });

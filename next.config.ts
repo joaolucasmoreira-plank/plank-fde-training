@@ -6,7 +6,11 @@ const nextConfig: NextConfig = {
   partialPrefetching: true,
   // PGlite loads its WebAssembly and data files from its own folder at
   // runtime, so load it from node_modules instead of bundling it.
-  serverExternalPackages: ["@electric-sql/pglite"],
+  // Its pgvector extension loads vector.tar.gz from its folder the same way.
+  serverExternalPackages: [
+    "@electric-sql/pglite",
+    "@electric-sql/pglite-pgvector",
+  ],
   // src/lib/policies.ts reads these files at runtime, e.g. to 404 an unknown
   // /policies/<slug>, so ship them with those routes.
   outputFileTracingIncludes: {
