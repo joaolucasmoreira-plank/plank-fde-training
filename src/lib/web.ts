@@ -253,6 +253,13 @@ const entities: Record<string, string> = {
   reg: "\u00ae",
   trade: "\u2122",
   deg: "\u00b0",
+  // Arrows, as a pager writes its next and previous links: Next &raquo;.
+  laquo: "\u00ab",
+  raquo: "\u00bb",
+  lsaquo: "\u2039",
+  rsaquo: "\u203a",
+  larr: "\u2190",
+  rarr: "\u2192",
 };
 
 /** Decodes HTML character references, named and numeric. */
@@ -302,7 +309,7 @@ export function tagEnd(html: string, from: number): number {
 }
 
 // Tags whose content is never text a reader sees.
-const hiddenTags = new Set(["script", "style", "noscript", "template"]);
+export const hiddenTags = new Set(["script", "style", "noscript", "template"]);
 
 // Tags that end a line of text.
 const lineBreakTags = new Set(["br", "p", "div", "li", "tr"]);

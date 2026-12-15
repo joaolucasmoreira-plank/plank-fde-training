@@ -58,6 +58,11 @@ describe("htmlToText", () => {
         "<p>Stuart&rsquo;s &ldquo;best&rdquo; 8am&ndash;6pm &mdash; &copy; 2026&hellip; &bogus;</p>",
       ),
     ).toBe("Stuart’s “best” 8am–6pm — © 2026… &bogus;");
+    expect(
+      htmlToText(
+        "<p>&laquo; Prev &lsaquo; &larr; | &rarr; &rsaquo; Next &raquo;</p>",
+      ),
+    ).toBe("« Prev ‹ ← | → › Next »");
   });
 });
 

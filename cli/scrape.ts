@@ -33,10 +33,11 @@ try {
   const result = await scrape(args.url, Supplier, agentModel(scrapeModel), {
     pages: args.pages,
   });
-  console.log(formatRecords(result));
   console.error(formatReport(result));
+  // A pipe on macOS takes writes asynchronously, so exit only once the
+  // records are all written, or `> suppliers.json` could get half of them.
+  process.stdout.write(`${formatRecords(result)}\n`, () => process.exit(0));
 } catch (error) {
   console.error(`The scrape stopped: ${message(error)}`);
   process.exit(1);
 }
-process.exit(0);

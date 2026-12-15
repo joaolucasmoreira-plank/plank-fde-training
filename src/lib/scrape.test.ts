@@ -15,6 +15,35 @@ const base = "https://example.com/suppliers";
 
 describe("nextLink", () => {
   it.each([
+    ['<a href="?p=2">&raquo;</a>', "https://example.com/suppliers?p=2"],
+    ['<a href="?p=2">&rsaquo;</a>', "https://example.com/suppliers?p=2"],
+    ['<a href="?p=2">&rarr;</a>', "https://example.com/suppliers?p=2"],
+    ['<a href="?p=2">Next &rsaquo;</a>', "https://example.com/suppliers?p=2"],
+    ['<a href="?p=2">Older &raquo;</a>', "https://example.com/suppliers?p=2"],
+  ])("decodes a named arrow in %s", (html, link) => {
+    expect(nextLink(html, base)).toBe(link);
+  });
+
+  it.each([
+    '<script>const pager = \'<a href="/archive" rel="next">x</a>\';</script>',
+    '<SCRIPT type="module">document.write("<a href=/archive>Next</a>")</SCRIPT>',
+    '<template><a href="/archive">Next</a></template>',
+    '<noscript><link rel="next" href="/archive"></noscript>',
+    '<style>/* <a href="/archive">More</a> */</style>',
+  ])("looks past links inside %s", (hidden) => {
+    expect(nextLink(`${hidden}<a href="?p=2">Next</a>`, base)).toBe(
+      "https://example.com/suppliers?p=2",
+    );
+    expect(nextLink(hidden, base)).toBeUndefined();
+  });
+
+  it("reads a custom element named a-something as no link", () => {
+    expect(
+      nextLink('<a-pager href="/archive">Next</a-pager>', base),
+    ).toBeUndefined();
+  });
+
+  it.each([
     ['<a href="?p=2" rel="next">2</a>', "https://example.com/suppliers?p=2"],
     ['<link rel="next" href="/page/2">', "https://example.com/page/2"],
     ["<a rel='nofollow next' href='/b'>Go</a>", "https://example.com/b"],
@@ -238,6 +267,47 @@ describe("scrape", () => {
 
     expect(result.pages.map(({ url }) => url)).toEqual([one, two]);
     expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it("stops at a next link that redirects back to a page already read", async () => {
+    const pages: Record<string, string> = {
+      [one]: page("<p>A</p>", "?p=2"),
+    };
+    const redirecting = vi.fn<typeof fetch>(async (input) =>
+      String(input) === two
+        ? new Response(null, { status: 301, headers: { location: one } })
+        : new Response(pages[String(input)], {
+            headers: { "content-type": "text/html" },
+          }),
+    );
+    const model = pageModel(answers);
+
+    const result = await scrape(one, Supplier, model, {
+      pages: 5,
+      fetch: redirecting,
+    });
+
+    expect(result.pages.map(({ url }) => url)).toEqual([one]);
+    expect(result.items).toEqual(answers[one]);
+    expect(model.doGenerateCalls).toHaveLength(1);
+  });
+
+  it("reads a first page that redirects, under its final address", async () => {
+    const start = "https://example.com/start";
+    const redirecting = vi.fn<typeof fetch>(async (input) =>
+      String(input) === start
+        ? new Response(null, { status: 301, headers: { location: three } })
+        : new Response(site[three], {
+            headers: { "content-type": "text/html" },
+          }),
+    );
+
+    const result = await scrape(start, Supplier, pageModel(answers), {
+      fetch: redirecting,
+    });
+
+    expect(result.pages.map(({ url }) => url)).toEqual([three]);
+    expect(result.items).toEqual(answers[three]);
   });
 
   it("gives an empty list for a page with no matching records", async () => {

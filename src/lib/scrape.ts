@@ -21,6 +21,7 @@ import type { z } from "zod";
 import {
   decodeEntities,
   fetchPage,
+  hiddenTags,
   htmlToText,
   tagEnd,
   type WebOptions,
@@ -124,9 +125,17 @@ export function nextLink(html: string, base: string): string | undefined {
       i = end + 3;
       continue;
     }
-    const name = /^(a|link)(?=[\s/>])/.exec(
-      lower.slice(open + 1, open + 6),
-    )?.[1];
+    const tag = /^[a-z][a-z0-9-]*/.exec(lower.slice(open + 1, open + 12))?.[0];
+    // A script's strings or a template's markup aren't links on the page.
+    if (tag !== undefined && hiddenTags.has(tag)) {
+      const start = tagEnd(html, open + 1);
+      if (start === -1) break;
+      const end = lower.indexOf(`</${tag}`, start + 1);
+      if (end === -1) break;
+      i = end + 2;
+      continue;
+    }
+    const name = tag === "a" || tag === "link" ? tag : undefined;
     if (name === undefined) {
       i = open + 1;
       continue;
@@ -238,7 +247,11 @@ export async function scrape<T>(
   while (next !== undefined && result.pages.length < pages) {
     read.add(pageAddress(next));
     const page = await fetchPage(next, web);
-    read.add(pageAddress(page.url));
+    // A link that redirects back to a page already read ends the scrape
+    // there, so no page goes to the model twice.
+    const address = pageAddress(page.url);
+    if (address !== pageAddress(next) && read.has(address)) break;
+    read.add(address);
 
     result.pages.push(
       await readRecords(
