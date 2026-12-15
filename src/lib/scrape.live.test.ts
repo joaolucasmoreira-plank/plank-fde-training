@@ -1,22 +1,12 @@
-// Reads the real Hacker News: run with `pnpm test:live`, never `pnpm test`.
-// The first test calls no model, so it costs nothing; the second scrapes 2
-// pages on Haiku, for about a fifth of a cent.
+// Scrapes the real Hacker News on Haiku: run with `pnpm test:live`, never
+// `pnpm test`. It reads 2 pages, 30 seconds apart as Hacker News's
+// robots.txt asks, so a run takes about a minute and a quarter of a cent.
 import { expect, it } from "vitest";
 import { z } from "zod";
 
 import { agentModel } from "./investigate";
 import { findModel, requestCost } from "./models";
-import { nextLink, scrape } from "./scrape";
-import { fetchPage } from "./web";
-
-it("finds Hacker News's next page on its real front page", async () => {
-  const page = await fetchPage("https://news.ycombinator.com/");
-
-  expect(page.isHtml).toBe(true);
-  expect(nextLink(page.html, page.url)).toBe(
-    "https://news.ycombinator.com/?p=2",
-  );
-});
+import { scrape } from "./scrape";
 
 const Story = z.object({
   title: z.string(),
@@ -30,7 +20,7 @@ it("scrapes more than 30 stories from Hacker News's first 2 pages on Haiku", asy
     "https://news.ycombinator.com/",
     Story,
     agentModel("claude-haiku-5-5"),
-    { pages: 2 },
+    { pages: 2, delay: 30_000 },
   );
 
   const model = findModel("claude-haiku-5-5");
@@ -43,7 +33,8 @@ it("scrapes more than 30 stories from Hacker News's first 2 pages on Haiku", asy
   }
   console.log(`${result.items.length} stories, $${dollars.toFixed(6)}`);
 
-  // A page holds 30 stories, so more than 30 means both pages were read.
+  // The second page is the one the first page's More link leads to, and a
+  // page holds 30 stories, so more than 30 means both pages were read.
   expect(result.pages.map((page) => page.url)).toEqual([
     "https://news.ycombinator.com/",
     "https://news.ycombinator.com/?p=2",
