@@ -87,7 +87,8 @@ describe("Message", () => {
     expect(markup).toContain("Failed</span>");
     expect(markup).toContain(">Error</p>");
     expect(markup).toContain("Division by zero</pre>");
-    expect(markup).not.toContain("1234 * 5678");
+    // The input stays in the header's summary, not in the body.
+    expect(markup).not.toMatch(/<pre[^>]*>[^<]*1234 \* 5678/);
   });
 
   it("shows a call the reply ended without as Stopped, with its input", () => {
@@ -132,5 +133,44 @@ describe("Message", () => {
 
     expect(markup).toContain(">web_search</span>");
     expect(markup).toContain(">Running</span>");
+  });
+
+  it("shows the input's main value in one line next to the tool's name", () => {
+    const markup = render({
+      id: "a8",
+      role: "assistant",
+      parts: [
+        {
+          type: "dynamic-tool",
+          toolName: "cat",
+          toolCallId: "call-3",
+          state: "output-available",
+          input: { path: "policies/customer-refunds" },
+          output: "# Customer refunds",
+        },
+      ],
+    });
+
+    expect(markup).toMatch(
+      />cat<\/span><span class="[^"]*truncate[^"]*">policies\/customer-refunds<\/span>/,
+    );
+  });
+
+  it("shows no summary before the input arrives", () => {
+    const markup = render({
+      id: "a9",
+      role: "assistant",
+      parts: [
+        {
+          type: "dynamic-tool",
+          toolName: "find",
+          toolCallId: "call-4",
+          state: "input-streaming",
+          input: undefined,
+        },
+      ],
+    });
+
+    expect(markup).not.toContain("truncate");
   });
 });

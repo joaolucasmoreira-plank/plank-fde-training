@@ -12,10 +12,12 @@ const nextConfig: NextConfig = {
     "@electric-sql/pglite-pgvector",
   ],
   // src/lib/policies.ts reads these files at runtime, e.g. to 404 an unknown
-  // /policies/<slug>, so ship them with those routes.
+  // /policies/<slug>, so ship them with those routes. The web chat's knowledge
+  // tools (src/lib/knowledge-tools.ts) read the whole knowledge base.
   outputFileTracingIncludes: {
     "/policies": ["./content/knowledge/policies/*.md"],
     "/policies/*": ["./content/knowledge/policies/*.md"],
+    "/api/chat": ["./content/knowledge/**/*.md"],
   },
   turbopack: {
     rules: {

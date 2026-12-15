@@ -13,6 +13,8 @@ describe("systemPrompt", () => {
     expect(paragraphs).toHaveLength(4);
     expect(paragraphs[0]).toContain("You are WorkBot");
     expect(paragraphs[1]).toContain("name the document you used");
+    expect(paragraphs[1]).toContain("search it with find, then read");
+    expect(paragraphs[1]).toContain("with cat");
     expect(paragraphs[2]).toContain("limit");
     expect(paragraphs[2]).toContain("personal details");
     expect(paragraphs[2]).toContain(

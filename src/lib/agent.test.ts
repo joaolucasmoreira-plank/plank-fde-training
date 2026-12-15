@@ -11,7 +11,7 @@ import {
   type AgentToolCall,
   type AgentOptions,
 } from "./agent.ts";
-import { tool } from "./tools.ts";
+import { tool } from "./tool.ts";
 
 type Generate = Awaited<ReturnType<MockLanguageModelV4["doGenerate"]>>;
 type Part = Generate["content"][number];

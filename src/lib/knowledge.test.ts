@@ -225,6 +225,33 @@ describe("validateDocuments", () => {
     );
   });
 
+  it("rejects headings that differ only in accents or punctuation, since they'd share an anchor", () => {
+    expect(() =>
+      validateDocuments([
+        doc("a", "Travel booking"),
+        doc("b", "Hotels", [
+          "Booking flights for work",
+          "Booking hôtels: near the office",
+        ]),
+      ]),
+    ).toThrow(
+      'Invalid document "manuals/b.md": duplicate heading "Booking hôtels: near the office", already in "manuals/a.md".',
+    );
+  });
+
+  it("rejects a heading with no letters or digits from a to z, since it'd have no anchor", () => {
+    expect(() =>
+      validateDocuments([
+        doc("a", "Travel booking", [
+          "如何 申请 退款",
+          "Booking hotels near the office",
+        ]),
+      ]),
+    ).toThrow(
+      'Invalid document "manuals/a.md": the heading "如何 申请 退款" has no letters or digits from a to z, so it has no anchor to cat it by.',
+    );
+  });
+
   it("counts a heading's words without its closing hashes", () => {
     expect(() =>
       parseDocument(
@@ -416,14 +443,77 @@ describe("grep", () => {
       "it/vpn.md": source("VPN access"),
       "faq/travel.md": source("Travel (2026)"),
     });
-    expect(grep("travel (2026", undefined, root)).toEqual({
+    expect(grep("travel (2026", undefined, { root })).toEqual({
       matches: [{ path: "faq/travel", line: 2, text: "title: Travel (2026)" }],
       truncated: false,
     });
-    expect(grep("BOOK THROUGH", undefined, root).matches).toEqual([
-      { path: "faq/travel", line: 8, text: "Book through the portal." },
-      { path: "it/vpn", line: 8, text: "Book through the portal." },
+    expect(grep("BOOK THROUGH", undefined, { root }).matches).toEqual([
+      {
+        path: "faq/travel",
+        line: 8,
+        text: "Book through the portal.",
+        heading: null,
+      },
+      {
+        path: "it/vpn",
+        line: 8,
+        text: "Book through the portal.",
+        heading: null,
+      },
     ]);
+  });
+
+  it("keeps only one section's lines with an anchor, before counting them against the cap", () => {
+    const early = Array.from({ length: 60 }, () => "Some text.").join("\n");
+    const root = folder({
+      "it/vpn.md": source("VPN access").replace(
+        "Book through the portal.",
+        early,
+      ),
+    });
+    const { matches, truncated } = grep("some text", "it/vpn", {
+      root,
+      anchor: "booking-hotels-near-the-office",
+    });
+    expect(truncated).toBe(false);
+    expect(matches).toEqual([
+      expect.objectContaining({ heading: "Booking hotels near the office" }),
+    ]);
+  });
+
+  it("gives each line in the body the heading it sits under", () => {
+    const root = folder({ "it/vpn.md": source("VPN access") });
+    expect(grep("some text", "it/vpn", { root }).matches).toEqual([
+      {
+        path: "it/vpn",
+        line: 12,
+        text: "Some text.",
+        heading: "Booking business travel early",
+      },
+      {
+        path: "it/vpn",
+        line: 16,
+        text: "Some text.",
+        heading: "Booking hotels near the office",
+      },
+    ]);
+  });
+
+  it("searches only the allowed sections, and refuses a path outside them", () => {
+    const root = folder({
+      "it/vpn.md": source("VPN access"),
+      "faq/travel.md": source("Travel"),
+    });
+    const only = ["faq"];
+    expect(
+      grep("portal", undefined, { root, only }).matches.map((m) => m.path),
+    ).toEqual(["faq/travel"]);
+    expect(() => grep("portal", "it", { root, only })).toThrow(
+      'No document "it".',
+    );
+    expect(() => grep("portal", "it/vpn", { root, only })).toThrow(
+      'No document "it/vpn".',
+    );
   });
 
   it("searches one section or one document", () => {
@@ -432,13 +522,13 @@ describe("grep", () => {
       "it/laptops.md": source("Laptops"),
       "faq/travel.md": source("Travel"),
     });
-    expect(grep("portal", "it", root).matches.map((m) => m.path)).toEqual([
+    expect(grep("portal", "it", { root }).matches.map((m) => m.path)).toEqual([
       "it/laptops",
       "it/vpn",
     ]);
-    expect(grep("portal", "it/vpn", root).matches.map((m) => m.path)).toEqual([
-      "it/vpn",
-    ]);
+    expect(
+      grep("portal", "it/vpn", { root }).matches.map((m) => m.path),
+    ).toEqual(["it/vpn"]);
   });
 
   it(`returns at most ${MAX_GREP_LINES} lines, saying there were more`, () => {
@@ -446,7 +536,7 @@ describe("grep", () => {
     const root = folder({
       "it/vpn.md": source("VPN access") + lines.join("\n"),
     });
-    const { matches, truncated } = grep("vpn line", undefined, root);
+    const { matches, truncated } = grep("vpn line", undefined, { root });
     expect(matches).toHaveLength(MAX_GREP_LINES);
     expect(truncated).toBe(true);
   });
@@ -459,7 +549,7 @@ describe("grep", () => {
     ["it/missing", 'No document "it/missing"'],
   ])("rejects the path %s", (scope, message) => {
     const root = folder({ "it/vpn.md": source("VPN access") });
-    expect(() => grep("portal", scope, root)).toThrow(message);
+    expect(() => grep("portal", scope, { root })).toThrow(message);
   });
 
   it("rejects an empty pattern, or one over 200 characters", () => {

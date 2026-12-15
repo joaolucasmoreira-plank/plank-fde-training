@@ -325,7 +325,8 @@ describe("searchIndex by vectors", () => {
     expect(hits[0].heading).toBe("Fixing a slow VPN connection");
     expect(hits[0].score).toBeGreaterThan(hits[1].score);
     expect(hits[0].score).toBeLessThanOrEqual(1);
-    expect(hits).toHaveLength(5);
+    // Every chunk of the 3 documents: fewer than the cap of 10.
+    expect(hits).toHaveLength(9);
   });
 
   it("searches only the allowed sections", async () => {

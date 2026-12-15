@@ -30,7 +30,7 @@ import { findModel } from "../src/lib/models.ts";
 import type { Reply, ReplyOptions } from "../src/lib/reply.ts";
 import type { TraceEntry } from "../src/lib/reply-hooks.ts";
 import { Session, type Cost } from "../src/lib/session.ts";
-import type { ToolCall } from "../src/lib/tools.ts";
+import type { ToolCall } from "../src/lib/tool.ts";
 
 /** The providers the chat can use, by the name its flags and commands take. */
 export type Providers = Record<string, Provider>;
@@ -332,7 +332,7 @@ export function runInvestigation(
   session: Session,
   output: InvestigationOutput,
   options: Partial<
-    Pick<InvestigateOptions, "model" | "braveSearchApiKey" | "policies">
+    Pick<InvestigateOptions, "model" | "braveSearchApiKey" | "embedder">
   > = {},
 ): Promise<Investigation> {
   const { provider, model } = session;

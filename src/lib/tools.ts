@@ -1,52 +1,20 @@
-// The tools a model can call: each a name, a description that tells the model
-// when to call it, an input schema and a function that runs it. The tool loop
-// parses the model's input with the schema before any tool runs, so `run`
-// gets typed, valid input. A tool that fails throws, and the loop hands the
-// error to the model. cli/chat.ts runs this file in Node, outside Next.js, so
-// it imports by relative path.
+// The tools WorkBot offers a model, and the 2 sets of them: one for
+// employees, one for customers. tool.ts says what a tool is. cli/chat.ts runs
+// this file in Node, outside Next.js, so it imports by relative path.
 
 import { z } from "zod";
 
 import { evaluate } from "./calculator.ts";
 import { config } from "./config.ts";
+import {
+  customerSections,
+  knowledgeTools,
+  type KnowledgeToolOptions,
+} from "./knowledge-tools.ts";
+import { sections } from "./knowledge.ts";
 import { saveNote } from "./notes.ts";
+import { tool, type Tool } from "./tool.ts";
 import { readPage, searchWeb } from "./web.ts";
-
-/** A tool's input: always an object, as the Anthropic API requires. */
-export type ToolInput = z.ZodObject;
-
-export type Tool<Input extends ToolInput = ToolInput> = {
-  /** What the model calls it: letters, digits, _ and -, up to 64. */
-  name: string;
-  /** When to call it, not only what it does: the model chooses from this. */
-  description: string;
-  input: Input;
-  // A method, so a list of tools can hold tools with different inputs.
-  run(input: z.infer<Input>, context?: ToolContext): Promise<string>;
-};
-
-/** What a tool gets besides its input. */
-export type ToolContext = {
-  /**
-   * Fires when the caller no longer wants the result, such as when an agent
-   * run's time is up or a chat reply is cancelled: stop the work then.
-   */
-  signal?: AbortSignal;
-};
-
-const toolName = /^[a-zA-Z0-9_-]{1,64}$/;
-
-/** Defines a tool, typing `run`'s input from the schema. */
-export function tool<Input extends ToolInput>(
-  definition: Tool<Input>,
-): Tool<Input> {
-  if (!toolName.test(definition.name)) {
-    throw new Error(
-      `Invalid tool name "${definition.name}". Use letters, digits, _ and -, up to 64.`,
-    );
-  }
-  return definition;
-}
 
 export const calculator = tool({
   name: "calculator",
@@ -187,75 +155,29 @@ export function webSearch(apiKey: string) {
 }
 
 /**
- * The tools WorkBot offers a model: web_search only when a Brave Search key
- * is set, the configured one unless another is passed.
+ * The tools for employees, in the terminal chat: the knowledge tools over
+ * every section, the calculator, page reading and notes, and web_search when
+ * a Brave Search key is set, the configured one unless another is passed.
  */
-export function registeredTools({
+export function employeeTools({
   braveSearchApiKey = config.braveSearchApiKey,
-}: { braveSearchApiKey?: string | null } = {}): Tool[] {
-  const tools: Tool[] = [calculator, readUrl, saveNoteTool];
+  ...knowledge
+}: { braveSearchApiKey?: string | null } & KnowledgeToolOptions = {}): Tool[] {
+  const tools: Tool[] = [
+    ...knowledgeTools(sections, knowledge),
+    calculator,
+    readUrl,
+    saveNoteTool,
+  ];
   if (braveSearchApiKey) tools.push(webSearch(braveSearchApiKey));
   return tools;
 }
 
-/** A tool call a model made, once it has run: what the model sees comes from result and failed. */
-export type ToolCall = {
-  name: string;
-  /** The input as the model sent it, before the schema checked it. */
-  input: unknown;
-  /** The tool's answer, or what went wrong. */
-  result: string;
-  failed: boolean;
-};
-
-/** A tool's input schema as JSON Schema, the format both model APIs take. */
-export function toolSchema(tool: Tool): {
-  type: "object";
-  [key: string]: unknown;
-} {
-  // The $schema key names the draft: the APIs don't need it.
-  const schema: Record<string, unknown> = z.toJSONSchema(tool.input);
-  delete schema.$schema;
-  return { ...schema, type: "object" };
-}
-
 /**
- * Runs the tool the model asked for, by name, after checking its input with
- * the tool's schema. Never throws: an unknown tool, invalid input or a tool
- * that fails comes back as a failed call, so the model sees what went wrong.
+ * The tools for customers, in the web chat: the knowledge tools over the
+ * customer sections, the calculator and page reading. No notes, which would
+ * write to WorkBot's database, and no web search.
  */
-export async function runTool(
-  tools: readonly Tool[],
-  name: string,
-  input: unknown,
-  context: ToolContext = {},
-): Promise<ToolCall> {
-  const failed = (result: string): ToolCall => ({
-    name,
-    input,
-    result,
-    failed: true,
-  });
-
-  const found = tools.find((tool) => tool.name === name);
-  if (found === undefined) {
-    const names = tools.map((tool) => tool.name).join(", ") || "none";
-    return failed(`No tool named "${name}". The tools are: ${names}.`);
-  }
-
-  const parsed = found.input.safeParse(input);
-  if (!parsed.success) {
-    return failed(`Invalid input:\n${z.prettifyError(parsed.error)}`);
-  }
-
-  try {
-    return {
-      name,
-      input,
-      result: await found.run(parsed.data, context),
-      failed: false,
-    };
-  } catch (error) {
-    return failed(error instanceof Error ? error.message : String(error));
-  }
+export function customerTools(knowledge: KnowledgeToolOptions = {}): Tool[] {
+  return [...knowledgeTools(customerSections, knowledge), calculator, readUrl];
 }

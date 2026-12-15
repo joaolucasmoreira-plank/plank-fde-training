@@ -237,7 +237,7 @@ describe("/api/chat", () => {
     expect(anthropic.settings).toEqual([{ apiKey: "sk-ant-api03-test" }]);
   });
 
-  it("POST offers the model every tool but save_note", async () => {
+  it("POST offers the model the customer tools: no notes and no web search, even with a Brave key", async () => {
     settings.braveSearchApiKey = "BSA-test";
     try {
       await (await post(valid)).text();
@@ -247,9 +247,12 @@ describe("/api/chat", () => {
 
     const model = anthropic.model as MockLanguageModelV4;
     expect(model.doStreamCalls[0].tools?.map(({ name }) => name)).toEqual([
+      "find",
+      "ls",
+      "cat",
+      "grep",
       "calculator",
       "read_url",
-      "web_search",
     ]);
   });
 

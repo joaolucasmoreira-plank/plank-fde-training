@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 
-import type { Policy } from "./policies.ts";
 import {
   createRecorder,
   createRevisionGate,
@@ -15,25 +14,18 @@ import {
   replyOutcome,
 } from "./reply.ts";
 
-const policies: Policy[] = [
-  {
-    slug: "customer-refunds",
-    title: "Customer refunds",
-    owner: "Support",
-    updated: "2026-06-30",
-    summary: "What support agents can refund.",
-    body: "- Refunds up to $200 per order",
-  },
-];
-
 const knowledge = [
-  "mcp__knowledge__search_knowledge_base",
-  "mcp__knowledge__read_policy",
+  "mcp__knowledge__find",
+  "mcp__knowledge__ls",
+  "mcp__knowledge__cat",
+  "mcp__knowledge__grep",
 ];
 
 describe("knowledgeMcpServer", () => {
-  it("serves both knowledge base tools from an in-process server named knowledge", () => {
-    const { server, tools } = knowledgeMcpServer(policies);
+  it("serves the 4 knowledge tools from an in-process server named knowledge", () => {
+    const { server, tools } = knowledgeMcpServer(undefined, {
+      embedder: undefined,
+    });
 
     expect(server).toMatchObject({ type: "sdk", name: "knowledge" });
     expect(tools).toEqual(knowledge);
@@ -49,6 +41,7 @@ describe("replyAgents", () => {
       tools: knowledge,
     });
     expect(agents.researcher.prompt).toContain("in brackets");
+    expect(agents.researcher.prompt).toMatch(/Call find .*, then cat/);
   });
 
   it("runs the writer and the editor on Sonnet with no tools", () => {
@@ -73,7 +66,7 @@ describe("replyAgents", () => {
 
 describe("replyOptions", () => {
   const options = replyOptions(
-    policies,
+    { embedder: undefined },
     createRecorder(),
     createRevisionGate(),
     createSources(),
@@ -160,7 +153,7 @@ describe("runReply", () => {
 
     expect(
       await runReply("Can I refund $250?", {
-        policies,
+        embedder: undefined,
         signal: controller.signal,
       }),
     ).toEqual({

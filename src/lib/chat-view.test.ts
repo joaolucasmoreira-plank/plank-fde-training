@@ -5,6 +5,8 @@ import {
   chatErrorMessage,
   isNearBottom,
   sendsOnEnter,
+  inputSummary,
+  INPUT_SUMMARY_LENGTH,
   showValue,
   toolState,
 } from "./chat-view";
@@ -118,5 +120,33 @@ describe("showValue", () => {
       '{\n  "expression": "1234 * 5678"\n}',
     );
     expect(showValue(undefined)).toBe("");
+  });
+});
+
+describe("inputSummary", () => {
+  it("shows the input's first string, such as find's query or cat's path", () => {
+    expect(inputSummary({ query: "refund limits" })).toBe("refund limits");
+    expect(inputSummary({ path: "policies/customer-refunds" })).toBe(
+      "policies/customer-refunds",
+    );
+    expect(inputSummary({ pattern: "VPN", path: "it/vpn-access" })).toBe("VPN");
+  });
+
+  it("skips values that aren't text, and empty strings", () => {
+    expect(inputSummary({ path: "", limit: 3, pattern: "x" })).toBe("x");
+  });
+
+  it("is empty for an input with no string, or no input yet", () => {
+    expect(inputSummary({})).toBe("");
+    expect(inputSummary({ count: 2 })).toBe("");
+    expect(inputSummary(undefined)).toBe("");
+    expect(inputSummary("raw")).toBe("");
+  });
+
+  it("collapses spaces and cuts a long value with an ellipsis", () => {
+    expect(inputSummary({ query: "  two\n lines " })).toBe("two lines");
+    const long = inputSummary({ query: "a".repeat(100) });
+    expect(long).toHaveLength(INPUT_SUMMARY_LENGTH);
+    expect(long.endsWith("…")).toBe(true);
   });
 });

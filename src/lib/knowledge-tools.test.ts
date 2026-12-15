@@ -1,113 +1,276 @@
-import { describe, expect, it, vi } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 
 import {
+  anchorOf,
+  customerSections,
   knowledgeTools,
-  readPolicy,
-  searchKnowledgeBase,
 } from "./knowledge-tools.ts";
-import type { Policy } from "./policies.ts";
+import { EMBEDDING_DIMENSIONS, type Embedder } from "./embeddings.ts";
+import { indexKnowledge, loadKnowledge, sections } from "./knowledge.ts";
+import type { Tool } from "./tool.ts";
 
-const policies: Policy[] = [
-  {
-    slug: "customer-refunds",
-    title: "Customer refunds",
-    owner: "Support",
-    updated: "2026-06-30",
-    summary: "What support agents can refund.",
-    body: "- Refunds up to $200 per order\n- Refunds over $200 go to the support lead",
-  },
-  {
-    slug: "travel-booking",
-    title: "Travel booking",
-    owner: "Operations",
-    updated: "2026-08-12",
-    summary: "How to book work travel.",
-    body: "Book flights through the portal.",
-  },
-];
+// The tools over the real knowledge base, indexed without embeddings, so
+// find matches words. (knowledge-search.test.ts checks that the first find
+// builds the index itself.) Building it takes a while when every test file
+// runs at once, hence the longer timeout.
+beforeAll(() => indexKnowledge().then(() => undefined), 30_000);
 
-describe("searchKnowledgeBase", () => {
-  const search = searchKnowledgeBase(policies);
+const toolsBy = (tools: Tool[]) =>
+  Object.fromEntries(tools.map((tool) => [tool.name, tool]));
 
-  it("returns the policies that mention the words, best match first", async () => {
-    const matches = JSON.parse(await search.run({ question: "refunds" }));
+const employee = toolsBy(knowledgeTools(undefined, { embedder: undefined }));
+const customer = toolsBy(
+  knowledgeTools(customerSections, { embedder: undefined }),
+);
 
-    expect(matches.map(({ slug }: { slug: string }) => slug)).toEqual([
-      "customer-refunds",
-    ]);
+const notFound = (path: string) =>
+  `There is no document at "${path}". Call ls to see what there is, or find to search.`;
+
+const refunds = "policies/customer-refunds";
+const damaged = `${refunds}#refunds-for-damaged-and-missing-items`;
+
+describe("anchorOf", () => {
+  it("turns a heading into lowercase words joined by hyphens", () => {
+    expect(anchorOf("Refunds for damaged and missing items")).toBe(
+      "refunds-for-damaged-and-missing-items",
+    );
+    expect(anchorOf("  Who's on call (24/7)?  ")).toBe("who-s-on-call-24-7");
+    expect(anchorOf("Café hours")).toBe("cafe-hours");
   });
 
-  it("names the policies when none mentions the words", async () => {
-    expect(await search.run({ question: "parking" })).toBe(
-      "No policy mentions those words. Try other words. The policies are: customer-refunds, travel-booking.",
+  it("calls the opening #introduction", () => {
+    expect(anchorOf(null)).toBe("introduction");
+  });
+});
+
+describe("find", () => {
+  it("returns at most 10 chunks, one per line, with score, path#anchor, title and heading", async () => {
+    const found: string[] = [];
+    const tools = toolsBy(
+      knowledgeTools(undefined, {
+        embedder: undefined,
+        onFound: (slug) => found.push(slug),
+      }),
+    );
+
+    const output = await tools.find.run({
+      query: "Can a support agent refund damaged items?",
+    });
+    const lines = output.split("\n");
+
+    expect(lines.length).toBeGreaterThan(0);
+    expect(lines.length).toBeLessThanOrEqual(10);
+    for (const line of lines) {
+      expect(line).toMatch(
+        /^\d+(\.\d+)?  [a-z]+\/[a-z0-9-]+#[a-z0-9-]+  \(.+: .+\)$/,
+      );
+    }
+    expect(output).toContain(
+      `${damaged}  (Customer refunds: Refunds for damaged and missing items)`,
+    );
+    expect(found).toContain("customer-refunds");
+  });
+
+  it("never returns a chunk outside the allowed sections", async () => {
+    const output = await customer.find.run({
+      query: "How do I connect to the VPN from home?",
+    });
+    for (const line of output.split("\n")) {
+      expect(line).toMatch(/^\d+(\.\d+)?  (faq|policies)\//);
+    }
+  });
+
+  it("says it matched words when the index has no embeddings, without the index's counts", async () => {
+    const embedder: Embedder = {
+      model: "never",
+      embed: vi.fn(async (texts: readonly string[]) =>
+        texts.map(() => new Array(EMBEDDING_DIMENSIONS).fill(0.1)),
+      ),
+    };
+    const { find } = toolsBy(knowledgeTools(customerSections, { embedder }));
+    const output = await find.run({ query: "refund a damaged order" });
+    expect(output).toMatch(
+      /\n\n\(This search matched words, not meanings\.\)$/,
+    );
+    expect(output).not.toMatch(/chunks|knowledge:index/);
+    expect(embedder.embed).not.toHaveBeenCalled();
+  });
+
+  it("says when nothing matches", async () => {
+    expect(await employee.find.run({ query: "zzqx" })).toBe(
+      "Nothing in the knowledge base matches. Try other words, or call ls to browse it.",
+    );
+  });
+
+  it("refuses an empty question", async () => {
+    await expect(employee.find.run({ query: "  " })).rejects.toThrow(
+      "Invalid input",
     );
   });
 });
 
-describe("readPolicy", () => {
-  it("returns the policy in full and says which one was read", async () => {
-    const onRead = vi.fn();
-
-    expect(
-      await readPolicy(policies, onRead).run({ slug: "travel-booking" }),
-    ).toBe(
-      "# Travel booking\nOwner: Operations. Updated 2026-08-12.\n\nBook flights through the portal.",
+describe("ls", () => {
+  it("lists every section at the root, with its documents", async () => {
+    const counts = Object.fromEntries(
+      sections.map((section) => [
+        section,
+        loadKnowledge().filter((d) => d.section === section).length,
+      ]),
     );
-    expect(onRead).toHaveBeenCalledExactlyOnceWith("travel-booking");
+    expect(await employee.ls.run({})).toBe(
+      sections
+        .map((section) => `${section}/  ${counts[section]} documents`)
+        .join("\n"),
+    );
   });
 
-  it("throws for an unknown slug, naming the policies, and reads nothing", async () => {
-    const onRead = vi.fn();
+  it("lists only the customer sections for a customer", async () => {
+    const output = await customer.ls.run({ path: "" });
+    expect(output.split("\n").map((line) => line.split("/")[0])).toEqual([
+      "faq",
+      "policies",
+    ]);
+  });
 
+  it("lists a section's documents with their titles and summaries", async () => {
+    const lines = (await employee.ls.run({ path: "policies" })).split("\n");
+    expect(lines).toHaveLength(8);
+    expect(lines).toContain(
+      `${refunds}  Customer refunds: What support agents can refund on their own, and what goes to the support lead.`,
+    );
+    expect(lines.every((line) => line.startsWith("policies/"))).toBe(true);
+  });
+
+  it("lists a document's anchors and headings", async () => {
+    expect(await employee.ls.run({ path: `/${refunds}.md` })).toBe(
+      [
+        `${refunds}  Customer refunds`,
+        `${refunds}#introduction  Introduction`,
+        `${refunds}#refunds-support-agents-can-approve  Refunds support agents can approve`,
+        `${refunds}#refunds-that-need-the-support-lead  Refunds that need the support lead`,
+        `${damaged}  Refunds for damaged and missing items`,
+        `${refunds}#recording-a-refund-in-the-ticket  Recording a refund in the ticket`,
+      ].join("\n"),
+    );
+  });
+});
+
+describe("cat", () => {
+  it("reads a whole document, and tells onRead", async () => {
+    const read: string[] = [];
+    const tools = toolsBy(
+      knowledgeTools(undefined, {
+        embedder: undefined,
+        onRead: (slug) => read.push(slug),
+      }),
+    );
+
+    const output = await tools.cat.run({ path: refunds });
+
+    expect(output).toMatch(
+      /^# Customer refunds\nPath: policies\/customer-refunds\nOwner: Support\. Updated 2026-06-30\.\n\nCustomers can return/,
+    );
+    expect(output).toContain("## Recording a refund in the ticket");
+    expect(read).toEqual(["customer-refunds"]);
+  });
+
+  it("reads one section by path#anchor, or by its heading as written", async () => {
+    const output = await employee.cat.run({ path: damaged });
+    expect(output).toMatch(
+      /^# Customer refunds: Refunds for damaged and missing items\nPath: policies\/customer-refunds#refunds-for-damaged-and-missing-items\n/,
+    );
+    expect(output).not.toContain("## ");
+    expect(
+      await employee.cat.run({
+        path: `${refunds}#Refunds for damaged and missing items`,
+      }),
+    ).toBe(output);
+  });
+
+  it("names a document's anchors when the anchor is wrong", async () => {
+    await expect(employee.cat.run({ path: `${refunds}#nope` })).rejects.toThrow(
+      `There is no #nope in ${refunds}. Its anchors are: #introduction, #refunds-support-agents-can-approve,`,
+    );
+  });
+});
+
+describe("grep", () => {
+  it("finds a pattern across the knowledge base, each line with its path#anchor", async () => {
+    const output = await employee.grep.run({ pattern: "VPN" });
+    expect(output).toContain("it/vpn-access: title: VPN access");
+    expect(output).toMatch(/^it\/vpn-access#[a-z0-9-]+: .*VPN/im);
+  });
+
+  it("finds a pattern in one document, or one of its sections", async () => {
+    const lines = (
+      await employee.grep.run({ pattern: "refund", path: refunds })
+    ).split("\n");
+    expect(lines.length).toBeGreaterThan(1);
+    expect(lines.every((line) => line.startsWith(refunds))).toBe(true);
+
+    const section = (
+      await employee.grep.run({ pattern: "refund", path: damaged })
+    ).split("\n");
+    expect(section.every((line) => line.startsWith(`${damaged}: `))).toBe(true);
+  });
+
+  it("caps the lines it returns, and says so", async () => {
+    const output = await employee.grep.run({ pattern: "the" });
+    const [lines, note] = output.split("\n\n");
+    expect(lines.split("\n")).toHaveLength(50);
+    expect(note).toBe(
+      "(Only the first 50 lines. Search one section or document, or use more words.)",
+    );
+  });
+
+  it("says when no line holds the pattern", async () => {
+    expect(await employee.grep.run({ pattern: "zzqx" })).toBe(
+      'No line holds "zzqx".',
+    );
+  });
+
+  it("searches only the allowed sections when no path is given", async () => {
+    const output = await customer.grep.run({ pattern: "VPN" });
+    for (const line of output.split("\n")) {
+      expect(line).toMatch(/^(faq|policies)\//);
+    }
+  });
+});
+
+describe("a path outside the allowed sections", () => {
+  it.each([
+    "it",
+    "it/vpn-access",
+    "people/parental-leave",
+    "manuals/handling-a-refund-request#introduction",
+  ])("gets the same error as a path that doesn't exist: %s", async (path) => {
+    const plain = path.split("#")[0];
+    const message = notFound(plain);
+    if (plain.includes("/")) {
+      await expect(customer.ls.run({ path })).rejects.toThrow(message);
+      await expect(customer.cat.run({ path })).rejects.toThrow(message);
+    } else {
+      await expect(customer.ls.run({ path })).rejects.toThrow(message);
+    }
     await expect(
-      readPolicy(policies, onRead).run({ slug: "parking" }),
-    ).rejects.toThrow(
-      'No policy "parking". The policies are: customer-refunds, travel-booking.',
-    );
-    expect(onRead).not.toHaveBeenCalled();
+      customer.grep.run({ pattern: "the", path: plain }),
+    ).rejects.toThrow(message);
   });
 
-  it("works without onRead", async () => {
-    expect(
-      await readPolicy(policies).run({ slug: "customer-refunds" }),
-    ).toContain("# Customer refunds");
-  });
-});
+  it.each(["legal", "policies/nope", "policies/customer-refunds/x"])(
+    "is the error a wrong path gets: %s",
+    async (path) => {
+      await expect(customer.ls.run({ path })).rejects.toThrow(notFound(path));
+      await expect(customer.cat.run({ path })).rejects.toThrow(notFound(path));
+      await expect(customer.grep.run({ pattern: "the", path })).rejects.toThrow(
+        notFound(path),
+      );
+    },
+  );
 
-describe("knowledgeTools", () => {
-  it("gives both tools, search first", () => {
-    expect(knowledgeTools(policies).map(({ name }) => name)).toEqual([
-      "search_knowledge_base",
-      "read_policy",
-    ]);
-  });
-
-  it("has object inputs whose shape the Agent SDK's tool() can take", () => {
-    const [search, read] = knowledgeTools(policies);
-
-    expect(Object.keys(search.input.shape)).toEqual(["question"]);
-    expect(Object.keys(read.input.shape)).toEqual(["slug"]);
-  });
-
-  it("passes onRead to read_policy", async () => {
-    const onRead = vi.fn();
-    const [, read] = knowledgeTools(policies, onRead);
-
-    await read.run({ slug: "customer-refunds" });
-
-    expect(onRead).toHaveBeenCalledWith("customer-refunds");
-  });
-  it("passes onFound to search_knowledge_base, which hears each policy a search returns", async () => {
-    const onFound = vi.fn();
-    const [search] = knowledgeTools(policies, undefined, onFound);
-
-    const found = JSON.parse(await search.run({ question: "refund" })) as {
-      slug: string;
-    }[];
-
-    expect(found.length).toBeGreaterThan(0);
-    expect(onFound.mock.calls.map(([slug]) => slug)).toEqual(
-      found.map(({ slug }) => slug),
+  it("is open to an employee", async () => {
+    expect(await employee.cat.run({ path: "it/vpn-access" })).toMatch(
+      /^# VPN access\n/,
     );
   });
 });

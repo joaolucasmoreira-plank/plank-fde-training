@@ -16,7 +16,8 @@ import { config } from "./config";
 import { anthropicModels } from "./models";
 import { maxRounds } from "./providers";
 import { systemPrompt } from "./system-prompt";
-import { registeredTools, tool } from "./tools";
+import { tool } from "./tool";
+import { customerTools, employeeTools } from "./tools";
 
 // readPage fetches through undici, not the global fetch, so its fetch is
 // replaced here to keep the tests offline.
@@ -107,23 +108,21 @@ const question: UIMessage[] = [
 ];
 
 describe("chatTools", () => {
-  it("offers every registered tool but save_note", () => {
-    const names = registeredTools({ braveSearchApiKey: "BSA-test" }).map(
-      ({ name }) => name,
-    );
-    expect(names).toContain("save_note");
-
-    expect(
-      Object.keys(
-        chatTools(registeredTools({ braveSearchApiKey: "BSA-test" })),
-      ),
-    ).toEqual(["calculator", "read_url", "web_search"]);
+  it("offers the customer tools by default: no notes and no web search", () => {
+    expect(Object.keys(chatTools())).toEqual([
+      "find",
+      "ls",
+      "cat",
+      "grep",
+      "calculator",
+      "read_url",
+    ]);
   });
 
-  it("leaves out web_search without a Brave key, as the terminal does", () => {
+  it("offers exactly the tools it is given", () => {
     expect(
-      Object.keys(chatTools(registeredTools({ braveSearchApiKey: null }))),
-    ).toEqual(["calculator", "read_url"]);
+      Object.keys(chatTools(customerTools({ embedder: undefined }))),
+    ).toEqual(["find", "ls", "cat", "grep", "calculator", "read_url"]);
   });
 
   it("keeps each tool's description and schema, and runs its own run", async () => {
@@ -172,9 +171,9 @@ describe("chatTools", () => {
 describe("chatTools' read_url", () => {
   const options = { toolCallId: "1", messages: [], context: undefined };
 
-  function readWith(conversation: UIMessage[], braveSearchApiKey = null) {
+  function readWith(conversation: UIMessage[]) {
     const tools = chatTools(
-      registeredTools({ braveSearchApiKey }),
+      customerTools({ embedder: undefined }),
       conversation,
     );
     return (url: string) => tools.read_url.execute!({ url }, options);
@@ -287,7 +286,7 @@ describe("chatTools' read_url", () => {
     );
     page("New");
     const tools = chatTools(
-      registeredTools({ braveSearchApiKey: "BSA-test" }),
+      employeeTools({ braveSearchApiKey: "BSA-test", embedder: undefined }),
       [{ id: "m1", role: "user", parts: [{ type: "text", text: "Search." }] }],
     );
 
@@ -323,7 +322,7 @@ describe("chatModel", () => {
 });
 
 describe("checkMessages", () => {
-  const tools = chatTools(registeredTools({ braveSearchApiKey: null }));
+  const tools = chatTools(customerTools({ embedder: undefined }));
 
   it("passes a valid conversation through", async () => {
     await expect(checkMessages(question, tools)).resolves.toEqual({
@@ -598,7 +597,7 @@ describe("checkMessages", () => {
 });
 
 describe("streamReply", () => {
-  const tools = chatTools(registeredTools({ braveSearchApiKey: null }));
+  const tools = chatTools(customerTools({ embedder: undefined }));
 
   it("streams the reply as a UI message stream: start, text, finish", async () => {
     const model = fakeModel(textReply("Hello", ", world"));
@@ -659,6 +658,10 @@ describe("streamReply", () => {
     expect(call.maxOutputTokens).toBe(maxOutputTokens);
     expect(call.prompt[0]).toEqual({ role: "system", content: systemPrompt });
     expect(call.tools?.map(({ name }) => name)).toEqual([
+      "find",
+      "ls",
+      "cat",
+      "grep",
       "calculator",
       "read_url",
     ]);

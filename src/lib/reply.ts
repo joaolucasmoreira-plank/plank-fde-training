@@ -1,5 +1,5 @@
 // The reply pipeline: an orchestrator on the Claude Agent SDK answers a
-// question from the company's policies through 3 subagents. The researcher
+// question from the company's knowledge base through 3 subagents. The researcher
 // gathers the facts with their sources, the writer drafts the reply from them
 // and the editor approves it or sends it back with numbered edits, at most
 // twice. The hooks in reply-hooks.ts enforce the rules in code. The SDK runs
@@ -17,9 +17,12 @@ import {
 } from "@anthropic-ai/claude-agent-sdk";
 
 import { config } from "./config.ts";
-import { knowledgeTools } from "./knowledge-tools.ts";
+import type { Embedder } from "./embeddings.ts";
+import {
+  knowledgeTools,
+  type KnowledgeToolOptions,
+} from "./knowledge-tools.ts";
 import { anthropicModels } from "./models.ts";
-import { loadPolicies, type Policy } from "./policies.ts";
 import {
   agentTool,
   createGuardrail,
@@ -31,7 +34,7 @@ import {
   orchestrator,
   type TraceEntry,
 } from "./reply-hooks.ts";
-import type { Tool } from "./tools.ts";
+import type { Tool } from "./tool.ts";
 
 /** The MCP server that serves the knowledge base tools to the researcher. */
 export const knowledgeServer = "knowledge";
@@ -71,14 +74,19 @@ function toSdkTool(tool: Tool) {
 }
 
 /**
- * The in-process MCP server named knowledge, with both knowledge base tools.
- * `onSource` hears each policy a search returns or the researcher reads.
+ * The in-process MCP server named knowledge, with the knowledge tools over
+ * every section. `onSource` hears each document a find returns or the
+ * researcher reads with cat.
  */
 export function knowledgeMcpServer(
-  policies: readonly Policy[],
   onSource?: (slug: string) => void,
+  knowledge: Pick<KnowledgeToolOptions, "embedder"> = {},
 ) {
-  const tools = knowledgeTools(policies, onSource, onSource);
+  const tools = knowledgeTools(undefined, {
+    ...knowledge,
+    onFound: onSource,
+    onRead: onSource,
+  });
   return {
     server: createSdkMcpServer({
       name: knowledgeServer,
@@ -88,16 +96,16 @@ export function knowledgeMcpServer(
   };
 }
 
-export const researcherPrompt = `You research a question from the company's policies, for a writer who will answer it.
+export const researcherPrompt = `You research a question from the company's knowledge base, for a writer who will answer it.
 
-Call search_knowledge_base with the question first, then read_policy on each policy that may answer it: the search shows only the lines that matched.
+Call find with the question first, then cat on each path that may answer it: find shows only where an answer is, not what it says. Use ls to see a document's parts and grep for an exact term.
 
-Answer with the facts that bear on the question and nothing else: no greeting, heading or summary. Write one fact per line, each ending with the slug of the policy it came from in brackets, such as:
-Refunds are issued within 14 days of the return arriving [customer-refunds]
+Answer with the facts that bear on the question and nothing else: no greeting, heading or summary. Write one fact per line, each ending with the slug of the document it came from in brackets: the part of its path after the section, without the #anchor. For policies/customer-refunds#refunds-support-agents-can-approve, write:
+Support agents can refund up to $200 per order on their own [customer-refunds]
 
-Use only what a policy you found or read says, and cite only those. If no policy covers the question, answer exactly ${noFacts}.`;
+Use only what a document you read says, and cite only documents you found or read. If no document covers the question, answer exactly ${noFacts}.`;
 
-export const writerPrompt = `You write the reply to a person's question about the company's policies.
+export const writerPrompt = `You write the reply to a person's question about the company.
 
 You get the question and the researcher's facts, each with its source in brackets, and on a revision your last draft and the editor's numbered edits.
 
@@ -118,7 +126,7 @@ REVISE
 1. Remove the claim that refunds are instant: no fact says so.
 2. Add the source after the 14-day claim.`;
 
-export const orchestratorPrompt = `You run a reply pipeline that answers a person's question from the company's policies. You don't answer it yourself: you run 3 subagents with the ${agentTool} tool, one at a time, and pass each one what it needs, whole.
+export const orchestratorPrompt = `You run a reply pipeline that answers a person's question from the company's knowledge base. You don't answer it yourself: you run 3 subagents with the ${agentTool} tool, one at a time, and pass each one what it needs, whole.
 
 1. Run researcher with the question. It answers with facts, each with its source in brackets, or ${noFacts}.
 2. Run writer with the question and the researcher's facts.
@@ -144,7 +152,7 @@ export function replyAgents(
     },
     researcher: {
       description:
-        "Gathers the facts that answer a question from the company's policies, each with its source.",
+        "Gathers the facts that answer a question from the company's knowledge base, each with its source.",
       prompt: researcherPrompt,
       model: replyModels.researcher,
       tools: [...knowledge],
@@ -222,30 +230,34 @@ export type Reply = {
 };
 
 export type ReplyOptions = {
-  policies?: readonly Policy[];
+  /**
+   * What find embeds a question with: voyage-3.5 when VOYAGE_API_KEY is set,
+   * unless another, or undefined to match words, is passed.
+   */
+  embedder?: Embedder;
   /** Stops the run, such as when the person cancels it. */
   signal?: AbortSignal;
   /** Hears each tool call and handoff as it is traced. */
   onTrace?: (entry: TraceEntry) => void;
 };
 
-/** The options query() runs the pipeline with, on the policies given. */
+/** The options query() runs the pipeline with. */
 export function replyOptions(
-  policies: readonly Policy[],
+  knowledge: Pick<KnowledgeToolOptions, "embedder">,
   recorder: Pick<ReturnType<typeof createRecorder>, "record" | "watch">,
   revisions: Pick<ReturnType<typeof createRevisionGate>, "gate" | "watch">,
   sources: ReturnType<typeof createSources>,
   abortController: AbortController,
 ): Options {
-  const knowledge = knowledgeMcpServer(policies, sources.found);
+  const server = knowledgeMcpServer(sources.found, knowledge);
   return {
     agent: orchestrator,
-    agents: replyAgents(knowledge.tools),
-    mcpServers: { [knowledgeServer]: knowledge.server },
+    agents: replyAgents(server.tools),
+    mcpServers: { [knowledgeServer]: server.server },
     // Only the pipeline's own tools, servers and prompts: none of this
     // repository's or this machine's settings, CLAUDE.md files or skills.
     tools: [agentTool],
-    allowedTools: [agentTool, ...knowledge.tools],
+    allowedTools: [agentTool, ...server.tools],
     permissionMode: "dontAsk",
     settingSources: [],
     strictMcpConfig: true,
@@ -286,8 +298,9 @@ export function replyOptions(
  */
 export async function runReply(
   question: string,
-  { policies = loadPolicies(), signal, onTrace }: ReplyOptions = {},
+  options: ReplyOptions = {},
 ): Promise<Reply> {
+  const { signal, onTrace } = options;
   // Cancelled before it started: an abort event already sent won't come again.
   if (signal?.aborted) return cancelled([]);
   if (config.anthropicApiKey === undefined) {
@@ -306,7 +319,7 @@ export async function runReply(
     for await (const message of query({
       prompt: question,
       options: replyOptions(
-        policies,
+        "embedder" in options ? { embedder: options.embedder } : {},
         recorder,
         revisions,
         sources,

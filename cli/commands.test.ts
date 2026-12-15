@@ -396,16 +396,16 @@ describe("/investigate", () => {
         {
           type: "tool-call" as const,
           toolCallId: "c1",
-          toolName: "search_knowledge_base",
-          input: JSON.stringify({ question: "refund" }),
+          toolName: "ls",
+          input: JSON.stringify({ path: "policies" }),
         },
       ],
       [
         {
           type: "tool-call" as const,
           toolCallId: "c2",
-          toolName: "read_policy",
-          input: JSON.stringify({ slug: "customer-refunds" }),
+          toolName: "cat",
+          input: JSON.stringify({ path: "policies/customer-refunds" }),
         },
         {
           type: "tool-call" as const,
@@ -445,11 +445,11 @@ describe("/investigate", () => {
         thought: (text) => shown.push(text),
         tool: (call) => shown.push(describeCall(call, 160)),
       },
-      { model, braveSearchApiKey: null },
+      { model, braveSearchApiKey: null, embedder: undefined },
     );
 
     expect(shown[0]).toBe("Searching.");
-    expect(shown[1]).toBe('search_knowledge_base {"question":"refund"}');
+    expect(shown[1]).toBe('ls {"path":"policies"}');
     expect(result.stopped).toBe("done");
     expect(result.text).toBe(
       "Up to $200.\n\nFindings:\n- Agents refund up to $200 per order. [customer-refunds: Customer refunds (Support, updated 2026-06-30)]",

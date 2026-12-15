@@ -126,8 +126,25 @@ export function parseDocument(
 }
 
 /**
- * Checks that no two documents share a slug, a title or a heading, since
- * answers cite a slug alone and search returns a heading alone. Returns the
+ * A heading as an anchor: lowercase letters and digits, with a hyphen for
+ * everything else. The opening, before the first heading, is #introduction.
+ * Two headings that give the same anchor are refused, like a duplicate
+ * heading, so a path#anchor names one section.
+ */
+export function anchorOf(heading: string | null): string {
+  if (heading === null) return "introduction";
+  return heading
+    .normalize("NFKD")
+    .replace(/[̀-ͯ]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+}
+
+/**
+ * Checks that no two documents share a slug, a title or a heading (compared
+ * as anchors), since answers cite a slug alone and search returns a heading
+ * alone. Returns the
  * documents sorted by title.
  */
 export function validateDocuments(
@@ -157,7 +174,12 @@ export function validateDocuments(
     titles.set(document.title, document);
 
     for (const heading of headingsOf(document.body)) {
-      const key = heading.toLowerCase();
+      const key = anchorOf(heading);
+      if (key === "") {
+        throw new Error(
+          `Invalid document "${fileName(document.section, document.slug)}": the heading "${heading}" has no letters or digits from a to z, so it has no anchor to cat it by.`,
+        );
+      }
       const sameHeading = headings.get(key);
       if (sameHeading) {
         throw clash(document, `duplicate heading "${heading}"`, sameHeading);
@@ -461,7 +483,7 @@ function buildMissing(): Promise<unknown> {
 // Search
 
 /** The most chunks a search returns. */
-export const MAX_RESULTS = 5;
+export const MAX_RESULTS = 10;
 
 /** The longest question a search takes, in characters. */
 export const MAX_QUESTION = 1000;
@@ -650,19 +672,32 @@ export const MAX_GREP_LINES = 50;
 /** The longest pattern grep takes, in characters. */
 export const MAX_PATTERN = 200;
 
-/** A line of a document file that has the pattern. */
-export type GrepMatch = { path: string; line: number; text: string };
+/**
+ * A line of a document file that has the pattern, with the `##` heading it
+ * sits under: null in the opening, and left out in the front matter.
+ */
+export type GrepMatch = {
+  path: string;
+  line: number;
+  text: string;
+  heading?: string | null;
+};
 
 /**
  * Searches the documents' files, front matter included, for lines that hold
  * `pattern` as plain text, ignoring case. `scope` is a section (`it`) or a
- * document (`it/vpn-access`); without it, the whole knowledge base. Returns
- * at most MAX_GREP_LINES lines, and whether there were more.
+ * document (`it/vpn-access`); without it, the whole knowledge base, or the
+ * `only` sections when given. Returns at most MAX_GREP_LINES lines, and
+ * whether there were more. Tests pass another folder as `root`.
  */
 export function grep(
   pattern: string,
   scope?: string,
-  root = path.join(process.cwd(), "content", "knowledge"),
+  {
+    root = path.join(process.cwd(), "content", "knowledge"),
+    only,
+    anchor,
+  }: { root?: string; only?: readonly string[]; anchor?: string } = {},
 ): { matches: GrepMatch[]; truncated: boolean } {
   if (pattern.trim() === "") throw new Error("The pattern is empty.");
   if (pattern.length > MAX_PATTERN) {
@@ -670,6 +705,7 @@ export function grep(
       `The pattern is ${pattern.length} characters; the most is ${MAX_PATTERN}.`,
     );
   }
+  const allowed = allowedSections(only);
   const [section, slug, ...rest] = scope?.split("/") ?? [];
   if (
     scope !== undefined &&
@@ -681,8 +717,11 @@ export function grep(
       `Unknown path "${scope}". Use a section (${sections.join(", ")}) or <section>/<slug>.`,
     );
   }
+  if (scope !== undefined && !allowed.includes(section as Section)) {
+    throw new Error(`No document "${scope}".`);
+  }
 
-  const files = (scope === undefined ? sections : [section as Section]).flatMap(
+  const files = (scope === undefined ? allowed : [section as Section]).flatMap(
     (name) =>
       readDocumentFiles(path.join(root, name)).map((file) => ({
         path: `${name}/${file.slug}`,
@@ -699,12 +738,35 @@ export function grep(
   const matches: GrepMatch[] = [];
   for (const file of scoped.sort((a, b) => a.path.localeCompare(b.path))) {
     const lines = file.source.split("\n");
+    const outside = linesOutsideCode(file.source);
+    // The front matter runs from the first line's --- to the next ---.
+    let frontMatter = lines[0]?.trim() === "---";
+    let heading: string | null = null;
     for (const [index, text] of lines.entries()) {
+      if (index > 0 && frontMatter && text.trim() === "---") {
+        frontMatter = false;
+        continue;
+      }
+      const match = frontMatter ? null : HEADING.exec(outside[index]);
+      if (match) heading = match[1].trim();
       if (!text.toLowerCase().includes(needle)) continue;
+      // An anchor keeps the lines of that one section, before the cap counts
+      // them; the front matter belongs to no section.
+      if (
+        anchor !== undefined &&
+        (frontMatter || anchorOf(heading) !== anchor)
+      ) {
+        continue;
+      }
       if (matches.length === MAX_GREP_LINES) {
         return { matches, truncated: true };
       }
-      matches.push({ path: file.path, line: index + 1, text });
+      matches.push({
+        path: file.path,
+        line: index + 1,
+        text,
+        ...(frontMatter ? {} : { heading }),
+      });
     }
   }
   return { matches, truncated: false };

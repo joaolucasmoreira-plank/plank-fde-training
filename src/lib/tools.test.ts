@@ -2,21 +2,18 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { z } from "zod";
 
 import { query } from "./db";
 import {
   calculator,
+  customerTools,
+  employeeTools,
   limitedReadUrl,
   linksIn,
   maxLinkLength,
   readUrl,
-  registeredTools,
-  runTool,
   sameLink,
   saveNoteTool,
-  tool,
-  toolSchema,
   webSearch,
 } from "./tools";
 
@@ -33,75 +30,41 @@ afterEach(() => {
   undiciFetch.mockReset();
 });
 
-describe("tool", () => {
-  it("types run's input from the schema", () => {
-    const echo = tool({
-      name: "echo",
-      description: "Echoes the text.",
-      input: z.object({ text: z.string() }),
-      run: async ({ text }) => text,
-    });
-    expect(echo.name).toBe("echo");
+describe("the tool sets", () => {
+  const names = (tools: { name: string }[]) => tools.map(({ name }) => name);
+  const knowledge = ["find", "ls", "cat", "grep"];
 
-    // These are checked by `pnpm typecheck`, not when the test runs.
-    tool({
-      name: "wrong_field",
-      description: "Reads a field the schema doesn't have.",
-      input: z.object({ text: z.string() }),
-      // @ts-expect-error: the input has no `missing` field.
-      run: async ({ missing }) => String(missing),
-    });
-    tool({
-      name: "wrong_type",
-      description: "Treats a string as a number.",
-      input: z.object({ text: z.string() }),
-      // @ts-expect-error: `text` is a string, not a number.
-      run: async ({ text }: { text: number }) => String(text),
-    });
-    tool({
-      name: "not_an_object",
-      description: "Takes a bare string.",
-      // @ts-expect-error: a tool's input must be an object schema.
-      input: z.string(),
-      run: async () => "",
-    });
-  });
-
-  it.each(["", "has space", "a.b", "x".repeat(65)])(
-    "refuses the name %j",
-    (name) => {
-      expect(() =>
-        tool({
-          name,
-          description: "",
-          input: z.object({}),
-          run: async () => "",
-        }),
-      ).toThrow("Invalid tool name");
-    },
-  );
-});
-
-describe("registeredTools", () => {
-  it("holds calculator, read_url and save_note without a Brave key", () => {
+  it("gives employees every tool, web_search only with a Brave key", () => {
     expect(
-      registeredTools({ braveSearchApiKey: null }).map(({ name }) => name),
-    ).toEqual(["calculator", "read_url", "save_note"]);
-  });
-
-  it("adds web_search with a Brave key", () => {
+      names(employeeTools({ braveSearchApiKey: null, embedder: undefined })),
+    ).toEqual([...knowledge, "calculator", "read_url", "save_note"]);
     expect(
-      registeredTools({ braveSearchApiKey: "BSA-test" }).map(
-        ({ name }) => name,
+      names(
+        employeeTools({ braveSearchApiKey: "BSA-test", embedder: undefined }),
       ),
-    ).toEqual(["calculator", "read_url", "save_note", "web_search"]);
+    ).toEqual([
+      ...knowledge,
+      "calculator",
+      "read_url",
+      "save_note",
+      "web_search",
+    ]);
+  });
+
+  it("gives customers no notes and no web search", () => {
+    expect(names(customerTools({ embedder: undefined }))).toEqual([
+      ...knowledge,
+      "calculator",
+      "read_url",
+    ]);
   });
 
   it("says when to call each tool", () => {
-    for (const { description } of registeredTools({
+    for (const { description } of employeeTools({
       braveSearchApiKey: "BSA-test",
+      embedder: undefined,
     })) {
-      expect(description).toMatch(/Call it (for|when)/);
+      expect(description).toMatch(/Call it /);
     }
     expect(calculator.description).toContain("Call it for any calculation");
   });
@@ -207,101 +170,11 @@ describe("the tools", () => {
   });
 });
 
-describe("toolSchema", () => {
-  it("turns the input into a JSON Schema object, without the $schema key", () => {
-    expect(toolSchema(calculator)).toEqual({
-      type: "object",
-      properties: {
-        expression: {
-          type: "string",
-          description: "The expression to work out.",
-        },
-      },
-      required: ["expression"],
-      additionalProperties: false,
-    });
-  });
-});
-
-describe("runTool", () => {
-  const boom = tool({
-    name: "boom",
-    description: "Always fails.",
-    input: z.object({}),
-    async run() {
-      throw new Error("It broke.");
-    },
-  });
-  const tools = [calculator, boom];
-
-  it("runs the tool with the parsed input and answers its result", async () => {
-    expect(
-      await runTool(tools, "calculator", { expression: "1234 * 5678" }),
-    ).toEqual({
-      name: "calculator",
-      input: { expression: "1234 * 5678" },
-      result: "7006652",
-      failed: false,
-    });
-  });
-
-  it("passes the caller's signal on to the tool", async () => {
-    const run = vi.fn(async () => "ok");
-    const signal = new AbortController().signal;
-
-    await runTool(
-      [tool({ name: "wait", description: "Waits.", input: z.object({}), run })],
-      "wait",
-      {},
-      { signal },
-    );
-
-    expect(run).toHaveBeenCalledWith({}, { signal });
-  });
-
-  it("answers an unknown tool as a failure that names the tools", async () => {
-    expect(await runTool(tools, "weather", {})).toEqual({
-      name: "weather",
-      input: {},
-      result: 'No tool named "weather". The tools are: calculator, boom.',
-      failed: true,
-    });
-    expect((await runTool([], "weather", {})).result).toBe(
-      'No tool named "weather". The tools are: none.',
-    );
-  });
-
-  it("answers input the schema refuses as a failure, without running the tool", async () => {
-    const run = vi.spyOn(calculator, "run");
-
-    const call = await runTool(tools, "calculator", { expression: 2 });
-
-    expect(call).toMatchObject({ failed: true, input: { expression: 2 } });
-    expect(call.result).toBe(
-      "Invalid input:\n✖ Invalid input: expected string, received number\n  → at expression",
-    );
-    expect(run).not.toHaveBeenCalled();
-    run.mockRestore();
-  });
-
-  it("answers what the tool throws as a failure, never throwing itself", async () => {
-    expect(await runTool(tools, "boom", {})).toEqual({
-      name: "boom",
-      input: {},
-      result: "It broke.",
-      failed: true,
-    });
-    expect(
-      (await runTool(tools, "calculator", { expression: "1/0" })).result,
-    ).toBe("Division by zero.");
-  });
-});
-
 describe("in plain Node, as pnpm chat runs", () => {
   it("loads the tools and saves a note", async () => {
     const script = `
-      const { registeredTools } = await import("./src/lib/tools.ts");
-      const save = registeredTools().find(({ name }) => name === "save_note");
+      const { employeeTools } = await import("./src/lib/tools.ts");
+      const save = employeeTools().find(({ name }) => name === "save_note");
       console.log(await save.run({ content: "From plain Node." }));
     `;
     const { stdout } = await promisify(execFile)(
