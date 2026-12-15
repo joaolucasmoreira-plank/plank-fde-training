@@ -61,9 +61,11 @@ export function headingsOf(body: string): string[] {
     /^(`{3,}|~{3,})[^\n]*\n[\s\S]*?^\1[ \t]*$/gm,
     "",
   );
-  return [...outsideCode.matchAll(/^##[ \t]+(.+?)[ \t]*$/gm)].map((match) =>
-    match[1].trim(),
-  );
+  // Markdown allows up to 3 spaces before `##` and closing hashes after the
+  // text (`## Hotel bookings ##`); neither is part of the heading.
+  return [
+    ...outsideCode.matchAll(/^ {0,3}##[ \t]+(.+?)(?:[ \t]+#+)?[ \t]*$/gm),
+  ].map((match) => match[1].trim());
 }
 
 /** Parses and validates one document file. Throws, naming the file, if it's invalid. */

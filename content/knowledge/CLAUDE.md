@@ -1,6 +1,6 @@
 # Knowledge base
 
-The company's knowledge base: 52 Markdown documents that WorkBot searches to answer questions. `src/lib/knowledge.ts` is the only code that reads this folder. It validates every document and fails `pnpm test` and the build if one is wrong, naming the file. The folder holds this `CLAUDE.md` and the 5 section folders below, nothing else, so keep any other notes out of it.
+The company's knowledge base: 52 Markdown documents that WorkBot searches to answer questions. `src/lib/knowledge.ts` is the only code that reads this folder. `pnpm test` validates every document and fails, naming the file, if one is wrong, so `pnpm check` and CI fail too. The build reads only the policies section. The folder holds this `CLAUDE.md` and the 5 section folders below, nothing else, so keep any other notes out of it.
 
 ## Sections
 

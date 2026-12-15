@@ -86,6 +86,14 @@ describe("headingsOf", () => {
     ).toEqual(["Before the code block", "After the code block"]);
   });
 
+  it("drops closing hashes and reads headings indented up to 3 spaces", () => {
+    expect(
+      headingsOf(
+        "   ## Indented heading here\n\n## Hotel bookings ##\n\n    ## Indented code, not a heading",
+      ),
+    ).toEqual(["Indented heading here", "Hotel bookings"]);
+  });
+
   it("reads only ## headings, trimmed", () => {
     expect(
       headingsOf(
@@ -209,6 +217,38 @@ describe("validateDocuments", () => {
     ).toThrow(
       'Invalid document "manuals/b.md": duplicate heading "BOOKING HOTELS NEAR THE OFFICE", already in "manuals/a.md".',
     );
+  });
+
+  it("counts a heading's words without its closing hashes", () => {
+    expect(() =>
+      parseDocument(
+        "faq",
+        "faq-travel",
+        source("A", ["Booking business travel early", "Hotel bookings ##"]),
+      ),
+    ).toThrow('The heading "Hotel bookings" doesn\'t name its subject');
+  });
+
+  it("catches a duplicate heading written with closing hashes or indented", () => {
+    expect(() =>
+      validateDocuments([
+        doc("a", "Travel booking"),
+        doc("b", "Hotels", [
+          "Booking flights for work",
+          "Booking hotels near the office ##",
+        ]),
+      ]),
+    ).toThrow('duplicate heading "Booking hotels near the office"');
+    const indented = source("Hotels", [
+      "Booking flights for work",
+      "Booking business travel early",
+    ]).replace("## Booking business", "   ## Booking business");
+    expect(() =>
+      validateDocuments([
+        doc("a", "Travel booking"),
+        parseDocument("manuals", "b", indented),
+      ]),
+    ).toThrow('duplicate heading "Booking business travel early"');
   });
 
   it("rejects a heading repeated within one document", () => {
