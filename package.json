@@ -13,6 +13,7 @@
     "test": "vitest run",
     "test:live": "vitest run --config vitest.live.config.mts",
     "chat": "node --env-file-if-exists=.env.local --conditions=react-server --disable-warning=MODULE_TYPELESS_PACKAGE_JSON cli/chat.ts",
+    "knowledge:index": "node --env-file-if-exists=.env.local --conditions=react-server --disable-warning=MODULE_TYPELESS_PACKAGE_JSON cli/knowledge-index.ts",
     "check": "pnpm lint && pnpm format:check && pnpm typecheck && pnpm test && pnpm build && pnpm --filter workbot-site check"
   },
   "dependencies": {
@@ -21,7 +22,8 @@
     "@anthropic-ai/claude-agent-sdk": "^0.3.346",
     "@anthropic-ai/sdk": "^1.18.0",
     "@base-ui/react": "^1.9.0",
-    "@electric-sql/pglite": "^0.6.2",
+    "@electric-sql/pglite": "^0.6.3",
+    "@electric-sql/pglite-pgvector": "^0.1.3",
     "@json-render/core": "^0.24.0",
     "@json-render/react": "^0.24.0",
     "@modelcontextprotocol/server": "^2.4.0",

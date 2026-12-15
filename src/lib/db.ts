@@ -40,13 +40,17 @@ async function connect(url: string | undefined): Promise<Connection> {
     };
   }
 
-  const { PGlite } = await import("@electric-sql/pglite");
+  const [{ PGlite }, { vector }] = await Promise.all([
+    import("@electric-sql/pglite"),
+    import("@electric-sql/pglite-pgvector"),
+  ]);
   const dataDir = url ?? embeddedDataDir();
   // PGlite creates its own folder, but not the folders above it.
   if (!dataDir.startsWith("memory://")) {
     await mkdir(path.dirname(dataDir), { recursive: true });
   }
-  const db = await PGlite.create(dataDir);
+  // pgvector, so the schema's `create extension vector` runs here too.
+  const db = await PGlite.create(dataDir, { extensions: { vector } });
   return {
     run: async (text, params) => (await db.query<Row>(text, [...params])).rows,
     close: () => db.close(),

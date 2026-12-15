@@ -1,6 +1,6 @@
 # Knowledge base
 
-The company's knowledge base: 52 Markdown documents that WorkBot searches to answer questions. `src/lib/knowledge.ts` is the only code that reads this folder. `pnpm test` validates every document and fails, naming the file, if one is wrong, so `pnpm check` and CI fail too. The build reads only the policies section. The folder holds this `CLAUDE.md` and the 5 section folders below, nothing else, so keep any other notes out of it.
+The company's knowledge base: 52 Markdown documents that WorkBot searches to answer questions. `src/lib/knowledge.ts` is the only code that reads this folder, and it keeps the search index of it in the database's `chunks` table. `pnpm test` validates every document and fails, naming the file, if one is wrong, so `pnpm check` and CI fail too. The build reads only the policies section. The folder holds this `CLAUDE.md` and the 5 section folders below, nothing else, so keep any other notes out of it.
 
 ## Sections
 
@@ -78,4 +78,5 @@ What renders on the policy pages: `##` and `###` headings (a `#` heading shows a
 ## Checking a document
 
 1. `pnpm test`: validates every document, its slug, title and headings, and the number of documents in each section.
-2. For a policy, `pnpm dev`, then open `/policies` to see it in the list, sorted by title, and `/policies/<slug>` to read it.
+2. `pnpm knowledge:index`: writes the documents you changed to the search index, one chunk for the opening and one per `##` section, and leaves the rest alone. Only this command writes edits and embeddings: a search writes only the documents missing from the index, and without embeddings.
+3. For a policy, `pnpm dev`, then open `/policies` to see it in the list, sorted by title, and `/policies/<slug>` to read it.
