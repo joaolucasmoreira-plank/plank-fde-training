@@ -1,6 +1,6 @@
 import { cn } from "cn";
 
-import { showValue, toolState } from "@/lib/chat-view";
+import { inputSummary, showValue, toolState } from "@/lib/chat-view";
 
 /** The parts of an AI SDK tool part a card needs, static or dynamic. */
 export type ToolCallPart = {
@@ -12,9 +12,9 @@ export type ToolCallPart = {
 };
 
 /**
- * One tool call, as a card that can be collapsed: its name and state on
- * top, then the input while it runs, and the output or the error once it's
- * done.
+ * One tool call, as a card that can be collapsed: its name, the input in one
+ * line and its state on top, then the input while it runs, and the output or
+ * the error once it's done.
  */
 export function ToolCall({
   part,
@@ -24,6 +24,7 @@ export function ToolCall({
   live: boolean;
 }) {
   const state = toolState(part.state, live);
+  const summary = inputSummary(part.input);
   const body =
     state === "Done"
       ? showValue(part.output) || "No output."
@@ -37,9 +38,14 @@ export function ToolCall({
     <details open className="group rounded-lg border bg-card text-sm">
       <summary className="flex cursor-pointer list-none items-center gap-2 px-3.5 py-2.5 [&::-webkit-details-marker]:hidden">
         <span className="font-semibold">{part.toolName}</span>
+        {summary && (
+          <span className="min-w-0 truncate font-mono text-[0.8125rem] text-muted-foreground">
+            {summary}
+          </span>
+        )}
         <span
           className={cn(
-            "text-muted-foreground",
+            "shrink-0 text-muted-foreground",
             state === "Running" && "animate-pulse",
             state === "Failed" && "text-destructive",
           )}
@@ -48,7 +54,7 @@ export function ToolCall({
         </span>
         <span
           aria-hidden
-          className="ml-auto text-muted-foreground transition-transform group-open:rotate-180"
+          className="ml-auto shrink-0 text-muted-foreground transition-transform group-open:rotate-180"
         >
           ▾
         </span>

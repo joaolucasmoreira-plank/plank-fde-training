@@ -9,7 +9,8 @@ import {
   type Provider,
   type Usage,
 } from "./providers";
-import { calculator, type ToolCall } from "./tools";
+import type { ToolCall } from "./tool";
+import { calculator } from "./tools";
 
 const haiku = anthropicModels.find((model) => model.id === "claude-haiku-5-5")!;
 

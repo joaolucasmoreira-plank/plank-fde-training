@@ -25,13 +25,13 @@ import type { Exchange } from "./memory.ts";
 import { anthropicModels } from "./models.ts";
 import { maxRounds } from "./providers.ts";
 import { systemPrompt } from "./system-prompt.ts";
+import type { Tool } from "./tool.ts";
 import {
+  customerTools,
   limitedReadUrl,
   linksIn,
   readUrl,
-  registeredTools,
   sameLink,
-  type Tool,
 } from "./tools.ts";
 import type { Issue } from "./json-body.ts";
 
@@ -44,13 +44,10 @@ export const maxOutputTokens = 4096;
 /** What the client sees when the model fails partway: the reason stays in the server's log. */
 export const modelFailed = "The model didn't answer.";
 
-// Tools the public chat leaves out. save_note writes to the database, and the
-// chat has no sign-in to say whose note it is yet (WB-41).
-const leftOut = new Set(["save_note"]);
-
 /**
- * The tools the chat offers, from the same definitions as the terminal's:
- * each keeps its description, its input schema and what it runs. A tool that
+ * The tools the chat offers, the customer set unless others are passed, from
+ * the same definitions as the terminal's: each keeps its description, its
+ * input schema and what it runs. A tool that
  * throws hands its error to the model, as in the terminal.
  *
  * read_url reads only links from `conversation`: those in the user's own
@@ -60,7 +57,7 @@ const leftOut = new Set(["save_note"]);
  * conversation, not a shortened one, so links in its summed-up middle count.
  */
 export function chatTools(
-  tools: readonly Tool[] = registeredTools(),
+  tools: readonly Tool[] = customerTools(),
   conversation: readonly UIMessage[] = [],
 ): ToolSet {
   const allowed = new Set<string>();
@@ -89,7 +86,6 @@ export function chatTools(
 
   return Object.fromEntries(
     tools
-      .filter(({ name }) => !leftOut.has(name))
       .map((definition): Tool => {
         if (definition.name === readUrl.name) return limitedReadUrl(allowed);
         if (definition.name !== searchName) return definition;

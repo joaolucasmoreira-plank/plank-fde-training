@@ -11,7 +11,7 @@ import {
   type Model,
   type Price,
 } from "./models.ts";
-import { runTool, toolSchema, type Tool, type ToolCall } from "./tools.ts";
+import { runTool, toolSchema, type Tool, type ToolCall } from "./tool.ts";
 
 // The model lists live in models.ts, which config.ts can import without a
 // cycle. Exported from here too, as they always were.

@@ -10,7 +10,8 @@ import {
   qwen,
   qwenModels,
 } from "./providers";
-import { calculator, toolSchema, type ToolCall } from "./tools";
+import { toolSchema, type ToolCall } from "./tool";
+import { calculator } from "./tools";
 
 // A block of a streamed reply: text in pieces, or a tool call whose input
 // arrives as JSON in pieces, as the Messages API streams it.

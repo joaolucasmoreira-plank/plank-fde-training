@@ -21,7 +21,7 @@ import {
 import { z } from "zod";
 
 import { findModel, requestCost, type Model } from "./models.ts";
-import { runTool, type Tool, type ToolCall } from "./tools.ts";
+import { runTool, type Tool, type ToolCall } from "./tool.ts";
 
 /** How far a run may go: model calls, dollars spent and milliseconds. */
 export type AgentLimits = { steps: number; dollars: number; time: number };

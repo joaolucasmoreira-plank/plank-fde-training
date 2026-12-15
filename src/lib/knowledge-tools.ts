@@ -1,81 +1,244 @@
-// The tools that search and read the company's policies, for any agent that
-// answers from them: the investigation agent and the request pipeline's
-// agents. Each takes the policies it works over, so a test can pass its own.
-// Node runs the agents outside Next.js, so this file imports by relative path.
+// The tools that explore the knowledge base the way a person would: find
+// searches it, ls browses it, cat opens a document or one of its sections,
+// and grep looks for exact words. They work over `<section>/<slug>` paths,
+// with `#anchor` for a section of a document, and can be limited to some
+// sections: a path outside them gets the same answer as a path that doesn't
+// exist, so a limited tool never shows what else there is. find searches the
+// index in the database; ls, cat and grep read the files, cut into the same
+// chunks, so find's anchors open with cat. Node runs the agents and the
+// terminal chat outside Next.js, so this file imports by relative path.
 
 import { z } from "zod";
 
-import { searchPolicies, type Policy } from "./policies.ts";
-import { tool, type Tool } from "./tools.ts";
+import { voyageEmbedder, type Embedder } from "./embeddings.ts";
+import {
+  anchorOf,
+  chunksOf,
+  find,
+  grep,
+  loadKnowledge,
+  MAX_PATTERN,
+  MAX_QUESTION,
+  pathOf,
+  sections,
+  type KnowledgeDocument,
+  type Section,
+} from "./knowledge.ts";
 
-const slugList = (policies: readonly Policy[]) =>
-  policies.map(({ slug }) => slug).join(", ");
+export { anchorOf };
 
-/**
- * search_knowledge_base: the policies that mention a question's words.
- * `onFound` hears the slug of each policy a search returns.
- */
-export function searchKnowledgeBase(
-  policies: readonly Policy[],
-  onFound?: (slug: string) => void,
-) {
-  return tool({
-    name: "search_knowledge_base",
-    description:
-      "Searches the company's policies for a question's words. Returns the policies that mention them, best match first, each with its slug, title and the lines that matched. Call it first, before any other source.",
-    input: z.object({
-      question: z
-        .string()
-        .min(1)
-        .describe("The question, or the words to look for."),
-    }),
-    run: async ({ question }) => {
-      const matches = searchPolicies(question, policies);
-      if (matches.length === 0) {
-        return `No policy mentions those words. Try other words. The policies are: ${slugList(policies)}.`;
-      }
-      for (const { slug } of matches) onFound?.(slug);
-      return JSON.stringify(matches);
+import { tool, type Tool } from "./tool.ts";
+
+/** The sections a customer may read: the rest are for employees. */
+export const customerSections = [
+  "faq",
+  "policies",
+] as const satisfies readonly Section[];
+
+/** What the knowledge tools tell their caller, and what they search with. */
+export type KnowledgeToolOptions = {
+  /** Hears the slug of each document a find returns. */
+  onFound?: (slug: string) => void;
+  /** Hears the slug of each document cat reads, whole or in part. */
+  onRead?: (slug: string) => void;
+  /**
+   * What find embeds a question with: voyage-3.5 when VOYAGE_API_KEY is set,
+   * unless another, or undefined to match words, is passed.
+   */
+  embedder?: Embedder;
+};
+
+/** A path as the model wrote it: `/policies/refunds.md#Heading` works too. */
+function parsePath(input: string): { path: string; anchor?: string } {
+  const [rawPath, ...rest] = input.trim().split("#");
+  const path = rawPath
+    .trim()
+    .replace(/^\/+|\/+$/g, "")
+    .replace(/\.md$/, "");
+  const anchor = rest.join("#").trim();
+  return anchor === "" ? { path } : { path, anchor: anchorOf(anchor) };
+}
+
+const notFound = (path: string) =>
+  new Error(
+    `There is no document at "${path}". Call ls to see what there is, or find to search.`,
+  );
+
+/** The tools' view of the knowledge base: only the allowed sections. */
+function knowledgeView(allowed: readonly Section[]) {
+  const documents = () =>
+    loadKnowledge().filter((document) => allowed.includes(document.section));
+  return {
+    documents,
+    /** The document at a path, or the not-found error. */
+    documentAt(path: string): KnowledgeDocument {
+      const document = documents().find((d) => pathOf(d) === path);
+      if (document === undefined) throw notFound(path);
+      return document;
     },
-  });
+  };
 }
 
 /**
- * read_policy: one policy in full, by its slug. `onRead` hears the slug of
- * each policy read, so an agent can tell which ones its claims may cite.
- */
-export function readPolicy(
-  policies: readonly Policy[],
-  onRead?: (slug: string) => void,
-) {
-  return tool({
-    name: "read_policy",
-    description:
-      "Reads one policy in full, by the slug search_knowledge_base gave. Call it before relying on a policy: the search shows only the lines that matched.",
-    input: z.object({
-      slug: z.string().describe("The policy's slug, such as customer-refunds."),
-    }),
-    run: async ({ slug }) => {
-      const policy = policies.find((p) => p.slug === slug);
-      if (policy === undefined) {
-        throw new Error(
-          `No policy "${slug}". The policies are: ${slugList(policies)}.`,
-        );
-      }
-      onRead?.(policy.slug);
-      return `# ${policy.title}\nOwner: ${policy.owner}. Updated ${policy.updated}.\n\n${policy.body}`;
-    },
-  });
-}
-
-/**
- * Both knowledge base tools, search first. `onRead` hears each policy read,
- * and `onFound` each policy a search returns.
+ * find, ls, cat and grep over the knowledge base: every section, or only
+ * `only` when it's given, such as customerSections.
  */
 export function knowledgeTools(
-  policies: readonly Policy[],
-  onRead?: (slug: string) => void,
-  onFound?: (slug: string) => void,
+  only: readonly Section[] = sections,
+  { onFound, onRead, ...options }: KnowledgeToolOptions = {},
 ): Tool[] {
-  return [searchKnowledgeBase(policies, onFound), readPolicy(policies, onRead)];
+  const allowed = [...only];
+  const embedder = "embedder" in options ? options.embedder : voyageEmbedder();
+  const view = knowledgeView(allowed);
+
+  const findTool = tool({
+    name: "find",
+    description:
+      "Searches the knowledge base for what answers a question, and returns the 10 best passages, best first, one per line: score, path#anchor, and the document's title and heading. Call it first, for any question the company's documents might answer, then cat the paths that look right: find shows where an answer is, not the answer.",
+    input: z.object({
+      query: z
+        .string()
+        .trim()
+        .min(1)
+        .max(MAX_QUESTION)
+        .describe("The question, in plain words."),
+    }),
+    run: async ({ query }) => {
+      const { mode, reason, hits } = await find(query, embedder, allowed);
+      if (hits.length === 0) {
+        return "Nothing in the knowledge base matches. Try other words, or call ls to browse it.";
+      }
+      for (const { slug } of hits) onFound?.(slug);
+      const lines = hits.map(
+        (hit) =>
+          `${mode === "vector" ? hit.score.toFixed(3) : String(hit.score)}  ${hit.path}#${anchorOf(hit.heading)}  (${hit.title}: ${hit.heading ?? "Introduction"})`,
+      );
+      // The reason speaks to whoever runs the index (counts over every
+      // section, a command to run): the model, and a customer reading the
+      // tool card, get only what it means for these results.
+      return reason === undefined
+        ? lines.join("\n")
+        : `${lines.join("\n")}\n\n(This search matched words, not meanings.)`;
+    },
+  });
+
+  const lsTool = tool({
+    name: "ls",
+    description:
+      'Lists the knowledge base: with no path, its sections; with a section, such as "faq", its documents with their summaries; with a document, such as "faq/expense-claims", its headings as path#anchor. Call it to browse when you don\'t know what to search for, or to see a document\'s parts before you cat one.',
+    input: z.object({
+      path: z
+        .string()
+        .max(200)
+        .default("")
+        .describe("A section, a document, or nothing for the top."),
+    }),
+    run: async (input) => {
+      const { path } = parsePath(input.path);
+      const documents = view.documents();
+      if (path === "") {
+        return allowed
+          .map((section) => {
+            const count = documents.filter((d) => d.section === section).length;
+            return `${section}/  ${count} document${count === 1 ? "" : "s"}`;
+          })
+          .join("\n");
+      }
+      if ((allowed as readonly string[]).includes(path)) {
+        return documents
+          .filter((d) => d.section === path)
+          .sort((a, b) => a.slug.localeCompare(b.slug))
+          .map((d) => `${pathOf(d)}  ${d.title}: ${d.summary}`)
+          .join("\n");
+      }
+      const document = view.documentAt(path);
+      return [
+        `${pathOf(document)}  ${document.title}`,
+        ...chunksOf(document).map(
+          (chunk) =>
+            `${chunk.path}#${anchorOf(chunk.heading)}  ${chunk.heading ?? "Introduction"}`,
+        ),
+      ].join("\n");
+    },
+  });
+
+  const catTool = tool({
+    name: "cat",
+    description:
+      'Reads a document in full, by its path ("policies/customer-refunds"), or one of its sections, by path#anchor as find and ls give it. Call it before you rely on what a document says: find and grep show only where it is.',
+    input: z.object({
+      path: z
+        .string()
+        .min(1)
+        .max(300)
+        .describe("A document's path, with #anchor for one section."),
+    }),
+    run: async (input) => {
+      const { path, anchor } = parsePath(input.path);
+      const document = view.documentAt(path);
+      if (anchor === undefined) {
+        onRead?.(document.slug);
+        return `# ${document.title}\nPath: ${path}\nOwner: ${document.owner}. Updated ${document.updated}.\n\n${document.body.trim()}`;
+      }
+      const chunks = chunksOf(document);
+      const chunk = chunks.find((c) => anchorOf(c.heading) === anchor);
+      if (chunk === undefined) {
+        const anchors = chunks.map((c) => `#${anchorOf(c.heading)}`);
+        throw new Error(
+          `There is no #${anchor} in ${path}. Its anchors are: ${anchors.join(", ")}.`,
+        );
+      }
+      onRead?.(document.slug);
+      return `# ${document.title}: ${chunk.heading ?? "Introduction"}\nPath: ${path}#${anchor}\nOwner: ${document.owner}. Updated ${document.updated}.\n\n${chunk.text}`;
+    },
+  });
+
+  const grepTool = tool({
+    name: "grep",
+    description:
+      'Finds the lines that hold some exact words, ignoring case, across the knowledge base, in one section ("policies") or in one document ("policies/customer-refunds"). Returns each line as path#anchor: line. Call it for an exact term, a name, a number or a code, where find\'s search by meaning may miss it.',
+    input: z.object({
+      pattern: z
+        .string()
+        .min(1)
+        .max(MAX_PATTERN)
+        .describe(
+          "The words to find, as plain text, not a regular expression.",
+        ),
+      path: z
+        .string()
+        .max(300)
+        .optional()
+        .describe("A section or a document to search in. Leave out for all."),
+    }),
+    run: async (input) => {
+      const { path, anchor } = parsePath(input.path ?? "");
+      let found: ReturnType<typeof grep>;
+      try {
+        found = grep(input.pattern, path === "" ? undefined : path, {
+          only: allowed,
+        });
+      } catch (error) {
+        const message = error instanceof Error ? error.message : "";
+        if (/^(Unknown path|No document)/.test(message)) throw notFound(path);
+        throw error;
+      }
+      const matches = found.matches.filter(
+        (match) =>
+          anchor === undefined ||
+          (match.heading !== undefined && anchorOf(match.heading) === anchor),
+      );
+      if (matches.length === 0) return `No line holds "${input.pattern}".`;
+      const lines = matches.map((match) =>
+        match.heading === undefined
+          ? `${match.path}: ${match.text.trim()}`
+          : `${match.path}#${anchorOf(match.heading)}: ${match.text.trim()}`,
+      );
+      return found.truncated
+        ? `${lines.join("\n")}\n\n(Only the first ${found.matches.length} lines. Search one section or document, or use more words.)`
+        : lines.join("\n");
+    },
+  });
+
+  return [findTool, lsTool, catTool, grepTool];
 }

@@ -17,8 +17,8 @@ import { styleText } from "node:util";
 
 import { anthropic, qwen } from "../src/lib/providers.ts";
 import { Session } from "../src/lib/session.ts";
-import { registeredTools } from "../src/lib/tools.ts";
-import type { ToolCall } from "../src/lib/tools.ts";
+import { employeeTools } from "../src/lib/tools.ts";
+import type { ToolCall } from "../src/lib/tool.ts";
 import {
   describeCall,
   FlagError,
@@ -52,7 +52,7 @@ const session = new Session({
   effort: flags.effort,
   temperature: flags.temperature,
   maxTokens: flags.maxTokens,
-  tools: registeredTools(),
+  tools: employeeTools(),
 });
 
 console.log(

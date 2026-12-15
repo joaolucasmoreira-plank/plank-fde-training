@@ -1,6 +1,6 @@
 # Knowledge base
 
-The company's knowledge base: 52 Markdown documents that WorkBot searches to answer questions. `src/lib/knowledge.ts` is the only code that reads this folder, and it keeps the search index of it in the database's `chunks` table. `pnpm test` validates every document and fails, naming the file, if one is wrong, so `pnpm check` and CI fail too. The build reads only the policies section. The folder holds this `CLAUDE.md` and the 5 section folders below, nothing else, so keep any other notes out of it.
+The company's knowledge base: 52 Markdown documents that WorkBot searches to answer questions. `src/lib/knowledge.ts` is the only code that reads this folder, and it keeps the search index of it in the database's `chunks` table. `pnpm test` validates every document and fails, naming the file, if one is wrong, so `pnpm check` and CI fail too. The build reads only the policies section, but the web chat's route ships the whole folder, since its knowledge tools read it at runtime. The folder holds this `CLAUDE.md` and the 5 section folders below, nothing else, so keep any other notes out of it.
 
 ## Sections
 
@@ -14,7 +14,7 @@ Each document lives in `content/knowledge/<section>/<slug>.md`, in one of 5 sect
 | `faq`      | The questions people ask most about one topic, each answered in a few sentences.     | Every heading is a question, such as "Can I…?".  |
 | `people`   | Leave, benefits, growth, conduct and the other things People Operations looks after. | What you get, how to ask for it, and the limits. |
 
-Only the `policies` section shows on the site. `src/lib/policies.ts` is a thin view of it, and the agents in `pnpm chat` (`/research`, `/investigate`, `/reply`) read only that section for now. A new policy also needs its slug in `src/lib/policy-slugs.ts`, in alphabetical order: Proxy uses that list to answer an unknown `/policies/<slug>` with 404, and the build fails if the list and the files disagree.
+Only the `policies` section shows on the site, and `src/lib/policies.ts` is a thin view of it. Models read the knowledge base through the tools in `src/lib/knowledge-tools.ts` (`find`, `ls`, `cat`, `grep`). The web chat, which customers use, sees only `faq` and `policies` (`customerSections`), so never put anything there a customer mustn't read. `pnpm chat`, `/investigate` and `/reply` see all 5 sections; `/research` still reads only the policies. A new policy also needs its slug in `src/lib/policy-slugs.ts`, in alphabetical order: Proxy uses that list to answer an unknown `/policies/<slug>` with 404, and the build fails if the list and the files disagree.
 
 ## One document per file
 

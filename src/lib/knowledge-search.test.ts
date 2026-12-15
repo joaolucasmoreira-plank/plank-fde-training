@@ -2,7 +2,13 @@ import { describe, expect, it, vi } from "vitest";
 
 import { query } from "./db";
 import { EMBEDDING_DIMENSIONS, type Embedder } from "./embeddings";
-import { chunksOf, find, indexKnowledge, loadKnowledge } from "./knowledge";
+import {
+  chunksOf,
+  find,
+  indexKnowledge,
+  loadKnowledge,
+  MAX_RESULTS,
+} from "./knowledge";
 
 // The real knowledge base, through find. This file's database starts with an
 // empty chunks table, so the first find builds the index.
@@ -19,7 +25,7 @@ describe("find over the real knowledge base", () => {
     const { mode, hits } = await find("How do I connect to the VPN?");
     expect(mode).toBe("words");
     expect(hits[0].path).toBe("it/vpn-access");
-    expect(hits.length).toBeLessThanOrEqual(5);
+    expect(hits.length).toBeLessThanOrEqual(MAX_RESULTS);
 
     const [{ after }] = await query<{ after: number }>(
       "select count(*)::int as after from chunks",

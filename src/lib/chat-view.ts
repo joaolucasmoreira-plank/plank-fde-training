@@ -102,3 +102,24 @@ export function showValue(value: unknown): string {
     return String(value);
   }
 }
+
+export const INPUT_SUMMARY_LENGTH = 60;
+
+/**
+ * A tool call's input in one line, for its card's header: the input's first
+ * string value, such as find's query or cat's path, with its spaces
+ * collapsed and cut at INPUT_SUMMARY_LENGTH characters. Empty when the input
+ * holds no string.
+ */
+export function inputSummary(input: unknown): string {
+  if (typeof input !== "object" || input === null) return "";
+  const text = Object.values(input).find(
+    (value): value is string =>
+      typeof value === "string" && value.trim() !== "",
+  );
+  if (text === undefined) return "";
+  const line = text.replace(/\s+/g, " ").trim();
+  return line.length > INPUT_SUMMARY_LENGTH
+    ? `${line.slice(0, INPUT_SUMMARY_LENGTH - 1)}…`
+    : line;
+}

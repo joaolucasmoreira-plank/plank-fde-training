@@ -12,7 +12,7 @@ import type {
 } from "./providers.ts";
 import { requestCost } from "./models.ts";
 import { systemPrompt } from "./system-prompt.ts";
-import type { Tool, ToolCall } from "./tools.ts";
+import type { Tool, ToolCall } from "./tool.ts";
 
 /**
  * One question and its reply, with the model that answered and what each of

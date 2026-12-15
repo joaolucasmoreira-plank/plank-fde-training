@@ -21,7 +21,7 @@ export const agentTool = "Agent";
 export const subagents = ["researcher", "writer", "editor"] as const;
 export type Subagent = (typeof subagents)[number];
 
-/** What the researcher answers when no policy covers the question. */
+/** What the researcher answers when no document covers the question. */
 export const noFacts = "NO FACTS";
 
 const isSubagent = (name: unknown): name is Subagent =>
@@ -93,13 +93,13 @@ export function subagentText(response: unknown): string | undefined {
     .join("\n");
 }
 
-// A line of a fact ends with its source: a policy slug in brackets, maybe
+// A line of a fact ends with its source: a document's slug in brackets, maybe
 // followed by a full stop.
 const sourced = /\[([a-z0-9-]+)\]\.?$/;
 
 /**
  * The researcher's lines that don't end with a source's slug in brackets: a
- * real policy's, or with `isSource`, one the researcher found or read. Every
+ * real policy's, or with `isSource`, a document the researcher found or read. Every
  * non-empty line is a fact, so an empty list means every fact has its source.
  * An output of exactly NO FACTS has none to check.
  */
@@ -208,7 +208,7 @@ export const createGuardrail =
       if (unsourced.length === 0) return {};
       const lines = unsourced.slice(0, 3).map(quoted).join(", ");
       return block(
-        `The researcher's output has facts without a source it found or read: ${lines}. Every line must be one fact ending with the slug of the policy it came from in brackets, such as [customer-refunds], from a policy its search found or it read, or the whole output must be ${noFacts}. Run the researcher again.`,
+        `The researcher's output has facts without a source it found or read: ${lines}. Every line must be one fact ending with the slug of the document it came from in brackets, such as [customer-refunds], from a document its find found or it read with cat, or the whole output must be ${noFacts}. Run the researcher again.`,
       );
     }
 
@@ -223,7 +223,7 @@ export const createGuardrail =
 export const guardrail: HookCallback = createGuardrail();
 
 /**
- * The policies the researcher found or read in its current run, which its
+ * The documents the researcher found or read in its current run, which its
  * facts may cite. `found` hears each slug the knowledge tools return, and
  * `start`, a PreToolUse hook on the Agent tool, empties the list when the
  * researcher runs again, so a fact can't cite what an earlier run saw.

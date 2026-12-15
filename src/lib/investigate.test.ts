@@ -8,7 +8,6 @@ import {
   investigationLimits,
   investigationPrompt,
 } from "./investigate.ts";
-import type { Policy } from "./policies.ts";
 
 type Generate = Awaited<ReturnType<MockLanguageModelV4["doGenerate"]>>;
 type Part = Generate["content"][number];
@@ -55,25 +54,6 @@ function scripted(...replies: Generate[]) {
   });
 }
 
-const policies: Policy[] = [
-  {
-    slug: "customer-refunds",
-    title: "Customer refunds",
-    owner: "Support",
-    updated: "2026-06-30",
-    summary: "What support agents can refund.",
-    body: "- Refunds up to $200 per order, to the original payment method\n- Refunds over $200 go to the support lead",
-  },
-  {
-    slug: "travel-booking",
-    title: "Travel booking",
-    owner: "Operations",
-    updated: "2026-08-12",
-    summary: "How to book work travel.",
-    body: "Book through the portal.",
-  },
-];
-
 const question = "Can a support agent approve a $250 refund alone?";
 
 /** The tool results the model was sent in call `index`. */
@@ -91,16 +71,16 @@ describe("investigate", () => {
   it("searches, reads, saves findings and ends with the report and its sources", async () => {
     const model = scripted(
       reply(
-        say("I'll search the policies first."),
-        call("c1", "search_knowledge_base", { question: "refund approve" }),
+        say("I'll search the knowledge base first."),
+        call("c1", "grep", { pattern: "refund", path: "policies" }),
       ),
       reply(
         say("Reading the refunds policy."),
-        call("c2", "read_policy", { slug: "refunds" }),
+        call("c2", "cat", { path: "policies/refunds" }),
       ),
       reply(
         say("That slug was wrong; reading the right one."),
-        call("c3", "read_policy", { slug: "customer-refunds" }),
+        call("c3", "cat", { path: "policies/customer-refunds" }),
       ),
       reply(
         say("Saving what the policy says."),
@@ -125,7 +105,7 @@ describe("investigate", () => {
 
     const result = await investigate(question, {
       model,
-      policies,
+      embedder: undefined,
       braveSearchApiKey: null,
       on: {
         thought: (text) => thoughts.push(text),
@@ -148,33 +128,27 @@ describe("investigate", () => {
       ].join("\n"),
     );
     expect(result.findings).toHaveLength(2);
-    expect(thoughts[0]).toBe("I'll search the policies first.");
+    expect(thoughts[0]).toBe("I'll search the knowledge base first.");
     expect(calls.map(({ name }) => name)).toEqual([
-      "search_knowledge_base",
-      "read_policy",
-      "read_policy",
+      "grep",
+      "cat",
+      "cat",
       "save_finding",
       "save_finding",
       "write_report",
     ]);
 
-    // The search found the refunds policy and its matching lines.
-    expect(JSON.parse(calls[0].result)).toEqual([
-      expect.objectContaining({
-        slug: "customer-refunds",
-        lines: expect.arrayContaining([
-          "- Refunds up to $200 per order, to the original payment method",
-        ]),
-      }),
-    ]);
-    // The unknown slug failed, the model was told the real ones, and it went on.
+    // The search found the refunds policy's lines. (find is tested in
+    // knowledge-tools.test.ts; grep keeps this file off the database.)
+    expect(calls[0].result).toContain("policies/customer-refunds#");
+    // The wrong path failed, the model was told to look, and it went on.
     expect(calls[1]).toMatchObject({ failed: true });
     expect(resultsIn(model, 2)).toEqual([
       expect.objectContaining({
         output: {
           type: "error-text",
           value:
-            'No policy "refunds". The policies are: customer-refunds, travel-booking.',
+            'There is no document at "policies/refunds". Call ls to see what there is, or find to search.',
         },
       }),
     ]);
@@ -187,18 +161,18 @@ describe("investigate", () => {
   it("returns the findings saved before a limit cut the run off", async () => {
     const model = scripted(
       reply(
-        call("c0", "read_policy", { slug: "customer-refunds" }),
+        call("c0", "cat", { path: "policies/customer-refunds" }),
         call("c1", "save_finding", {
           text: "Agents refund up to $200 per order on their own.",
           source: "customer-refunds",
         }),
       ),
-      reply(call("c2", "search_knowledge_base", { question: "refund" })),
+      reply(call("c2", "ls", { path: "policies" })),
     );
 
     const result = await investigate(question, {
       model,
-      policies,
+      embedder: undefined,
       braveSearchApiKey: null,
       limits: { steps: 2 },
     });
@@ -220,7 +194,7 @@ describe("investigate", () => {
 
     const result = await investigate(question, {
       model,
-      policies,
+      embedder: undefined,
       braveSearchApiKey: null,
     });
 
@@ -233,7 +207,7 @@ describe("investigate", () => {
   it("says a report cut off mid-reply was cut, with the findings so far", async () => {
     const model = scripted(
       reply(
-        call("c1", "read_policy", { slug: "customer-refunds" }),
+        call("c1", "cat", { path: "policies/customer-refunds" }),
         call("c2", "save_finding", {
           text: "Agents refund up to $200 per order on their own.",
           source: "customer-refunds",
@@ -247,7 +221,7 @@ describe("investigate", () => {
 
     const result = await investigate(question, {
       model,
-      policies,
+      embedder: undefined,
       braveSearchApiKey: null,
     });
 
@@ -275,7 +249,7 @@ describe("investigate", () => {
           text: "From a page.",
           source: "https://example.com/refunds",
         }),
-        call("c4", "read_policy", { slug: "customer-refunds" }),
+        call("c4", "cat", { path: "policies/customer-refunds" }),
         call("c5", "save_finding", {
           text: "Agents refund up to $200.",
           source: "customer-refunds",
@@ -287,7 +261,7 @@ describe("investigate", () => {
 
     const result = await investigate(question, {
       model,
-      policies,
+      embedder: undefined,
       braveSearchApiKey: null,
       on: { tool: (ran) => calls.push(ran) },
     });
@@ -313,7 +287,7 @@ describe("investigate", () => {
 
     await investigate(question, {
       model,
-      policies,
+      embedder: undefined,
       braveSearchApiKey: "test-key",
       on: { tool: (ran) => calls.push(ran) },
     });
@@ -329,7 +303,7 @@ describe("investigate", () => {
     const model = scripted(
       reply(call("c1", "write_report", { report: "Up to $200." })),
       reply(
-        call("c2", "read_policy", { slug: "customer-refunds" }),
+        call("c2", "cat", { path: "policies/customer-refunds" }),
         call("c3", "save_finding", {
           text: "Agents refund up to $200 per order on their own.",
           source: "customer-refunds",
@@ -341,7 +315,7 @@ describe("investigate", () => {
 
     const result = await investigate(question, {
       model,
-      policies,
+      embedder: undefined,
       braveSearchApiKey: null,
       on: { tool: (ran) => calls.push(ran) },
     });
@@ -363,26 +337,30 @@ describe("investigate", () => {
 
     await investigate(question, {
       model: withKey,
-      policies,
+      embedder: undefined,
       braveSearchApiKey: "test-key",
     });
     await investigate(question, {
       model: withoutKey,
-      policies,
+      embedder: undefined,
       braveSearchApiKey: null,
     });
 
     expect(toolNames(withKey)).toEqual([
-      "search_knowledge_base",
-      "read_policy",
+      "find",
+      "ls",
+      "cat",
+      "grep",
       "save_finding",
       "web_search",
       "read_url",
       "write_report",
     ]);
     expect(toolNames(withoutKey)).toEqual([
-      "search_knowledge_base",
-      "read_policy",
+      "find",
+      "ls",
+      "cat",
+      "grep",
       "save_finding",
       "write_report",
     ]);
@@ -392,7 +370,7 @@ describe("investigate", () => {
     const saving = () =>
       scripted(
         reply(
-          call("c0", "read_policy", { slug: "customer-refunds" }),
+          call("c0", "cat", { path: "policies/customer-refunds" }),
           call("c1", "save_finding", {
             text: "Agents refund up to $200.",
             source: "customer-refunds",
@@ -403,12 +381,12 @@ describe("investigate", () => {
 
     const first = await investigate(question, {
       model: saving(),
-      policies,
+      embedder: undefined,
       braveSearchApiKey: null,
     });
     const second = await investigate(question, {
       model: saving(),
-      policies,
+      embedder: undefined,
       braveSearchApiKey: null,
     });
 
@@ -419,15 +397,19 @@ describe("investigate", () => {
   it("sends the prompt that names the order and forbids guesses", async () => {
     const model = scripted(reply(say("Done.")));
 
-    await investigate(question, { model, policies, braveSearchApiKey: null });
+    await investigate(question, {
+      model,
+      embedder: undefined,
+      braveSearchApiKey: null,
+    });
 
     expect(model.doGenerateCalls[0].prompt[0]).toEqual({
       role: "system",
       content: investigationPrompt,
     });
-    expect(investigationPrompt).toMatch(/search_knowledge_base/);
+    expect(investigationPrompt).toMatch(/with find, then read .* with cat/);
     expect(investigationPrompt).toMatch(
-      /only for what the policies don't cover/,
+      /only for what the knowledge base doesn't cover/,
     );
     expect(investigationPrompt).toMatch(/one sentence/);
     expect(investigationPrompt).toMatch(/Never guess/);
@@ -444,6 +426,21 @@ describe("investigate", () => {
 
 describe("findingList", () => {
   it("says when there are no findings", () => {
-    expect(findingList([], policies)).toBe("Findings: none saved.");
+    expect(findingList([])).toBe("Findings: none saved.");
+  });
+
+  it("cites a document by its title, owner and date, and anything else as given", () => {
+    expect(
+      findingList([
+        { text: "Up to $200.", source: "customer-refunds" },
+        { text: "From a page.", source: "https://example.com/refunds" },
+      ]),
+    ).toBe(
+      [
+        "Findings:",
+        "- Up to $200. [customer-refunds: Customer refunds (Support, updated 2026-06-30)]",
+        "- From a page. [https://example.com/refunds]",
+      ].join("\n"),
+    );
   });
 });

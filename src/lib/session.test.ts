@@ -3,7 +3,8 @@ import { describe, expect, it, vi } from "vitest";
 import type { Completion, Option, Provider, Usage } from "./providers";
 import { Session } from "./session";
 import { systemPrompt } from "./system-prompt";
-import { calculator, type ToolCall } from "./tools";
+import type { ToolCall } from "./tool";
+import { calculator } from "./tools";
 
 // A provider that answers each turn with the next reply in the list and
 // records every completion it was asked for. A reply that is an Error fails
