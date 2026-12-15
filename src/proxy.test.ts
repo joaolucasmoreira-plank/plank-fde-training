@@ -152,6 +152,7 @@ describe("proxy", () => {
     it("answers an unknown policy with a 404, and still sets the cookie", () => {
       for (const path of [
         "/policies/nope",
+        "/policies/laptop-setup",
         "/policies/..%2Fpackage",
         "/policies/%E0%A4%A",
       ]) {

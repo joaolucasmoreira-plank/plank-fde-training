@@ -1,66 +1,30 @@
 import "server-only";
 
-import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
-import { z } from "zod";
-
-import { splitFrontMatter } from "./front-matter.ts";
+import {
+  parseDocument,
+  readDocumentFiles,
+  validateDocuments,
+  type DocumentFile,
+  type DocumentSummary,
+} from "./knowledge.ts";
 import { policySlugs } from "./policy-slugs.ts";
 
-// The only module that reads the policy files in content/policies. Each file
-// is one policy: front matter on top, Markdown below. The file name, without
-// .md, is the policy's slug and its URL at /policies/<slug>.
+// A thin view of the knowledge base's policies section, for the /policies
+// pages and the agents. src/lib/knowledge.ts reads and validates the files;
+// this keeps the 8 policies the Day 4 pages show, under the shapes they use.
 
-export const policyOwners = [
-  "Engineering",
-  "Finance",
-  "IT",
-  "Operations",
-  "People",
-  "Support",
-] as const;
-
-const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
-
-/** What every policy's front matter must hold. */
-export const policyFrontMatterSchema = z.strictObject({
-  title: z.string().trim().min(1).max(80),
-  owner: z.enum(policyOwners),
-  updated: z.iso.date(),
-  summary: z.string().trim().min(1).max(200),
-});
-
-export type PolicyOwner = (typeof policyOwners)[number];
-export type PolicySummary = z.infer<typeof policyFrontMatterSchema> & {
-  slug: string;
-};
+export type PolicySummary = Omit<DocumentSummary, "section">;
 /** A policy with its body, as Markdown. */
 export type Policy = PolicySummary & { body: string };
 
-/** Parses and validates one policy file. Throws, naming the file, if it's invalid. */
-export function parsePolicy(slug: string, source: string): Policy {
-  try {
-    if (!SLUG.test(slug)) {
-      throw new Error("File name must be lowercase words joined by hyphens.");
-    }
-    const { data, body } = splitFrontMatter(source);
-    if (body.trim() === "") throw new Error("The policy has no body.");
-    return { slug, ...policyFrontMatterSchema.parse(data), body: body.trim() };
-  } catch (error) {
-    const reason = error instanceof Error ? error.message : String(error);
-    throw new Error(`Invalid policy "${slug}.md": ${reason}`, {
-      cause: error,
-    });
-  }
-}
-
 /**
- * Validates a set of policy files and sorts them by title. Their slugs must
- * be exactly `expectedSlugs`, the list Proxy uses to 404 unknown policies.
+ * Validates the policy files and sorts them by title. Their slugs must be
+ * exactly `expectedSlugs`, the list Proxy uses to 404 unknown policies.
  */
 export function validatePolicies(
-  files: { slug: string; source: string }[],
+  files: DocumentFile[],
   expectedSlugs: readonly string[] = policySlugs,
 ): Policy[] {
   const slugs = files.map(({ slug }) => slug).sort();
@@ -70,35 +34,23 @@ export function validatePolicies(
       `The policy files (${slugs.join(", ")}) don't match src/lib/policy-slugs.ts (${expected.join(", ")}).`,
     );
   }
-
-  const policies = files.map(({ slug, source }) => parsePolicy(slug, source));
-
-  const titles = new Set<string>();
-  for (const { title, slug } of policies) {
-    if (titles.has(title)) {
-      throw new Error(
-        `Invalid policy "${slug}.md": duplicate title "${title}".`,
-      );
-    }
-    titles.add(title);
-  }
-  return policies.sort((a, b) => a.title.localeCompare(b.title));
+  return validateDocuments(
+    files.map(({ slug, source }) => parseDocument("policies", slug, source)),
+  ).map(({ section, ...policy }) => {
+    void section; // Every policy is in the policies section.
+    return policy;
+  });
 }
 
-/** Reads and validates every policy in content/policies. */
+/** Reads and validates every policy in content/knowledge/policies. */
 export function loadPolicies(): Policy[] {
-  // The path stays scoped to content/policies so the build only traces it.
-  const files = readdirSync(path.join(process.cwd(), "content", "policies"))
-    // CLAUDE.md holds the rules for writing policies; it isn't one.
-    .filter((file) => file.endsWith(".md") && file !== "CLAUDE.md")
-    .map((file) => ({
-      slug: file.slice(0, -".md".length),
-      source: readFileSync(
-        path.join(process.cwd(), "content", "policies", file),
-        "utf8",
-      ),
-    }));
-  return validatePolicies(files);
+  // The path stays a literal, scoped to the policies section, so the build
+  // only traces those files.
+  return validatePolicies(
+    readDocumentFiles(
+      path.join(process.cwd(), "content", "knowledge", "policies"),
+    ),
+  );
 }
 
 // Both pages are prerendered at build, so these reads rarely run at request

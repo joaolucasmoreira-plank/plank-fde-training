@@ -51,7 +51,7 @@ export type ResearchResult = {
 };
 
 export type ResearchOptions = {
-  /** content/policies when left out. */
+  /** content/knowledge/policies when left out. */
   policies?: readonly Policy[];
   /** config.braveSearchApiKey when left out; null searches nothing. */
   braveSearchApiKey?: string | null;
