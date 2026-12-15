@@ -175,6 +175,11 @@ export function validateDocuments(
 
     for (const heading of headingsOf(document.body)) {
       const key = anchorOf(heading);
+      if (key === "") {
+        throw new Error(
+          `Invalid document "${fileName(document.section, document.slug)}": the heading "${heading}" has no letters or digits from a to z, so it has no anchor to cat it by.`,
+        );
+      }
       const sameHeading = headings.get(key);
       if (sameHeading) {
         throw clash(document, `duplicate heading "${heading}"`, sameHeading);
@@ -691,7 +696,8 @@ export function grep(
   {
     root = path.join(process.cwd(), "content", "knowledge"),
     only,
-  }: { root?: string; only?: readonly string[] } = {},
+    anchor,
+  }: { root?: string; only?: readonly string[]; anchor?: string } = {},
 ): { matches: GrepMatch[]; truncated: boolean } {
   if (pattern.trim() === "") throw new Error("The pattern is empty.");
   if (pattern.length > MAX_PATTERN) {
@@ -744,6 +750,14 @@ export function grep(
       const match = frontMatter ? null : HEADING.exec(outside[index]);
       if (match) heading = match[1].trim();
       if (!text.toLowerCase().includes(needle)) continue;
+      // An anchor keeps the lines of that one section, before the cap counts
+      // them; the front matter belongs to no section.
+      if (
+        anchor !== undefined &&
+        (frontMatter || anchorOf(heading) !== anchor)
+      ) {
+        continue;
+      }
       if (matches.length === MAX_GREP_LINES) {
         return { matches, truncated: true };
       }

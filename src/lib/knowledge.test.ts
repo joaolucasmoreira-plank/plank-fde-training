@@ -239,6 +239,19 @@ describe("validateDocuments", () => {
     );
   });
 
+  it("rejects a heading with no letters or digits from a to z, since it'd have no anchor", () => {
+    expect(() =>
+      validateDocuments([
+        doc("a", "Travel booking", [
+          "如何 申请 退款",
+          "Booking hotels near the office",
+        ]),
+      ]),
+    ).toThrow(
+      'Invalid document "manuals/a.md": the heading "如何 申请 退款" has no letters or digits from a to z, so it has no anchor to cat it by.',
+    );
+  });
+
   it("counts a heading's words without its closing hashes", () => {
     expect(() =>
       parseDocument(
@@ -447,6 +460,24 @@ describe("grep", () => {
         text: "Book through the portal.",
         heading: null,
       },
+    ]);
+  });
+
+  it("keeps only one section's lines with an anchor, before counting them against the cap", () => {
+    const early = Array.from({ length: 60 }, () => "Some text.").join("\n");
+    const root = folder({
+      "it/vpn.md": source("VPN access").replace(
+        "Book through the portal.",
+        early,
+      ),
+    });
+    const { matches, truncated } = grep("some text", "it/vpn", {
+      root,
+      anchor: "booking-hotels-near-the-office",
+    });
+    expect(truncated).toBe(false);
+    expect(matches).toEqual([
+      expect.objectContaining({ heading: "Booking hotels near the office" }),
     ]);
   });
 

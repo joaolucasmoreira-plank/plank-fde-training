@@ -217,17 +217,14 @@ export function knowledgeTools(
       try {
         found = grep(input.pattern, path === "" ? undefined : path, {
           only: allowed,
+          anchor,
         });
       } catch (error) {
         const message = error instanceof Error ? error.message : "";
         if (/^(Unknown path|No document)/.test(message)) throw notFound(path);
         throw error;
       }
-      const matches = found.matches.filter(
-        (match) =>
-          anchor === undefined ||
-          (match.heading !== undefined && anchorOf(match.heading) === anchor),
-      );
+      const { matches } = found;
       if (matches.length === 0) return `No line holds "${input.pattern}".`;
       const lines = matches.map((match) =>
         match.heading === undefined
