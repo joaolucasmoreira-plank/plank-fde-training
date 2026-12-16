@@ -41,7 +41,12 @@ export type Speaker = { speak(text: string): Promise<void>; stop(): void };
 type Recognition = {
   continuous: boolean;
   interimResults: boolean;
-  onresult: ((event: { results: SpeechRecognitionResultList }) => void) | null;
+  onresult:
+    | ((event: {
+        resultIndex: number;
+        results: SpeechRecognitionResultList;
+      }) => void)
+    | null;
   onerror: ((event: { error: string }) => void) | null;
   onend: (() => void) | null;
   start(): void;
@@ -63,9 +68,12 @@ export function webSpeechListener(): Listener | null {
       const recognition = new Recognizer();
       recognition.continuous = true;
       recognition.interimResults = true;
-      recognition.onresult = ({ results }) => {
-        const latest = results[results.length - 1];
-        on(latest[0].transcript, latest.isFinal);
+      // One event can finish a sentence and start the next: pass on every
+      // result from the first that changed, so no finished words are lost.
+      recognition.onresult = ({ resultIndex, results }) => {
+        for (let i = resultIndex; i < results.length; i++) {
+          on(results[i][0].transcript, results[i].isFinal);
+        }
       };
       // A pause or a stop is part of a call; any other error, such as a
       // refused or missing microphone, would fail again on every restart.
@@ -206,8 +214,9 @@ export function VoiceLine() {
 
   function send(event: FormEvent) {
     event.preventDefault();
-    // Enter still submits while WorkBot thinks; keep the words for later.
-    if (!typed.trim() || voice.state === "thinking") return;
+    // Enter still submits while WorkBot thinks, and Send stays on over its
+    // last line: keep the words in the field for later.
+    if (!typed.trim() || voice.state === "thinking" || ending.current) return;
     if (voice.state === "idle") begin();
     hear(typed, true);
     setTyped("");

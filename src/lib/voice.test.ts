@@ -136,10 +136,13 @@ describe("voiceTurn", () => {
     expect(canFile).not.toHaveBeenCalled();
   });
 
-  it("is rejected when the model's line doesn't fit the schema", async () => {
-    const tooLong = { say: "a".repeat(301), done: false };
+  it.each([
+    ["too long", "a".repeat(301)],
+    ["blank", "   "],
+  ])("is rejected when the model's line is %s", async (_, say) => {
+    const line = { say, done: false };
 
-    expect(await voiceTurn([report], scriptedModel(tooLong))).toEqual({
+    expect(await voiceTurn([report], scriptedModel(line))).toEqual({
       ok: false,
       reason: "rejected",
     });

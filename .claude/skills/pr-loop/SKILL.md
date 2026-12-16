@@ -56,16 +56,18 @@ Build what the spec says, and nothing more.
 
 ## 5. Review and iterate
 
-1. Run `bug-hunter`, `performance-reviewer` and `security-reviewer` together on the uncommitted change (`git diff main` plus any new files), the way `/pr-review` does. Check each finding against the code. Fix the real ones that are in scope; list the rest for the user with a reason.
-2. Go through the acceptance criteria one by one and check that each holds. For a screen, compare what you built against the design.
-3. If anything fails, fix it and repeat this step.
+1. Compress the change first: list the new modules, types, fields, flags and abstractions it adds, then delete or inline every one the acceptance criteria don't need. Keep the list and what you cut for the PR comment in step 7.
+2. Run `bug-hunter`, `performance-reviewer` and `security-reviewer` together on the uncommitted change (`git diff main` plus any new files), the way `/pr-review` does. Check each finding against the code. Fix the real ones that are in scope; list the rest for the user with a reason.
+3. Go through the acceptance criteria one by one and check that each holds. For a screen, compare what you built against the design.
+4. Use the feature for real: run the app or the CLI and do what a user would do, including one bad input. Tests passing isn't enough. If it can't run here, say why.
+5. If anything fails, fix it and repeat from 2. Stop after 3 review rounds: if real problems remain, show them to the user and ask how to go on.
 
 ## 6. Run the tests
 
 1. Delete the build caches so the run matches CI: `rm -rf .next next-env.d.ts tsconfig.tsbuildinfo`.
 2. Run `pnpm check`. If it fails, fix the cause and run it again until it passes. Don't skip or weaken a lint rule or a test to make it pass.
 3. Show the user `git status --short` and `git diff --stat`, plus a one-line commit message in the imperative ("Add …", "Fix …") that says what the change does.
-4. Ask the user, as a question on its own line, to approve committing, pushing the branch and opening the PR. Stop until they answer.
+4. Ask the user, as a question on its own line, to approve committing, pushing the branch, opening the PR and posting the review log as a PR comment. Stop until they answer.
 
 ## 7. Open a pull request
 
@@ -88,8 +90,9 @@ After the user approves:
 
    If no `codex-companion.mjs` is found, tell the user to run `/codex:setup` and carry on without it.
 
-6. Wait for the PR's checks with `gh pr checks <n> --watch --interval 10`.
-7. Report back:
+6. Post a PR comment with `gh pr comment <n> --body-file <file>`: the compression list and cuts from step 5, then each review finding, from the reviewers and from Codex, and what you did with it or propose to do. The user's approval in step 6 covers this comment.
+7. Wait for the PR's checks with `gh pr checks <n> --watch --interval 10`.
+8. Report back:
    - The PR link, and whether CI and the Vercel preview passed.
    - The Codex review, as Codex wrote it.
    - For each Codex finding, whether you agree and the fix you propose. Don't change any code until the user decides.

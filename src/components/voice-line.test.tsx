@@ -67,7 +67,7 @@ function transcript() {
 }
 
 /** Types into the field and sends it, the way a person does. */
-async function say(text: string) {
+function fill(text: string) {
   const field = host.querySelector("input")!;
   act(() => {
     Object.getOwnPropertyDescriptor(
@@ -76,6 +76,11 @@ async function say(text: string) {
     )!.set!.call(field, text);
     field.dispatchEvent(new Event("input", { bubbles: true }));
   });
+  return field;
+}
+
+async function say(text: string) {
+  fill(text);
   await act(async () => button("Send").click());
 }
 
@@ -156,14 +161,7 @@ describe("VoiceLine, typed", () => {
     expect(button("Send").disabled).toBe(true);
 
     // Enter still submits the form: the words stay in the field.
-    const field = host.querySelector("input")!;
-    act(() => {
-      Object.getOwnPropertyDescriptor(
-        Object.getPrototypeOf(field),
-        "value",
-      )!.set!.call(field, "And the ink");
-      field.dispatchEvent(new Event("input", { bubbles: true }));
-    });
+    const field = fill("And the ink");
     await act(async () => host.querySelector("form")!.requestSubmit());
     expect(field.value).toBe("And the ink");
     expect(fetch).toHaveBeenCalledOnce();
@@ -182,7 +180,8 @@ class FakeRecognition {
   static last: FakeRecognition;
   continuous = false;
   interimResults = false;
-  onresult: ((event: { results: unknown }) => void) | null = null;
+  onresult:
+    ((event: { resultIndex: number; results: unknown }) => void) | null = null;
   onerror: ((event: { error: string }) => void) | null = null;
   onend: (() => void) | null = null;
   start = vi.fn();
@@ -191,8 +190,14 @@ class FakeRecognition {
     FakeRecognition.last = this;
   }
   hear(transcript: string, isFinal: boolean) {
-    const result = Object.assign([{ transcript }], { isFinal });
-    act(() => this.onresult?.({ results: [result] }));
+    this.hearAll([[transcript, isFinal]]);
+  }
+  /** One event with several results, as when a sentence ends and the next starts. */
+  hearAll(changed: [string, boolean][]) {
+    const results = changed.map(([transcript, isFinal]) =>
+      Object.assign([{ transcript }], { isFinal }),
+    );
+    act(() => this.onresult?.({ resultIndex: 0, results }));
   }
 }
 
@@ -307,6 +312,35 @@ describe("VoiceLine, spoken", () => {
     expect(cancel).toHaveBeenCalled();
     expect(status()).toBe("Not in a call");
     expect(host.textContent).toContain("Filed with the operations team");
+  });
+
+  it("keeps a finished sentence when the next one starts in the same event", async () => {
+    await act(async () => button("Start the call").click());
+    fetch.mockReturnValueOnce(new Promise(() => {}));
+
+    FakeRecognition.last.hearAll([
+      ["The badge printer is out of labels.", true],
+      ["And", false],
+    ]);
+
+    expect(sent()).toEqual([
+      { speaker: "caller", text: "The badge printer is out of labels." },
+    ]);
+  });
+
+  it("keeps typed words in the field while WorkBot says its last line", async () => {
+    await act(async () => button("Start the call").click());
+    reply(201, { say: filing, request });
+    FakeRecognition.last.hear("The badge printer is out of labels.", true);
+    await settle();
+    expect(status()).toBe("Speaking");
+
+    const field = fill("And the ink");
+    await act(async () => button("Send").click());
+
+    expect(field.value).toBe("And the ink");
+    expect(status()).toBe("Speaking");
+    expect(fetch).toHaveBeenCalledOnce();
   });
 
   it("sends at most 1,000 characters of what it hears", async () => {

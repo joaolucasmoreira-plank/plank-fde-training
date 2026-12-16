@@ -13,6 +13,7 @@ describe("isGuardedPath", () => {
     "/admin",
     "/admin/settings",
     "/settings",
+    "/voice",
   ])("guards %s", (path) => {
     expect(isGuardedPath(path)).toBe(true);
   });
@@ -28,6 +29,7 @@ describe("isGuardedPath", () => {
     "/api/chat",
     "/administer",
     "/settingsx",
+    "/voicex",
     "/api/requests",
   ])("leaves %s open", (path) => {
     expect(isGuardedPath(path)).toBe(false);

@@ -27,6 +27,7 @@ const lineTimeoutMs = 20_000;
 export const Line = z.object({
   say: z
     .string()
+    .trim()
     .min(1)
     .max(maxLineLength)
     .describe(
