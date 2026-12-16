@@ -1,15 +1,15 @@
 // Calls the real Anthropic API: run with `pnpm test:live`, never `pnpm test`.
 import { expect, it } from "vitest";
 
-import { agentModel, investigate, type LogEntry } from "./investigate";
+import { agentModel, investigate, type Entry } from "./investigate";
 
-/** One line for each log entry, as the terminal shows it. */
-function line(entry: LogEntry): string {
+/** One line for each log entry. */
+function line(entry: Entry): string {
   switch (entry.kind) {
     case "tool":
-      return `${entry.agent}: ${entry.call.name} ${JSON.stringify(entry.call.input)}${entry.call.failed ? " failed" : ""}`;
-    case "finish":
-      return `${entry.agent}: finished (${entry.stopped}) after ${entry.steps} steps`;
+      return `${entry.agent}: ${entry.name} ${JSON.stringify(entry.input)}${entry.failed ? " failed" : ""}`;
+    case "done":
+      return `${entry.agent}: done (${entry.outcome}) after ${entry.steps} steps, $${entry.dollars.toFixed(4)}`;
     default:
       return `${entry.agent}: ${entry.text}`;
   }

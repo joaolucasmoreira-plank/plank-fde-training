@@ -235,12 +235,8 @@ export async function agentAnswer(
       embedder,
       // A find that failed or ran out of time searched nothing to count.
       on: (entry) => {
-        if (
-          entry.kind === "tool" &&
-          entry.call.name === "find" &&
-          !entry.call.failed
-        )
-          searches[searchedBy(entry.call.result, embedder)] += 1;
+        if (entry.kind === "tool" && entry.name === "find" && !entry.failed)
+          searches[searchedBy(entry.result, embedder)] += 1;
       },
     },
   );
@@ -306,7 +302,7 @@ const searchNote = (name: string, { vector, words }: Searches) =>
 
 export const openingLine = `${retrievalQuestions.length} questions, each answered from the ${TOP_CHUNKS} best chunks in one call and by the agent exploring with find, ls, cat and grep.`;
 
-/** One pair as printed: the question, both answers, their tokens and searches. */
+/** One pair as printed: the question, both answers, their tokens, dollars and searches. */
 export function formatPair(pair: Pair, index: number): string {
   return [
     bold(`${index + 1}. ${pair.question}`),
@@ -318,6 +314,10 @@ export function formatPair(pair: Pair, index: number): string {
     labelled(
       "tokens",
       `${tokens(pair.topFive.usage).toLocaleString("en-US")} / ${tokens(pair.agent.usage).toLocaleString("en-US")} (top-5 / agent)`,
+    ),
+    labelled(
+      "cost",
+      `$${pair.topFive.usage.dollars.toFixed(4)} / $${pair.agent.usage.dollars.toFixed(4)} (top-5 / agent)`,
     ),
     dim(
       labelled(

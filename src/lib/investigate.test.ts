@@ -14,7 +14,8 @@ import {
   specialistLimits,
   specialistTask,
   webPrompt,
-  type LogEntry,
+  type Entry,
+  type Investigation,
 } from "./investigate.ts";
 import { indexKnowledge } from "./knowledge.ts";
 
@@ -143,13 +144,13 @@ afterEach(() => {
 });
 
 /** A short label for each log entry, so a test can check their order. */
-function labels(log: LogEntry[]) {
+function labels(log: Entry[]) {
   return log.map((entry) => {
     switch (entry.kind) {
       case "tool":
-        return `${entry.agent} ${entry.call.name}`;
-      case "finish":
-        return `${entry.agent} finish ${entry.stopped}`;
+        return `${entry.agent} ${entry.name}`;
+      case "done":
+        return `${entry.agent} done ${entry.outcome}`;
       default:
         return `${entry.agent} ${entry.kind}`;
     }
@@ -168,7 +169,7 @@ describe("investigate", () => {
       reply(call("a2", "write_report", { report })),
     );
     const small = specialists({ knowledge: knowledgeRun });
-    const seen: LogEntry[] = [];
+    const seen: Entry[] = [];
 
     const result = await investigate(
       question,
@@ -190,11 +191,11 @@ describe("investigate", () => {
       "knowledge find",
       "knowledge cat",
       "knowledge save_finding",
-      "knowledge answer",
-      "knowledge finish answered",
+      "knowledge thought",
+      "knowledge done answered",
       "analyst ask_knowledge_base",
       "analyst write_report",
-      "analyst finish done",
+      "analyst done done",
     ]);
     expect(seen).toEqual(result.log);
     expect(result.text).toContain(report);
@@ -347,7 +348,7 @@ describe("investigate", () => {
     expect(answer.output.value).toContain("[customer-refunds]");
     expect(result.findings).toHaveLength(1);
     expect(result.stopped).toBe("done");
-    expect(labels(result.log)).toContain("knowledge finish steps");
+    expect(labels(result.log)).toContain("knowledge done steps");
   });
 
   it("stops a specialist at what's left of the run's dollars, and the analyst too", async () => {
@@ -378,11 +379,11 @@ describe("investigate", () => {
     );
 
     expect(small.doGenerateCalls).toHaveLength(1);
-    expect(labels(result.log)).toContain("knowledge finish dollars");
+    expect(labels(result.log)).toContain("knowledge done dollars");
     expect(result.log).toContainEqual(
       expect.objectContaining({
         agent: "knowledge",
-        kind: "answer",
+        kind: "thought",
         text: expect.stringContaining("stopped at its dollar limit"),
       }),
     );
@@ -414,15 +415,15 @@ describe("investigate", () => {
     );
 
     expect(result.stopped).toBe("time");
+    expect(labels(result.log)).toContain("knowledge done time");
+    expect(labels(result.log).at(-1)).toBe("analyst done time");
     expect(result.log).toContainEqual(
       expect.objectContaining({
         agent: "analyst",
         kind: "tool",
-        call: expect.objectContaining({
-          name: "ask_knowledge_base",
-          failed: true,
-          result: outOfTime,
-        }),
+        name: "ask_knowledge_base",
+        failed: true,
+        result: outOfTime,
       }),
     );
     expect(result.text).toContain(
@@ -470,8 +471,8 @@ describe("investigate", () => {
     );
     expect(result.text).toContain("Findings: none saved.");
     expect(labels(result.log)).toEqual([
-      "analyst answer",
-      "analyst finish answered",
+      "analyst thought",
+      "analyst done answered",
     ]);
   });
 
@@ -758,14 +759,14 @@ describe("investigate", () => {
       { text: "Invoice INV-4411 is paid.", source: portal },
     ]);
     expect(labels(result.log)).toEqual([
-      "web browse",
+      "web thought",
       "web browse_site",
       "web save_finding",
-      "web answer",
-      "web finish answered",
+      "web thought",
+      "web done answered",
       "analyst ask_web",
       "analyst write_report",
-      "analyst finish done",
+      "analyst done done",
     ]);
     // The browse step is the web specialist's, priced at the small model's rate.
     expect(result.costs.web.calls).toBe(4);
@@ -805,13 +806,13 @@ describe("browse_site's dollar limit", () => {
 
     // 1 browse step, then the specialist stops before its next call.
     expect(labels(result.log)).toEqual([
-      "web browse",
+      "web thought",
       "web browse_site",
-      "web answer",
-      "web finish dollars",
+      "web thought",
+      "web done dollars",
       "analyst ask_web",
-      "analyst answer",
-      "analyst finish answered",
+      "analyst thought",
+      "analyst done answered",
     ]);
     expect(small.doGenerateCalls).toHaveLength(2);
     expect(result.costs.web.dollars).toBeCloseTo(0.21, 3);
@@ -1008,13 +1009,17 @@ describe("browse_site's fallbacks", () => {
     // Neither a retry of the first call nor a browser for the second.
     expect(launched()).toBe(1);
     expect(web).toHaveLength(1);
-    expect(labels(result.log)).toContain("web finish dollars");
+    expect(labels(result.log)).toContain("web done dollars");
   });
 
   it("stops a browser run after 8 steps", async () => {
     const { result, told } = await browsing([scroll], [fakeBrowser()]);
 
-    expect(result.log.filter(({ kind }) => kind === "browse")).toHaveLength(8);
+    expect(
+      result.log.filter(
+        (entry) => entry.kind === "thought" && /^\d+\. /.test(entry.text),
+      ),
+    ).toHaveLength(8);
     expect(told(1)).toContain("(stopped: Stopped after 8 steps)");
   });
 
@@ -1038,6 +1043,172 @@ describe("browse_site's fallbacks", () => {
         braveSearchApiKey !== null,
       );
     }
+  });
+});
+
+/** A log as whole lines, without the times. */
+const untimed = (log: Entry[]) =>
+  log.map((entry) => {
+    expect(Date.parse(entry.at)).not.toBeNaN();
+    const rest: Partial<Entry> = { ...entry };
+    delete rest.at;
+    return rest;
+  });
+
+/** Every agent's finish line adds up to what the run cost. */
+function expectFinishesToAddUp({ log, total }: Investigation) {
+  const spent = log.reduce(
+    (sum, entry) => sum + (entry.kind === "done" ? entry.dollars : 0),
+    0,
+  );
+  expect(spent).toBeCloseTo(total.dollars, 10);
+}
+
+describe("a whole investigation", () => {
+  const portal = "https://portal.example/invoices";
+  const answer = (action: object) =>
+    reply(say(JSON.stringify({ action: { why: "Look.", ...action } })));
+  const page = vi.fn(
+    async () =>
+      new Response("<p>INV-4411 is pending.</p>", {
+        headers: { "content-type": "text/html" },
+      }),
+  ) as unknown as typeof fetch;
+  const lead = () =>
+    analyst(
+      reply(call("a1", "ask_web", { request: "Check INV-4411." })),
+      reply(say("Checked.")),
+    );
+  const browses = reply(
+    call("w1", "browse_site", { url: portal, task: "Find INV-4411." }),
+  );
+  const run = (
+    browse: Generate[],
+    browser: () => Promise<Browser>,
+  ): Promise<Investigation> =>
+    investigate(
+      `Is the invoice on ${portal} paid?`,
+      {
+        analyst: lead(),
+        specialist: specialists({
+          web: [browses, reply(say("Read."))],
+          browse,
+        }),
+      },
+      { ...noWeb, fetch: page, browser },
+    );
+  const webRun = [
+    "web browse_site",
+    "web thought",
+    "web done answered",
+    "analyst ask_web",
+    "analyst thought",
+    "analyst done answered",
+  ];
+
+  it("delegates, and reports with the specialist's source", async () => {
+    const result = await investigate(
+      question,
+      {
+        analyst: analyst(
+          reply(call("a1", "ask_knowledge_base", { request: "The limit?" })),
+          reply(call("a2", "write_report", { report })),
+        ),
+        specialist: specialists({ knowledge: knowledgeRun }),
+      },
+      noWeb,
+    );
+
+    expect(labels(result.log)).toEqual([
+      "knowledge find",
+      "knowledge cat",
+      "knowledge save_finding",
+      "knowledge thought",
+      "knowledge done answered",
+      "analyst ask_knowledge_base",
+      "analyst write_report",
+      "analyst done done",
+    ]);
+    expect(untimed(result.log).at(-1)).toEqual({
+      agent: "analyst",
+      kind: "done",
+      outcome: "done",
+      steps: 2,
+      dollars: result.costs.analyst.dollars,
+    });
+    expect(result.text).toContain("[customer-refunds]");
+    expect(result.text).toMatch(/\nSources:\n- customer-refunds: .+\)$/);
+    expectFinishesToAddUp(result);
+  });
+
+  it("falls back to the page's text when the browser can't finish", async () => {
+    const result = await run(
+      [answer({ action: "give_up", reason: "No search box." })],
+      async () => fakeBrowser().browser,
+    );
+
+    expect(labels(result.log)).toEqual(["web thought", ...webRun]);
+    expect(
+      result.log.find(
+        (entry) => entry.kind === "tool" && entry.name === "browse_site",
+      ),
+    ).toMatchObject({
+      failed: false,
+      result: expect.stringContaining("INV-4411 is pending."),
+    });
+    expectFinishesToAddUp(result);
+  });
+
+  it("retries a browser that threw, and bills both attempts", async () => {
+    let launched = 0;
+    const result = await run(
+      [
+        answer({ action: "scroll", dx: 0, dy: 300 }),
+        answer({ action: "done", result: "Paid." }),
+      ],
+      async () => {
+        const { browser } = fakeBrowser();
+        if (launched++ === 0) {
+          let shots = 0;
+          browser.screenshot = async () => {
+            if (++shots > 1) throw new Error("Target page crashed");
+            return Buffer.from("png");
+          };
+        }
+        return browser;
+      },
+    );
+
+    expect(labels(result.log)).toEqual([
+      "web thought",
+      "web thought",
+      ...webRun,
+    ]);
+    expect(result.costs.web.calls).toBe(4);
+    expectFinishesToAddUp(result);
+  });
+
+  it("ends a run its limits cut off with its finish lines and findings", async () => {
+    const result = await investigate(
+      question,
+      {
+        analyst: analyst(
+          reply(call("a1", "ask_knowledge_base", { request: "The limit?" })),
+        ),
+        specialist: specialists({ knowledge: knowledgeRun }),
+      },
+      { ...noWeb, limits: { steps: 1 } },
+    );
+
+    expect(labels(result.log).slice(-3)).toEqual([
+      "knowledge done answered",
+      "analyst ask_knowledge_base",
+      "analyst done steps",
+    ]);
+    expect(result.findings).toHaveLength(1);
+    expect(result.text).toContain("stopped (steps)");
+    expect(result.text).toContain("Sources:");
+    expectFinishesToAddUp(result);
   });
 });
 

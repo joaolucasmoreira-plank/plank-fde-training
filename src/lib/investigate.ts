@@ -29,7 +29,8 @@ import { config } from "./config.ts";
 import type { Embedder } from "./embeddings.ts";
 import { knowledgeTools } from "./knowledge-tools.ts";
 import { listDocuments, type DocumentListing } from "./knowledge.ts";
-import { anthropicModels, findModel, requestCost } from "./models.ts";
+import { anthropicModels, findModel } from "./models.ts";
+import { costOf } from "./providers.ts";
 import { tool, type Tool } from "./tool.ts";
 import { linksIn, readUrl, sameLink, webSearch } from "./tools.ts";
 import { readPage, type SearchResult, type WebOptions } from "./web.ts";
@@ -116,15 +117,39 @@ export type Finding = {
 /** Who did something in a run. */
 export type AgentName = "analyst" | "knowledge" | "web";
 
-/** One thing an agent did, in the order the run did it. */
-export type LogEntry =
-  | { agent: AgentName; kind: "thought"; text: string }
-  | { agent: AgentName; kind: "tool"; call: AgentToolCall }
-  /** A browse_site step, as describeStep tells it. */
-  | { agent: AgentName; kind: "browse"; text: string }
-  /** What an agent answered in text, or the sentence a specialist answers with when a limit stopped it. */
-  | { agent: AgentName; kind: "answer"; text: string }
-  | { agent: AgentName; kind: "finish"; stopped: Stopped; steps: number };
+/** One thing an agent did, when and who, in the order the run did it. */
+export type Entry = { at: string; agent: AgentName } & (
+  | {
+      /** Words between tool calls, a final answer, or a browse_site step. */
+      kind: "thought";
+      text: string;
+    }
+  | ({ kind: "tool" } & Pick<
+      AgentToolCall,
+      "name" | "input" | "result" | "failed"
+    >)
+  | {
+      /** An agent's run ended: why, after how many steps, and its own dollars. */
+      kind: "done";
+      outcome: Stopped | "failed";
+      steps: number;
+      dollars: number;
+    }
+);
+
+/** An entry before record stamps its time. */
+type Unstamped = Entry extends infer E
+  ? E extends Entry
+    ? Omit<E, "at">
+    : never
+  : never;
+
+/** The agent loop's callbacks, as entries of one agent. */
+const events = (agent: AgentName, record: (entry: Unstamped) => void) => ({
+  thought: (text: string) => record({ agent, kind: "thought", text }),
+  tool: ({ name, input, result, failed }: AgentToolCall) =>
+    record({ agent, kind: "tool", name, input, result, failed }),
+});
 
 /** An agent's model calls, tokens and dollars. */
 export type Usage = AgentResult["usage"] & { calls: number };
@@ -138,7 +163,7 @@ export type InvestigateModels = {
 
 export type InvestigateOptions = {
   /** Each log entry, as it happens. */
-  on?: (entry: LogEntry) => void;
+  on?: (entry: Entry) => void;
   /** Each model call's tokens, with the model that made it, as soon as it answers. */
   onSpend?: (
     model: string,
@@ -170,7 +195,7 @@ export type Investigation = {
   /** The report, when write_report ran. */
   report?: string;
   findings: Finding[];
-  log: LogEntry[];
+  log: Entry[];
   /** Each agent's model calls, tokens and dollars. */
   costs: Record<AgentName, Usage>;
   /** The 3 agents' costs added up. */
@@ -205,11 +230,15 @@ type Team = {
   /** The run's dollar limit, and what all 3 agents have spent so far. */
   dollars: number;
   total(): number;
+  /** What one agent has spent so far. */
+  dollarsOf(agent: AgentName): number;
   /** Dollars a specialist spent outside its own loop, such as on browse_site, so far. */
   outside(): number;
   /** Whether the specialist running now has spent its own dollar limit. */
   callSpent(): boolean;
-  log(entry: LogEntry): void;
+  record(entry: Unstamped): void;
+  /** The specialists running now, each with what ends its log if it's cut off. */
+  running: Set<(outcome: Stopped | "failed", steps?: number) => void>;
   spend(
     agent: AgentName,
     model: Model,
@@ -240,7 +269,7 @@ export async function investigate(
   }
   const limits = { ...investigationLimits, ...options.limits };
   const findings: Finding[] = [];
-  const log: LogEntry[] = [];
+  const log: Entry[] = [];
   const costs = { analyst: none(), knowledge: none(), web: none() };
   let outside = 0;
   // A specialist the analyst's deadline cut off may still be stopping once
@@ -256,19 +285,22 @@ export async function investigate(
     read: new Set(),
     dollars: limits.dollars,
     total,
+    dollarsOf: (agent) => costs[agent].dollars,
     outside: () => outside,
     callSpent: () => false,
-    log: (entry) => {
+    running: new Set(),
+    record: (entry) => {
       if (ended) return;
-      log.push(entry);
-      on?.(entry);
+      const stamped = { at: new Date().toISOString(), ...entry };
+      log.push(stamped);
+      on?.(stamped);
     },
     spend: (agent, model, used) => {
       // A call billed after the run ended still counts in the session's
       // cost, though no longer in the run's.
       onSpend?.(model.modelId, used);
       if (ended) return;
-      const dollars = requestCost(findModel(model.modelId)!, used);
+      const dollars = costOf(model.modelId, used);
       const cost = costs[agent];
       cost.inputTokens += used.inputTokens;
       cost.outputTokens += used.outputTokens;
@@ -301,7 +333,7 @@ export async function investigate(
       browser,
       fetch: options.fetch,
       browsed: (used) => {
-        outside += requestCost(findModel(models.specialist.modelId)!, used);
+        outside += costOf(models.specialist.modelId, used);
         team.spend("web", models.specialist, used);
       },
     },
@@ -360,21 +392,24 @@ export async function investigate(
     on: {
       thought: (text) => {
         lastWords = text;
-        team.log({ agent: "analyst", kind: "thought", text });
+        events("analyst", team.record).thought(text);
       },
-      tool: (call) => team.log({ agent: "analyst", kind: "tool", call }),
+      tool: events("analyst", team.record).tool,
       spend: (used) => team.spend("analyst", models.analyst, used),
     },
   });
   if (result.answer !== undefined && result.answer.trim() !== "") {
     lastWords = result.answer;
-    team.log({ agent: "analyst", kind: "answer", text: result.answer });
+    events("analyst", team.record).thought(result.answer);
   }
-  team.log({
+  // A specialist the analyst's deadline cut off may not have stopped yet.
+  for (const finish of team.running) finish("time");
+  team.record({
     agent: "analyst",
-    kind: "finish",
-    stopped: result.stopped,
+    kind: "done",
+    outcome: result.stopped,
     steps: result.steps,
+    dollars: costs.analyst.dollars,
   });
   ended = true;
 
@@ -400,7 +435,9 @@ export async function investigate(
     none(),
   );
   return {
-    text: `${opening}\n\n${findingList(findings)}`,
+    text: [opening, findingList(findings), sourceList(findings)]
+      .filter(Boolean)
+      .join("\n\n"),
     stopped: result.stopped,
     report,
     findings: [...findings],
@@ -450,6 +487,21 @@ function specialist(
       };
       // Specialists run one at a time, so this is the one browse_site checks.
       team.callSpent = () => team.total() - totalBefore >= limits.dollars;
+      // What this run's ✓ line reports, however it ends. Its dollars are
+      // this agent's alone, browse_site's included.
+      const dollarsBefore = team.dollarsOf(agent);
+      let calls = 0;
+      const finish = (outcome: Stopped | "failed", steps = calls) => {
+        if (!team.running.delete(finish)) return;
+        team.record({
+          agent,
+          kind: "done",
+          outcome,
+          steps,
+          dollars: team.dollarsOf(agent) - dollarsBefore,
+        });
+      };
+      team.running.add(finish);
       const result = await runAgent({
         model: team.model,
         system,
@@ -459,23 +511,26 @@ function specialist(
         spent: () => team.outside() - outsideBefore,
         signal,
         on: {
-          thought: (text) => team.log({ agent, kind: "thought", text }),
-          tool: (call) => team.log({ agent, kind: "tool", call }),
-          spend: (used) => team.spend(agent, team.model, used),
+          ...events(agent, team.record),
+          spend: (used) => {
+            calls += 1;
+            team.spend(agent, team.model, used);
+          },
         },
+      }).catch((error) => {
+        finish("failed");
+        throw error;
       });
       team.callSpent = () => false;
       // The analyst's deadline stopped this call, and its tool has already
       // failed as out of time: the limits here didn't stop it.
-      if (signal?.aborted) return "";
+      if (signal?.aborted) {
+        finish("time", result.steps);
+        return "";
+      }
       const answer = specialistAnswer(agent, result, limits);
-      team.log({ agent, kind: "answer", text: answer });
-      team.log({
-        agent,
-        kind: "finish",
-        stopped: result.stopped,
-        steps: result.steps,
-      });
+      events(agent, team.record).thought(answer);
+      finish(result.stopped, result.steps);
       const saved = team.findings.slice(before);
       return `${answer}\n\n${
         saved.length === 0
@@ -696,9 +751,9 @@ function webSpecialistTools(
                   },
                   step: (step) => {
                     steps += 1;
-                    team.log({
+                    team.record({
                       agent: "web",
-                      kind: "browse",
+                      kind: "thought",
                       text: describeStep(step),
                     });
                     // Stops before the next step once the run's dollars, or
@@ -770,13 +825,32 @@ export function findingList(
   documents: readonly DocumentListing[] = listDocuments(),
 ): string {
   if (findings.length === 0) return "Findings: none saved.";
-  const lines = findings.map(({ text, source }) => {
-    const document = documents.find(({ slug }) => slug === source);
-    const cited =
-      document === undefined
-        ? source
-        : `${document.slug}: ${document.title} (${document.owner}, updated ${document.updated})`;
-    return `- ${text} [${cited}]`;
-  });
+  const lines = findings.map(
+    ({ text, source }) => `- ${text} [${citation(source, documents)}]`,
+  );
   return ["Findings:", ...lines].join("\n");
+}
+
+/** Each document or page that backs a finding, once; empty when there are none. */
+export function sourceList(
+  findings: readonly Finding[],
+  documents: readonly DocumentListing[] = listDocuments(),
+): string {
+  if (findings.length === 0) return "";
+  const sources = new Set(findings.map(({ source }) => source));
+  const lines = [...sources].map(
+    (source) => `- ${citation(source, documents)}`,
+  );
+  return ["Sources:", ...lines].join("\n");
+}
+
+/** A document by its slug, title, owner and date, and anything else as given. */
+function citation(
+  source: string,
+  documents: readonly DocumentListing[],
+): string {
+  const document = documents.find(({ slug }) => slug === source);
+  return document === undefined
+    ? source
+    : `${document.slug}: ${document.title} (${document.owner}, updated ${document.updated})`;
 }
