@@ -72,6 +72,13 @@ it("goes back to listening when the caller talks over WorkBot", () => {
     turns: speaking.turns,
     interim: "Wait, one",
   });
+
+  const stopped = next(speaking, { type: "heard", text: "Stop.", final: true });
+  expect(stopped).toEqual({
+    state: "thinking",
+    turns: [...speaking.turns, { speaker: "caller", text: "Stop." }],
+    interim: "",
+  });
 });
 
 it("ignores events that don't fit the call's state", () => {

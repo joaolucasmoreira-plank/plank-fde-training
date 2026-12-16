@@ -64,9 +64,11 @@ function heard(voice: Voice, text: string, final: boolean): Voice {
     case "idle":
     case "thinking":
       return voice;
-    // The interruption: the caller talks over WorkBot, which stops to listen.
+    // The interruption: the caller talks over WorkBot, which stops to listen
+    // and takes the words as it would while listening, so a final transcript
+    // that arrives with no interim before it still gets an answer.
     case "speaking":
-      return { ...voice, state: "listening", interim: text };
+      return heard({ ...voice, state: "listening" }, text, final);
     case "listening":
       return final
         ? {
