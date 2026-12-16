@@ -1,0 +1,78 @@
+// Reads a recording's picture: how many frames it gave, a timeline of what
+// it shows, and with --ask an answer that says when, then the run's tokens
+// and dollars. The sound is never read.
+//
+//   pnpm video <file> [--every n] [--ask "<question>"]
+//
+// Like pnpm scrape, it loads .env.local with Node's --env-file-if-exists and
+// runs with the react-server condition, so src/lib/config.ts's `server-only`
+// import loads its empty build. It runs the installed ffmpeg and ffprobe,
+// and looks at frames on claude-haiku-5-5 with ANTHROPIC_API_KEY.
+
+import { agentModel } from "../src/lib/investigate.ts";
+import { printable } from "./commands.ts";
+import {
+  askRecording,
+  defaultBatch,
+  describeFrames,
+  duration,
+  extractFrames,
+  summarize,
+  type Usage,
+} from "../src/lib/video.ts";
+import {
+  formatCost,
+  formatFrameCount,
+  formatTimeline,
+  parseVideoArgs,
+  videoModel,
+} from "./recording.ts";
+
+const message = (error: unknown) =>
+  error instanceof Error ? error.message : String(error);
+
+let args;
+try {
+  args = parseVideoArgs(process.argv.slice(2));
+} catch (error) {
+  console.error(message(error));
+  process.exit(1);
+}
+
+// Each model call joins as it answers, so a run that fails still says what
+// it spent.
+const spent: Usage[] = [];
+try {
+  const model = agentModel(videoModel);
+  const [frames, seconds] = await Promise.all([
+    extractFrames(args.file, { every: args.every }),
+    duration(args.file),
+  ]);
+  console.log(formatFrameCount(frames.length, seconds, args.every));
+  const batches = Math.ceil(frames.length / defaultBatch);
+  console.error(
+    `Describing them in ${batches} ${batches === 1 ? "call" : "calls"}…`,
+  );
+  const scenes = await describeFrames(frames, model, spent);
+  const timeline = await summarize(scenes, model, spent);
+  // The model's words can quote a frame, so control characters print as
+  // escapes, never reaching the terminal.
+  console.log(
+    `\nTimeline:\n${printable(formatTimeline(timeline), { keepLines: true })}`,
+  );
+  if (args.ask !== undefined) {
+    const answer = await askRecording(scenes, args.ask, model, spent);
+    console.log(
+      `\nQ: ${printable(args.ask)}\nA: ${printable(answer, { keepLines: true })}`,
+    );
+  }
+  console.log(`\n${formatCost(spent)}`);
+} catch (error) {
+  console.error(
+    printable(`Couldn't read ${args.file}: ${message(error)}`, {
+      keepLines: true,
+    }),
+  );
+  if (spent.length > 0) console.error(formatCost(spent));
+  process.exit(1);
+}

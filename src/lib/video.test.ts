@@ -1,0 +1,307 @@
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, openSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+
+import { MockLanguageModelV4 } from "ai/test";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import {
+  askRecording,
+  clock,
+  describeFrames,
+  duration,
+  extractFrames,
+  splitPngs,
+  summarize,
+  type Frame,
+  type Scene,
+  type Usage,
+} from "./video";
+
+// The frame tests run the installed ffmpeg, as CI does: brew install ffmpeg.
+let dir = "";
+
+/** A test pattern ffmpeg generates: `seconds` long, `width` pixels wide. */
+function pattern(name: string, seconds: number, width: number): string {
+  const file = path.join(dir, name);
+  execFileSync("ffmpeg", [
+    "-v",
+    "error",
+    "-f",
+    "lavfi",
+    "-i",
+    `testsrc=duration=${seconds}:size=${width}x${(width * 9) / 16}:rate=10`,
+    "-pix_fmt",
+    "yuv420p",
+    file,
+  ]);
+  return file;
+}
+
+/** A PNG's width, from its header. */
+const widthOf = (png: Buffer) => png.readUInt32BE(16);
+
+beforeAll(() => {
+  dir = mkdtempSync(path.join(tmpdir(), "video-"));
+});
+
+afterAll(() => rmSync(dir, { recursive: true, force: true }));
+
+describe("extractFrames", () => {
+  it("takes a frame every 2 seconds from a 5-second recording, the first at 0", async () => {
+    const file = pattern("five.mp4", 5, 640);
+
+    const frames = await extractFrames(file, { every: 2 });
+
+    expect(frames.map((frame) => frame.at)).toEqual([0, 2, 4]);
+    for (const frame of frames) {
+      expect(frame.png.subarray(1, 4).toString()).toBe("PNG");
+    }
+    expect(await duration(file)).toBe(5);
+  });
+
+  it("gives no length when the container doesn't say", async () => {
+    // A WebM written as it streams, like a browser recording, has no length.
+    const file = path.join(dir, "live.webm");
+    execFileSync(
+      "ffmpeg",
+      [
+        "-v",
+        "error",
+        "-f",
+        "lavfi",
+        "-i",
+        "testsrc=duration=1:size=320x180:rate=10",
+        "-c:v",
+        "libvpx",
+        "-f",
+        "webm",
+        "-live",
+        "1",
+        "pipe:1",
+      ],
+      { stdio: ["ignore", openSync(file, "w"), "inherit"] },
+    );
+
+    expect(await duration(file)).toBeNull();
+  });
+
+  it("scales a 1,600-pixel-wide recording to 1,024 and leaves a narrow one as it is", async () => {
+    const [wide] = await extractFrames(pattern("wide.mp4", 1, 1600));
+    const [narrow] = await extractFrames(pattern("narrow.mp4", 1, 320));
+
+    expect(widthOf(wide.png)).toBe(1024);
+    expect(widthOf(narrow.png)).toBe(320);
+  });
+
+  it("stops at the frame limit", async () => {
+    const frames = await extractFrames(pattern("limit.mp4", 5, 320), {
+      every: 1,
+      limit: 2,
+    });
+
+    expect(frames.map((frame) => frame.at)).toEqual([0, 1]);
+  });
+
+  it("throws for a missing file, and ffmpeg's error for one that isn't a video", async () => {
+    await expect(extractFrames(path.join(dir, "missing.mp4"))).rejects.toThrow(
+      /isn't a file/,
+    );
+    await expect(extractFrames(import.meta.filename)).rejects.toThrow(
+      /Invalid data/,
+    );
+  });
+});
+
+describe("splitPngs", () => {
+  it("throws on bytes that aren't a whole PNG", () => {
+    expect(() => splitPngs(Buffer.from("not a png"))).toThrow(/isn't a PNG/);
+    const signatureOnly = Buffer.from([0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10]);
+    expect(() => splitPngs(signatureOnly)).toThrow(/middle of a PNG/);
+  });
+});
+
+describe("clock", () => {
+  it.each([
+    [0, "0:00"],
+    [4, "0:04"],
+    [75, "1:15"],
+  ])("writes %i seconds as %s", (seconds, text) => {
+    expect(clock(seconds)).toBe(text);
+  });
+});
+
+type Call = MockLanguageModelV4["doGenerateCalls"][number];
+
+/** A model that answers each call with the next of `answers`, as JSON or text. */
+function scripted(answers: unknown[]) {
+  let next = 0;
+  return new MockLanguageModelV4({
+    doGenerate: async () => {
+      const answer = answers[next++];
+      return {
+        content: [
+          {
+            type: "text",
+            text: typeof answer === "string" ? answer : JSON.stringify(answer),
+          },
+        ],
+        finishReason: { unified: "stop", raw: undefined },
+        usage: {
+          inputTokens: {
+            total: 100,
+            noCache: 100,
+            cacheRead: undefined,
+            cacheWrite: undefined,
+          },
+          outputTokens: { total: 10, text: 10, reasoning: undefined },
+        },
+        warnings: [],
+      };
+    },
+  });
+}
+
+/** The parts of the user's message in one call, as `text:…` or `file`. */
+function partsOf(call: Call): string[] {
+  return call.prompt.flatMap((message) =>
+    message.role === "user" && typeof message.content !== "string"
+      ? message.content.map((part) =>
+          part.type === "text" ? `text:${part.text}` : part.type,
+        )
+      : [],
+  );
+}
+
+const frames: Frame[] = [0, 2, 4, 6, 8, 10, 12].map((at) => ({
+  at,
+  png: Buffer.from(`frame ${at}`),
+}));
+
+const notesFor = (times: number[]) => ({
+  notes: times.map((at) => ({ at, text: `Screen at ${at}` })),
+});
+
+describe("describeFrames", () => {
+  it("sends 3 frames a call, each after its time, and gives a note per frame", async () => {
+    const model = scripted([
+      notesFor([0, 2, 4]),
+      notesFor([6, 8, 10]),
+      notesFor([12]),
+    ]);
+
+    const spent: Usage[] = [];
+    const scenes = await describeFrames(frames, model, spent, { batch: 3 });
+
+    expect(model.doGenerateCalls).toHaveLength(3);
+    expect(partsOf(model.doGenerateCalls[0])).toEqual([
+      "text:Frame at 0:00 (0 seconds):",
+      "file",
+      "text:Frame at 0:02 (2 seconds):",
+      "file",
+      "text:Frame at 0:04 (4 seconds):",
+      "file",
+    ]);
+    expect(scenes).toEqual(notesFor([0, 2, 4, 6, 8, 10, 12]).notes);
+    expect(spent).toEqual(
+      Array(3).fill({ inputTokens: 100, outputTokens: 10 }),
+    );
+  });
+
+  it("sends 8 frames a call by default", async () => {
+    const model = scripted([notesFor([0, 2, 4, 6, 8, 10, 12])]);
+
+    await describeFrames(frames, model, []);
+
+    expect(model.doGenerateCalls).toHaveLength(1);
+  });
+
+  it.each([
+    ["a note missing", [0, 2]],
+    ["a note at another time", [0, 2, 5]],
+  ])("throws on %s, still counting the call", async (_, times) => {
+    const model = scripted([notesFor(times)]);
+    const spent: Usage[] = [];
+
+    await expect(
+      describeFrames(frames.slice(0, 3), model, spent, { batch: 3 }),
+    ).rejects.toThrow(/notes at/);
+    expect(spent).toHaveLength(1);
+  });
+});
+
+const scenes: Scene[] = [
+  { at: 0, text: "Login page" },
+  { at: 2, text: "Login page, email typed" },
+  { at: 4, text: "Login page, password typed" },
+  { at: 6, text: "Dashboard reading Welcome back" },
+];
+
+describe("summarize", () => {
+  it("gives the model's spans as the timeline", async () => {
+    const spans = [
+      { from: 0, to: 4, text: "Login page" },
+      { from: 6, to: 6, text: "Dashboard: Welcome back" },
+    ];
+    const model = scripted([{ spans }]);
+
+    const timeline = await summarize(scenes, model, []);
+
+    expect(timeline).toEqual(spans);
+  });
+
+  it.each([
+    [
+      "a gap",
+      [
+        { from: 0, to: 2 },
+        { from: 6, to: 6 },
+      ],
+    ],
+    ["a time that isn't a frame's", [{ from: 0, to: 3 }]],
+    ["frames left out", [{ from: 0, to: 4 }]],
+    [
+      "spans out of order",
+      [
+        { from: 4, to: 6 },
+        { from: 0, to: 2 },
+      ],
+    ],
+  ])("throws on %s, still counting the call", async (_, spans) => {
+    const model = scripted([
+      { spans: spans.map((span) => ({ ...span, text: "Screen" })) },
+    ]);
+    const spent: Usage[] = [];
+
+    await expect(summarize(scenes, model, spent)).rejects.toThrow(/timeline/);
+    expect(spent).toHaveLength(1);
+  });
+});
+
+describe("askRecording", () => {
+  it("answers from the notes in one text call, with no frames", async () => {
+    const model = scripted(["The dashboard said Welcome back, at 0:06."]);
+
+    const answer = await askRecording(
+      scenes,
+      "What did the dashboard say?",
+      model,
+      [],
+    );
+
+    expect(answer).toBe("The dashboard said Welcome back, at 0:06.");
+    expect(model.doGenerateCalls).toHaveLength(1);
+    const parts = partsOf(model.doGenerateCalls[0]);
+    expect(parts).not.toContain("file");
+    expect(parts.join("")).toContain(
+      "[0:06, 6 s] Dashboard reading Welcome back",
+    );
+  });
+
+  it("throws on an empty answer", async () => {
+    await expect(
+      askRecording(scenes, "Anything?", scripted(["  "]), []),
+    ).rejects.toThrow(/empty answer/);
+  });
+});
