@@ -67,7 +67,7 @@ try {
     {
       maxSteps: args.steps,
       signal,
-      on: (step) => console.error(describeStep(step)),
+      on: { step: (step) => console.error(describeStep(step)) },
     },
   );
   console.error(formatBrowseReport(result));
