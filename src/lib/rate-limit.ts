@@ -38,6 +38,13 @@ export const investigationLimit: RateLimit = {
   windowSeconds: 10 * 60,
 };
 
+/** Recordings read on a request's page, each up to 12 model calls. */
+export const recordingLimit: RateLimit = {
+  name: "recording",
+  limit: 5,
+  windowSeconds: 10 * 60,
+};
+
 export type RateLimitResult = {
   allowed: boolean;
   /** Seconds until the current window ends and the count starts again. */

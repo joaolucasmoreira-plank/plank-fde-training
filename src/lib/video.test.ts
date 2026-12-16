@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, openSync, rmSync } from "node:fs";
+import { mkdtempSync, openSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -11,6 +11,7 @@ import {
   clock,
   describeFrames,
   duration,
+  ffmpeg,
   extractFrames,
   splitPngs,
   summarize,
@@ -19,13 +20,13 @@ import {
   type Usage,
 } from "./video";
 
-// The frame tests run the installed ffmpeg, as CI does: brew install ffmpeg.
+// The frame tests run the ffmpeg that ships with the app, as CI does.
 let dir = "";
 
 /** A test pattern ffmpeg generates: `seconds` long, `width` pixels wide. */
 function pattern(name: string, seconds: number, width: number): string {
   const file = path.join(dir, name);
-  execFileSync("ffmpeg", [
+  execFileSync(ffmpeg, [
     "-v",
     "error",
     "-f",
@@ -65,7 +66,7 @@ describe("extractFrames", () => {
     // A WebM written as it streams, like a browser recording, has no length.
     const file = path.join(dir, "live.webm");
     execFileSync(
-      "ffmpeg",
+      ffmpeg,
       [
         "-v",
         "error",
@@ -103,7 +104,7 @@ describe("extractFrames", () => {
     const frames = await extractFrames(file, { every: 2 });
 
     for (const frame of frames) {
-      const shown = execFileSync("ffmpeg", [
+      const shown = execFileSync(ffmpeg, [
         "-v",
         "error",
         "-i",
@@ -138,6 +139,20 @@ describe("extractFrames", () => {
     await expect(extractFrames(import.meta.filename)).rejects.toThrow(
       /Invalid data/,
     );
+  });
+
+  it("refuses a playlist that names another file on this machine", async () => {
+    // An HLS playlist whose segment is a video elsewhere on disk: without
+    // the format whitelist, ffmpeg reads that file and shows it in frames.
+    const video = pattern("named.ts", 2, 320);
+    const playlist = path.join(dir, "upload");
+    writeFileSync(
+      playlist,
+      `#EXTM3U\n#EXT-X-TARGETDURATION:2\n#EXTINF:2.0,\n${video}\n#EXT-X-ENDLIST\n`,
+    );
+
+    await expect(extractFrames(playlist)).rejects.toThrow(/Invalid argument/);
+    await expect(duration(playlist)).rejects.toThrow(/Invalid argument/);
   });
 });
 

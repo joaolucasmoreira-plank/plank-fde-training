@@ -1,10 +1,10 @@
 // Reads a recording on Haiku: run with `pnpm test:live`, never `pnpm test`.
 // Chrome draws 3 labeled scenes and ffmpeg joins them, 3 seconds each, since
-// not every ffmpeg build has the drawtext filter. Skipped without Chrome or
-// ffmpeg. The recording stays at walk.mp4 in the system's temporary folder,
+// not every ffmpeg build has the drawtext filter. Skipped without Chrome.
+// The recording stays at walk.mp4 in the system's temporary folder,
 // and its path prints, so `pnpm video <path>` can be tried on it. A run
 // costs about a tenth of a cent.
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -18,6 +18,7 @@ import {
   askRecording,
   describeFrames,
   extractFrames,
+  ffmpeg,
   summarize,
   type Usage,
 } from "./video";
@@ -28,7 +29,6 @@ const hasChrome = await chromium
     (chrome) => chrome.close().then(() => true),
     () => false,
   );
-const hasFfmpeg = spawnSync("ffmpeg", ["-version"]).status === 0;
 
 const labels = [
   "Invoice INV-4411 approved",
@@ -57,7 +57,7 @@ async function record(file: string) {
   } finally {
     await chrome.close();
   }
-  execFileSync("ffmpeg", [
+  execFileSync(ffmpeg, [
     "-v",
     "error",
     "-y",
@@ -72,7 +72,7 @@ async function record(file: string) {
   rmSync(dir, { recursive: true, force: true });
 }
 
-it.skipIf(!hasChrome || !hasFfmpeg)(
+it.skipIf(!hasChrome)(
   "reads each scene's label, writes a timeline from 0:00 and says which scene said what",
   async () => {
     const file = path.join(tmpdir(), "walk.mp4");

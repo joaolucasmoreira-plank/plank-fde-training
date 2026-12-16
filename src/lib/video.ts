@@ -3,13 +3,15 @@
 // notes into a timeline, and a question is answered from the notes alone,
 // in one text call instead of another pass over the images.
 //
-// It runs only on this machine, from `pnpm video`, since it spawns the
-// installed ffmpeg and ffprobe. cli/ imports it, so it imports packages and
-// relative paths only.
+// It spawns the ffmpeg that ships with the app (ffmpeg-static), the same
+// build on this machine, in CI and on Vercel: `pnpm video` and the request
+// page's Recordings section both read through it. cli/ imports it, so it
+// imports packages and relative paths only.
 
 import { spawn } from "node:child_process";
 import { stat } from "node:fs/promises";
 
+import bundledFfmpeg from "ffmpeg-static";
 import {
   generateText,
   NoObjectGeneratedError,
@@ -51,10 +53,20 @@ export function clock(seconds: number): string {
   return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, "0")}`;
 }
 
-/** Runs a program to the end, giving its stdout, or throws its error. */
-function run(program: string, args: string[]): Promise<Buffer> {
+/**
+ * The path of the ffmpeg that ships with the app. Its package downloads the
+ * build for this machine when it's installed.
+ */
+export const ffmpeg: string = bundledFfmpeg ?? "ffmpeg";
+
+/** Runs ffmpeg to the end, giving its stdout and stderr, or throws its error. */
+function run(args: string[]): Promise<{ out: Buffer; err: string }> {
   return new Promise((resolve, reject) => {
-    const child = spawn(program, args, { stdio: ["ignore", "pipe", "pipe"] });
+    // The binary ships with the request page through next.config.ts's
+    // outputFileTracingIncludes, so the build needn't trace this call.
+    const child = spawn(/*turbopackIgnore: true*/ ffmpeg, args, {
+      stdio: ["ignore", "pipe", "pipe"],
+    });
     const out: Buffer[] = [];
     let err = "";
     child.stdout.on("data", (chunk: Buffer) => out.push(chunk));
@@ -63,15 +75,15 @@ function run(program: string, args: string[]): Promise<Buffer> {
       reject(
         error.code === "ENOENT"
           ? new Error(
-              `${program} isn't installed. Install it with brew install ffmpeg.`,
+              "ffmpeg isn't installed. Run pnpm install to download it.",
             )
           : error,
       ),
     );
     child.on("close", (code) => {
-      if (code === 0) return resolve(Buffer.concat(out));
+      if (code === 0) return resolve({ out: Buffer.concat(out), err });
       const last = err.trim().split("\n").at(-1);
-      reject(new Error(last || `${program} exited with code ${code}.`));
+      reject(new Error(last || `ffmpeg exited with code ${code}.`));
     });
   });
 }
@@ -110,10 +122,16 @@ export function splitPngs(stream: Buffer): Buffer[] {
 }
 
 /**
- * Only local files and pipes: a playlist in disguise can't make ffmpeg fetch
- * an address and show what it answers in a frame.
+ * Only local files and pipes, read only as an MP4, QuickTime, Matroska or
+ * WebM video: a playlist in disguise (HLS, ffconcat) can't make ffmpeg fetch
+ * an address, or open another file on this machine, and show it in a frame.
  */
-const localOnly = ["-protocol_whitelist", "file,pipe"];
+const localOnly = [
+  "-protocol_whitelist",
+  "file,pipe",
+  "-format_whitelist",
+  "mov,matroska",
+];
 
 async function mustBeFile(file: string) {
   const found = await stat(file).catch(() => null);
@@ -129,7 +147,7 @@ export async function extractFrames(
   { every = defaultEvery, limit = maxFrames } = {},
 ): Promise<Frame[]> {
   await mustBeFile(file);
-  const stream = await run("ffmpeg", [
+  const { out: stream } = await run([
     "-nostdin",
     "-v",
     "error",
@@ -154,28 +172,36 @@ export async function extractFrames(
 }
 
 /**
- * The recording's length in seconds, from ffprobe, or null when its container
- * doesn't say, as in some browser recordings.
+ * The recording's length in seconds, from the header ffmpeg prints as it
+ * opens it, or null when its container doesn't say, as in some browser
+ * recordings. It copies no picture, so it's quick.
  */
 export async function duration(file: string): Promise<number | null> {
   await mustBeFile(file);
-  const out = await run("ffprobe", [
-    "-v",
-    "error",
+  const { err } = await run([
+    "-nostdin",
+    "-hide_banner",
     ...localOnly,
-    "-show_entries",
-    "format=duration",
-    "-of",
-    "default=noprint_wrappers=1:nokey=1",
+    "-i",
     file,
+    "-map",
+    "0:v:0",
+    "-c",
+    "copy",
+    "-t",
+    "0",
+    "-f",
+    "null",
+    "-",
   ]);
-  const text = out.toString().trim();
-  if (text === "N/A") return null;
-  const seconds = Number(text);
-  if (!Number.isFinite(seconds) || seconds < 0) {
-    throw new Error(`ffprobe gave no length for ${file}.`);
-  }
-  return seconds;
+  // The input's own line, indented 2 spaces: metadata values sit deeper,
+  // so a title that reads "Duration: …" can't stand in for it.
+  const line = /^  Duration: ([^,]+),/m.exec(err)?.[1];
+  if (line === "N/A") return null;
+  const parts = /^(\d+):(\d\d):(\d\d(?:\.\d+)?)$/.exec(line ?? "");
+  if (!parts) throw new Error(`ffmpeg gave no length for ${file}.`);
+  const [, hours, minutes, seconds] = parts.map(Number);
+  return hours * 3600 + minutes * 60 + seconds;
 }
 
 const usageOf = (usage: {

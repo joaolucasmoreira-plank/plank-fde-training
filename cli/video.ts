@@ -6,8 +6,8 @@
 //
 // Like pnpm scrape, it loads .env.local with Node's --env-file-if-exists and
 // runs with the react-server condition, so src/lib/config.ts's `server-only`
-// import loads its empty build. It runs the installed ffmpeg and ffprobe,
-// and looks at frames on claude-haiku-5-5 with ANTHROPIC_API_KEY.
+// import loads its empty build. It runs the ffmpeg that ships with the app
+// (ffmpeg-static), and looks at frames on claude-haiku-5-5 with ANTHROPIC_API_KEY.
 
 import { agentModel } from "../src/lib/investigate.ts";
 import { printable } from "./commands.ts";

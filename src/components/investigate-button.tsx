@@ -1,10 +1,9 @@
 "use client";
 
-import { Loader2, Search } from "lucide-react";
+import { Search } from "lucide-react";
 import { useActionState } from "react";
-import { useFormStatus } from "react-dom";
 
-import { Button } from "@/components/ui/button";
+import { PendingButton } from "@/components/pending-button";
 import type { InvestigateState } from "@/lib/requests/actions";
 
 /**
@@ -12,21 +11,11 @@ import type { InvestigateState } from "@/lib/requests/actions";
  * spinner and "Investigating…".
  */
 export function InvestigateButton() {
-  const { pending } = useFormStatus();
   return (
-    <Button type="submit" variant="outline" disabled={pending}>
-      {pending ? (
-        <>
-          <Loader2 aria-hidden className="animate-spin" />
-          Investigating…
-        </>
-      ) : (
-        <>
-          <Search aria-hidden />
-          Investigate
-        </>
-      )}
-    </Button>
+    <PendingButton variant="outline" busy="Investigating…">
+      <Search aria-hidden />
+      Investigate
+    </PendingButton>
   );
 }
 

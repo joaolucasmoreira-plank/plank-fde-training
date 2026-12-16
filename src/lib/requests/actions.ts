@@ -1,5 +1,9 @@
 "use server";
 
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+
 import { refresh } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
@@ -12,11 +16,21 @@ import { investigate, pageInvestigationTime } from "@/lib/investigate";
 import {
   investigationLimit,
   minutesToWait,
+  recordingLimit,
   requestCreationLimit,
   takeRateLimit,
 } from "@/lib/rate-limit";
 import { costOf } from "@/lib/providers";
+import { getRecording, saveRecording } from "@/lib/recordings";
+import { maxRecordingBytes } from "@/lib/recording-size";
 import { investigationQuestion, saveReport } from "@/lib/reports";
+import {
+  askRecording,
+  describeFrames,
+  duration,
+  extractFrames,
+  summarize,
+} from "@/lib/video";
 
 import { requestInputSchema, statuses, type Status } from "./model";
 import {
@@ -293,4 +307,138 @@ export async function investigateRequest(
   }
   refresh();
   return {};
+}
+
+export type AttachRecordingState = {
+  /** Why the last recording wasn't attached. */
+  error?: string;
+};
+
+/**
+ * Reads a video uploaded from a request's page and saves what it shows: a
+ * note on each frame and the timeline merged from them, never the video.
+ * Meant to be bound to the request's id for the Recordings section's form,
+ * whose file field is `recording`. Counts against the recording limit
+ * before ffmpeg or any model runs. The upload is written to a temporary
+ * folder for ffmpeg to read, and the folder is removed however it ends.
+ */
+export async function attachRecording(
+  id: string,
+  _previous: AttachRecordingState,
+  formData: FormData,
+): Promise<AttachRecordingState> {
+  // The bound id still comes from the browser, so check it.
+  if (!z.uuid().safeParse(id).success) throw new Error("Invalid request id.");
+  const user = await requireUser(`/requests/${id}`);
+
+  const file = formData.get("recording");
+  if (!(file instanceof File) || file.size === 0) {
+    return { error: "Choose a video to attach." };
+  }
+  if (file.size > maxRecordingBytes) {
+    return { error: "That recording is over 4 MB. Attach a shorter one." };
+  }
+
+  let dir: string | undefined;
+  try {
+    const limit = await takeRateLimit(recordingLimit, user.email);
+    if (!limit.allowed) {
+      return {
+        error: `You've attached too many recordings. Try again in ${minutesToWait(limit.retryAfter)}.`,
+      };
+    }
+
+    const request = await getRequest(id);
+    if (!request) return { error: "This request no longer exists." };
+
+    dir = await mkdtemp(path.join(tmpdir(), "recording-"));
+    // A name of our own, so the uploaded one never reaches the file system.
+    const video = path.join(dir, "upload");
+    await writeFile(video, Buffer.from(await file.arrayBuffer()));
+    let read;
+    try {
+      read = await Promise.all([extractFrames(video), duration(video)]);
+    } catch (error) {
+      console.error(
+        `ffmpeg couldn't read a recording on ${id}:`,
+        reasonOf(error),
+      );
+      return { error: "WorkBot couldn't read this file as a video." };
+    }
+    const [frames, length] = read;
+
+    const model = chatModel("small");
+    const scenes = await describeFrames(frames, model, []);
+    const summary = await summarize(scenes, model, []);
+    // Some browser recordings don't store their length: the last frame's
+    // time is the closest the frames tell.
+    const seconds = length ?? frames[frames.length - 1].at;
+
+    await saveRecording(id, {
+      name: file.name.trim().slice(0, 200) || "Recording",
+      seconds,
+      scenes,
+      summary,
+    });
+    await track("recording_attached", {
+      ...requestProperties(request),
+      seconds,
+    });
+  } catch (error) {
+    console.error(`Attaching a recording to ${id} failed:`, reasonOf(error));
+    return { error: "WorkBot couldn't read the recording. Try again." };
+  } finally {
+    if (dir) await rm(dir, { recursive: true, force: true });
+  }
+  refresh();
+  return {};
+}
+
+export type AskRecordingState = {
+  question?: string;
+  answer?: string;
+  error?: string;
+};
+
+const questionSchema = z.string().trim().min(1).max(500);
+
+/**
+ * Answers a question about a recording from its saved frame notes, in one
+ * text call, without the video. Meant to be bound to the recording's id for
+ * its question box, whose field is `question`.
+ */
+export async function askAboutRecording(
+  recordingId: string,
+  _previous: AskRecordingState,
+  formData: FormData,
+): Promise<AskRecordingState> {
+  if (!z.uuid().safeParse(recordingId).success) {
+    throw new Error("Invalid recording id.");
+  }
+  await requireUser("/requests");
+
+  const question = questionSchema.safeParse(formData.get("question"));
+  if (!question.success) {
+    return { error: "Ask a question of up to 500 characters." };
+  }
+  try {
+    const recording = await getRecording(recordingId);
+    if (!recording) return { error: "This recording no longer exists." };
+    const answer = await askRecording(
+      recording.scenes,
+      question.data,
+      chatModel("small"),
+      [],
+    );
+    return { question: question.data, answer };
+  } catch (error) {
+    console.error(
+      `Asking about recording ${recordingId} failed:`,
+      reasonOf(error),
+    );
+    return {
+      question: question.data,
+      error: "WorkBot couldn't answer. Try again.",
+    };
+  }
 }

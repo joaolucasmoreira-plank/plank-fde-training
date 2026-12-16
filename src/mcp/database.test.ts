@@ -218,7 +218,7 @@ describe("the database MCP server", () => {
 
       expect(isError).toBe(true);
       expect(text).toContain(
-        "The tables are: chunks, memories, memory_resets, notes, rate_limits, reports, requests.",
+        "The tables are: chunks, memories, memory_resets, notes, rate_limits, recordings, reports, requests.",
       );
       expect(await query("select id from requests")).toHaveLength(1);
     });
@@ -240,6 +240,7 @@ describe("the database MCP server", () => {
         "memory_resets",
         "notes",
         "rate_limits",
+        "recordings",
         "reports",
         "requests",
       ]);
