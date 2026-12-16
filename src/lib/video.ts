@@ -10,7 +10,12 @@
 import { spawn } from "node:child_process";
 import { stat } from "node:fs/promises";
 
-import { generateText, Output, type LanguageModel } from "ai";
+import {
+  generateText,
+  NoObjectGeneratedError,
+  Output,
+  type LanguageModel,
+} from "ai";
 import { z } from "zod";
 
 /** One frame: its time in the recording, in seconds, and its PNG bytes. */
@@ -132,7 +137,9 @@ export async function extractFrames(
     "-i",
     file,
     "-vf",
-    `fps=1/${every},scale=w='min(${maxFrameWidth},iw)':h=-2`,
+    // round=up takes the first picture at or after each time, so the frame
+    // said to be at 0:02 is the one shown at 0:02, not the nearest one.
+    `fps=1/${every}:round=up,scale=w='min(${maxFrameWidth},iw)':h=-2`,
     "-frames:v",
     String(limit),
     "-f",
@@ -171,12 +178,34 @@ export async function duration(file: string): Promise<number | null> {
   return seconds;
 }
 
-const usageOf = (answer: {
-  usage: { inputTokens?: number; outputTokens?: number };
+const usageOf = (usage: {
+  inputTokens?: number;
+  outputTokens?: number;
 }): Usage => ({
-  inputTokens: answer.usage.inputTokens ?? 0,
-  outputTokens: answer.usage.outputTokens ?? 0,
+  inputTokens: usage.inputTokens ?? 0,
+  outputTokens: usage.outputTokens ?? 0,
 });
+
+/**
+ * Waits for a model call, its tokens joining `spent` as it answers, even
+ * when its answer isn't the object asked for, since that call is paid for
+ * too.
+ */
+async function counted<T extends { usage: Parameters<typeof usageOf>[0] }>(
+  spent: Usage[],
+  pending: Promise<T>,
+): Promise<T> {
+  try {
+    const answer = await pending;
+    spent.push(usageOf(answer.usage));
+    return answer;
+  } catch (error) {
+    if (NoObjectGeneratedError.isInstance(error) && error.usage) {
+      spent.push(usageOf(error.usage));
+    }
+    throw error;
+  }
+}
 
 const Note = z.string().trim().min(1).max(500);
 
@@ -207,30 +236,32 @@ export async function describeFrames(
   const scenes: Scene[] = [];
   for (let i = 0; i < frames.length; i += batch) {
     const group = frames.slice(i, i + batch);
-    const answer = await generateText({
-      model,
-      instructions: describeInstructions,
-      messages: [
-        {
-          role: "user",
-          content: group.flatMap((frame) => [
-            {
-              type: "text" as const,
-              text: `Frame at ${clock(frame.at)} (${frame.at} seconds):`,
-            },
-            {
-              type: "file" as const,
-              mediaType: "image/png",
-              data: frame.png,
-            },
-          ]),
-        },
-      ],
-      output: Output.object({ schema: Notes }),
-      maxOutputTokens: 300 * group.length,
-      abortSignal: AbortSignal.timeout(modelTimeoutMs),
-    });
-    spent.push(usageOf(answer));
+    const answer = await counted(
+      spent,
+      generateText({
+        model,
+        instructions: describeInstructions,
+        messages: [
+          {
+            role: "user",
+            content: group.flatMap((frame) => [
+              {
+                type: "text" as const,
+                text: `Frame at ${clock(frame.at)} (${frame.at} seconds):`,
+              },
+              {
+                type: "file" as const,
+                mediaType: "image/png",
+                data: frame.png,
+              },
+            ]),
+          },
+        ],
+        output: Output.object({ schema: Notes }),
+        maxOutputTokens: 300 * group.length,
+        abortSignal: AbortSignal.timeout(modelTimeoutMs),
+      }),
+    );
     const notes = answer.output.notes;
     if (
       notes.length !== group.length ||
@@ -277,15 +308,17 @@ export async function summarize(
   model: LanguageModel,
   spent: Usage[],
 ): Promise<Span[]> {
-  const answer = await generateText({
-    model,
-    instructions: summarizeInstructions,
-    prompt: noteLines(scenes),
-    output: Output.object({ schema: Timeline }),
-    maxOutputTokens: 4_000,
-    abortSignal: AbortSignal.timeout(modelTimeoutMs),
-  });
-  spent.push(usageOf(answer));
+  const answer = await counted(
+    spent,
+    generateText({
+      model,
+      instructions: summarizeInstructions,
+      prompt: noteLines(scenes),
+      output: Output.object({ schema: Timeline }),
+      maxOutputTokens: 4_000,
+      abortSignal: AbortSignal.timeout(modelTimeoutMs),
+    }),
+  );
   const timeline = answer.output.spans;
   const times = scenes.map((scene) => scene.at);
   let next = 0;
@@ -313,14 +346,16 @@ export async function askRecording(
   model: LanguageModel,
   spent: Usage[],
 ): Promise<string> {
-  const answer = await generateText({
-    model,
-    instructions: askInstructions,
-    prompt: `Notes:\n${noteLines(scenes)}\n\nQuestion: ${question}`,
-    maxOutputTokens: 1_000,
-    abortSignal: AbortSignal.timeout(modelTimeoutMs),
-  });
-  spent.push(usageOf(answer));
+  const answer = await counted(
+    spent,
+    generateText({
+      model,
+      instructions: askInstructions,
+      prompt: `Notes:\n${noteLines(scenes)}\n\nQuestion: ${question}`,
+      maxOutputTokens: 1_000,
+      abortSignal: AbortSignal.timeout(modelTimeoutMs),
+    }),
+  );
   const text = answer.text.trim();
   if (text === "") throw new Error("The model gave an empty answer.");
   return text;

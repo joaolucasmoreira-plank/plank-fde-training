@@ -95,6 +95,33 @@ describe("extractFrames", () => {
     expect(widthOf(narrow.png)).toBe(320);
   });
 
+  it("takes the picture shown at each frame's time", async () => {
+    // A 10-frame-a-second pattern changes every tenth of a second, so a
+    // frame from 0.9 s instead of 0 s doesn't match.
+    const file = pattern("timed.mp4", 5, 320);
+
+    const frames = await extractFrames(file, { every: 2 });
+
+    for (const frame of frames) {
+      const shown = execFileSync("ffmpeg", [
+        "-v",
+        "error",
+        "-i",
+        file,
+        "-ss",
+        String(frame.at),
+        "-frames:v",
+        "1",
+        "-f",
+        "image2pipe",
+        "-c:v",
+        "png",
+        "pipe:1",
+      ]);
+      expect(frame.png.equals(shown), `frame at ${frame.at} s`).toBe(true);
+    }
+  });
+
   it("stops at the frame limit", async () => {
     const frames = await extractFrames(pattern("limit.mp4", 5, 320), {
       every: 1,
@@ -207,6 +234,15 @@ describe("describeFrames", () => {
     expect(spent).toEqual(
       Array(3).fill({ inputTokens: 100, outputTokens: 10 }),
     );
+  });
+
+  it("counts a call whose answer isn't the notes asked for", async () => {
+    const spent: Usage[] = [];
+
+    await expect(
+      describeFrames(frames.slice(0, 1), scripted(["not JSON"]), spent),
+    ).rejects.toThrow();
+    expect(spent).toEqual([{ inputTokens: 100, outputTokens: 10 }]);
   });
 
   it("sends 8 frames a call by default", async () => {
