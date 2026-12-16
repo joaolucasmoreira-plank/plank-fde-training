@@ -929,6 +929,25 @@ describe("browse_site's fallbacks", () => {
     expect(second.calls).toContain("close");
   });
 
+  it.each([
+    ["click", { action: "click", x: 1, y: 1 }],
+    ["key press", { action: "press", key: "Enter" }],
+    ["typed line break", { action: "type", text: "INV-4411\n" }],
+  ])("doesn't retry after a %s", async (_, action) => {
+    const first = crashing();
+
+    const { told, launched } = await browsing(
+      [step(action)],
+      [first, fakeBrowser()],
+    );
+
+    expect(launched()).toBe(1);
+    expect(told(1)).toContain(
+      "The browser could not finish (failed: Target page crashed). The page's text instead:",
+    );
+    expect(first.calls).toContain("close");
+  });
+
   it("says so when the page can't be read either, and won't cite it", async () => {
     const broken = vi.fn(async () => {
       throw new Error("no route");
@@ -946,10 +965,13 @@ describe("browse_site's fallbacks", () => {
     expect(result.findings).toEqual([]);
   });
 
-  it("won't cite a page that has no text", async () => {
+  it.each([
+    ["has no text", '<div id="root"></div>'],
+    ["is cut before any text", `<script>${"x".repeat(600_000)}</script>`],
+  ])("won't cite a page that %s", async (_, html) => {
     const empty = vi.fn(
       async () =>
-        new Response('<div id="root"></div>', {
+        new Response(html, {
           headers: { "content-type": "text/html" },
         }),
     ) as unknown as typeof fetch;

@@ -123,6 +123,8 @@ export type BrowseOptions = {
   /** Steps before the run stops; defaultMaxSteps by default. */
   maxSteps?: number;
   on?: {
+    /** Called with an action before the browser runs it. */
+    act?: (action: Action) => void;
     /** Called after each step, as it happens. */
     step?: (step: BrowseStep) => void;
     /**
@@ -354,6 +356,7 @@ export async function browse(
     };
     if (noAnswer !== undefined) step.error = noAnswer;
     if (action !== undefined) {
+      options.on?.act?.(action);
       const error = await untilAborted(run(browser, action), signal);
       if (error !== undefined) step.error = error;
       // Give a click or key press time to start a load before the next screenshot.

@@ -189,7 +189,7 @@ const none = (): Usage => ({
   calls: 0,
 });
 
-/** A browse_site run that threw twice. */
+/** A browse_site run that threw and can't, or couldn't, be retried. */
 type Failed = { outcome: "failed"; result: string };
 
 const reason = (error: unknown) =>
@@ -672,6 +672,8 @@ function webSpecialistTools(
             ? AbortSignal.any([signal, budget.signal])
             : budget.signal;
           let steps = 0;
+          // Whether an action may have sent something, such as a form.
+          let acted = false;
           const once = async () => {
             stop.throwIfAborted();
             const launching = browser(url);
@@ -685,6 +687,13 @@ function webSpecialistTools(
                   // Billed call by call, so an attempt that throws midway
                   // is on the bill too.
                   spend: browsed,
+                  // Set before the action runs: the run can throw right after.
+                  act: (action) => {
+                    acted ||=
+                      action.action === "click" ||
+                      action.action === "press" ||
+                      (action.action === "type" && /[\r\n]/.test(action.text));
+                  },
                   step: (step) => {
                     steps += 1;
                     team.log({
@@ -714,6 +723,9 @@ function webSpecialistTools(
             result = await once()
               .catch((error) => {
                 again(error);
+                // A new run knows nothing of the first, so it could send
+                // the same form twice.
+                if (acted) throw error;
                 return once();
               })
               .catch((error): Failed => {
@@ -737,7 +749,8 @@ function webSpecialistTools(
           try {
             const text = await readPage(link, { signal, fetch });
             // Such as a page that only JavaScript fills: nothing to cite.
-            if (text.trim() === "") throw new Error("the page has no text");
+            if (text.replace("[The page was cut short.]", "").trim() === "")
+              throw new Error("the page has no text");
             team.read.add(link);
             return `${couldNot} The page's text instead:\n\n${text}`;
           } catch (error) {
