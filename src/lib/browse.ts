@@ -122,8 +122,15 @@ export type BrowseResult = {
 export type BrowseOptions = {
   /** Steps before the run stops; defaultMaxSteps by default. */
   maxSteps?: number;
-  /** Called after each step, as it happens. */
-  on?: (step: BrowseStep) => void;
+  on?: {
+    /** Called after each step, as it happens. */
+    step?: (step: BrowseStep) => void;
+    /**
+     * Called with each model call's tokens as soon as it answers, before its
+     * action runs, so a run that throws later has still reported them.
+     */
+    spend?: (used: { inputTokens: number; outputTokens: number }) => void;
+  };
   signal?: AbortSignal;
   /** Milliseconds the model has to answer a step; stepTimeoutMs by default. */
   stepTimeoutMs?: number;
@@ -335,6 +342,9 @@ export async function browse(
     inputTokens += stepIn;
     outputTokens += stepOut;
     startError = undefined;
+    if (stepIn > 0 || stepOut > 0) {
+      options.on?.spend?.({ inputTokens: stepIn, outputTokens: stepOut });
+    }
 
     const step: BrowseStep = {
       number,
@@ -356,7 +366,7 @@ export async function browse(
       }
     }
     steps.push(step);
-    options.on?.(step);
+    options.on?.step?.(step);
 
     if (action?.action === "done") return end("done", action.result);
     if (action?.action === "give_up") return end("gave_up", action.reason);

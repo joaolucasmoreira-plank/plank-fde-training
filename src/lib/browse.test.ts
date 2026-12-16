@@ -240,7 +240,7 @@ describe("browse", () => {
     const seen: string[] = [];
 
     const result = await browse(goal, start, model, browser, {
-      on: (step) => seen.push(describeStep(step)),
+      on: { step: (step) => seen.push(describeStep(step)) },
     });
 
     expect(result.outcome).toBe("done");
@@ -307,6 +307,31 @@ describe("browse", () => {
     expect(result.result).toBe("The portal has no such invoice.");
     expect(result.steps).toHaveLength(2);
     expect(actions()).toEqual(["click 280,149", "wait 500"]);
+  });
+
+  it("reports each call's tokens before its action, even when the run throws later", async () => {
+    const { browser } = fakeBrowser();
+    let shots = 0;
+    browser.screenshot = async () => {
+      if (++shots > 2) throw new Error("crashed");
+      return Buffer.from("png");
+    };
+    const spent: object[] = [];
+
+    await expect(
+      browse(
+        goal,
+        start,
+        scriptedModel(["not an action", portalRun[0]]),
+        browser,
+        {
+          on: { spend: (used) => spent.push(used) },
+        },
+      ),
+    ).rejects.toThrow("crashed");
+
+    const used = { inputTokens: 1_500, outputTokens: 40 };
+    expect(spent).toEqual([used, used]);
   });
 
   it("stops at the step limit, calling the model once a step", async () => {

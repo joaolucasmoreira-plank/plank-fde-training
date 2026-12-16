@@ -10,6 +10,7 @@ import {
   investigationLimits,
   knowledgePrompt,
   specialistAnswer,
+  searchFallbackPrompt,
   specialistLimits,
   specialistTask,
   webPrompt,
@@ -814,6 +815,207 @@ describe("browse_site's dollar limit", () => {
     ]);
     expect(small.doGenerateCalls).toHaveLength(2);
     expect(result.costs.web.dollars).toBeCloseTo(0.21, 3);
+  });
+});
+
+describe("browse_site's fallbacks", () => {
+  const portal = "https://portal.example/invoices";
+  const asks = { url: portal, task: "Find the status of INV-4411." };
+  const answer = (action: object) =>
+    say(JSON.stringify({ action: { why: "Look.", ...action } }));
+  const step = (action: object) => reply(answer(action));
+  const giveUp = step({ action: "give_up", reason: "No search box." });
+  const done = step({ action: "done", result: "Paid." });
+  const scroll = step({ action: "scroll", dx: 0, dy: 300 });
+  const page = vi.fn(
+    async () =>
+      new Response("<p>INV-4411 is pending.</p>", {
+        headers: { "content-type": "text/html" },
+      }),
+  ) as unknown as typeof fetch;
+
+  /** A browser whose second screenshot throws. */
+  const crashing = () => {
+    const fake = fakeBrowser();
+    let shots = 0;
+    fake.browser.screenshot = async () => {
+      if (++shots > 1) throw new Error("Target page crashed");
+      return Buffer.from("png");
+    };
+    return fake;
+  };
+
+  /** Runs one web specialist call that browses, and gives what browse_site told it. */
+  async function browsing(
+    steps: Generate[],
+    browsers: ReturnType<typeof fakeBrowser>[],
+    options: {
+      fetch?: typeof fetch;
+      then?: Generate;
+      calls?: ReturnType<typeof call>[];
+    } = {},
+  ) {
+    const small = specialists({
+      web: [
+        reply(...(options.calls ?? [call("w1", "browse_site", asks)])),
+        ...(options.then ? [options.then] : []),
+        reply(say("Read.")),
+      ],
+      browse: steps,
+    });
+    let launched = 0;
+    const result = await investigate(
+      `Is the invoice on ${portal} paid?`,
+      {
+        analyst: analyst(
+          reply(call("a1", "ask_web", { request: "Check INV-4411." })),
+          reply(say("Done.")),
+        ),
+        specialist: small,
+      },
+      {
+        ...noWeb,
+        fetch: options.fetch ?? page,
+        browser: async () =>
+          browsers[Math.min(launched++, browsers.length - 1)].browser,
+      },
+    );
+    const web = small.doGenerateCalls.filter((options) =>
+      toolNames(options).includes("read_url"),
+    );
+    const told = (index: number) =>
+      String(resultsIn(web[index])[0].output.value);
+    return { result, told, launched: () => launched, web };
+  }
+
+  it("gives the page's text when the agent gives up", async () => {
+    const fake = fakeBrowser();
+
+    const { told } = await browsing([giveUp], [fake]);
+
+    expect(told(1)).toBe(
+      "The browser could not finish (gave_up: No search box.). The page's text instead:\n\nINV-4411 is pending.",
+    );
+    expect(fake.calls).toEqual([`goto ${portal}`, "close"]);
+  });
+
+  it("launches a browser that threw again, and bills both attempts", async () => {
+    const first = crashing();
+    const second = fakeBrowser();
+
+    const { result, told, launched } = await browsing(
+      [scroll, done],
+      [first, second],
+    );
+
+    expect(launched()).toBe(2);
+    expect(told(1)).toBe("Paid.");
+    expect(result.costs.web.calls).toBe(4);
+    expect(first.calls).toContain("close");
+    expect(second.calls).toContain("close");
+  });
+
+  it("reports failed with the page's text when the browser throws twice", async () => {
+    const first = crashing();
+    const second = crashing();
+
+    const { told, launched } = await browsing([scroll], [first, second]);
+
+    expect(launched()).toBe(2);
+    expect(told(1)).toContain(
+      "The browser could not finish (failed: Target page crashed). The page's text instead:",
+    );
+    expect(first.calls).toContain("close");
+    expect(second.calls).toContain("close");
+  });
+
+  it("says so when the page can't be read either, and won't cite it", async () => {
+    const broken = vi.fn(async () => {
+      throw new Error("no route");
+    }) as unknown as typeof fetch;
+
+    const { result, told } = await browsing([giveUp], [fakeBrowser()], {
+      fetch: broken,
+      then: reply(
+        call("w2", "save_finding", { text: "Pending.", source: portal }),
+      ),
+    });
+
+    expect(told(1)).toContain("The page's text couldn't be read either:");
+    expect(told(2)).toContain("The source must be");
+    expect(result.findings).toEqual([]);
+  });
+
+  it("won't cite a page that has no text", async () => {
+    const empty = vi.fn(
+      async () =>
+        new Response('<div id="root"></div>', {
+          headers: { "content-type": "text/html" },
+        }),
+    ) as unknown as typeof fetch;
+
+    const { told } = await browsing([giveUp], [fakeBrowser()], {
+      fetch: empty,
+      then: reply(
+        call("w2", "save_finding", { text: "Pending.", source: portal }),
+      ),
+    });
+
+    expect(told(1)).toContain("couldn't be read either: the page has no text");
+    expect(told(2)).toContain("The source must be");
+  });
+
+  it("opens no browser again once the dollars are spent", async () => {
+    // $0.21 a step: over the specialist call's $0.20.
+    const { result, launched, web } = await browsing(
+      [
+        withTokens(
+          tokens(0, 420_000),
+          answer({ action: "scroll", dx: 0, dy: 300 }),
+        ),
+      ],
+      [crashing()],
+      {
+        calls: [
+          call("w1", "browse_site", asks),
+          call("w2", "browse_site", asks),
+        ],
+      },
+    );
+
+    // Neither a retry of the first call nor a browser for the second.
+    expect(launched()).toBe(1);
+    expect(web).toHaveLength(1);
+    expect(labels(result.log)).toContain("web finish dollars");
+  });
+
+  it("stops a browser run after 8 steps", async () => {
+    const { result, told } = await browsing([scroll], [fakeBrowser()]);
+
+    expect(result.log.filter(({ kind }) => kind === "browse")).toHaveLength(8);
+    expect(told(1)).toContain("(stopped: Stopped after 8 steps)");
+  });
+
+  it("mentions searching for another page only with a search key", async () => {
+    for (const braveSearchApiKey of [null, "test-key"]) {
+      const small = specialists({ web: [reply(say("Nothing."))] });
+      await investigate(
+        `Read ${portal}`,
+        {
+          analyst: analyst(
+            reply(call("a1", "ask_web", { request: "Read it." })),
+            reply(say("Done.")),
+          ),
+          specialist: small,
+        },
+        { ...noWeb, braveSearchApiKey },
+      );
+
+      const system = JSON.stringify(small.doGenerateCalls[0].prompt[0]);
+      expect(system.includes(searchFallbackPrompt)).toBe(
+        braveSearchApiKey !== null,
+      );
+    }
   });
 });
 

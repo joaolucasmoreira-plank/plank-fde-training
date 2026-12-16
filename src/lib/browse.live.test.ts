@@ -31,7 +31,7 @@ describe.skipIf(!hasChrome)("browse on the legacy invoice portal", () => {
         local.url,
         agentModel("claude-haiku-5-5"),
         browser,
-        { on: (step) => console.log(describeStep(step)) },
+        { on: { step: (step) => console.log(describeStep(step)) } },
       );
 
       expect(result.outcome).toBe("done");
