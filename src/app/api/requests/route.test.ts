@@ -68,7 +68,7 @@ const valid = {
 };
 
 beforeEach(async () => {
-  await query("truncate requests");
+  await query("truncate requests cascade");
   await query("truncate rate_limits");
   vi.mocked(currentUser).mockResolvedValue(ana);
   track.mockClear();

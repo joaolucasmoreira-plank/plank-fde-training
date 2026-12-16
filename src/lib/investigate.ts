@@ -45,6 +45,12 @@ export const investigationLimits: AgentLimits = {
 };
 
 /**
+ * How long the analyst may run from a request's page (src/lib/requests/actions.ts):
+ * under the page's maxDuration of 300 seconds, with time left to save the report.
+ */
+export const pageInvestigationTime = 240_000;
+
+/**
  * Each specialist call's limits: 8 steps, $0.20 or what's left of the run's
  * dollars when that's less, and 90 seconds or what's left of the analyst's
  * time when that's less.

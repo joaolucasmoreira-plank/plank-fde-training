@@ -142,7 +142,7 @@ export function chatAvailable(apiKey = config.anthropicApiKey): boolean {
  * for replies, or with "small" the provider's smallest (the first in its
  * list), for cheap side work such as picking out what to remember.
  */
-export function chatModel(size?: "small"): LanguageModel {
+export function chatModel(size?: "small"): Exclude<LanguageModel, string> {
   const id = size === "small" ? anthropicModels[0].id : config.chatModel;
   return createAnthropic({ apiKey: config.anthropicApiKey })(id);
 }

@@ -21,7 +21,7 @@ const valid = {
 };
 
 beforeEach(async () => {
-  await query("truncate requests");
+  await query("truncate requests cascade");
 });
 
 describe("createRequest", () => {

@@ -22,6 +22,8 @@ export type Events = {
   request_status_changed: RequestProperties;
   /** As the request was when it was deleted. */
   request_deleted: RequestProperties;
+  /** An investigation run from the request's page, and what it cost. */
+  request_investigated: RequestProperties & { dollars: number };
 };
 
 /**

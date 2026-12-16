@@ -4,9 +4,16 @@ import { connection } from "next/server";
 import { Suspense } from "react";
 
 import { RequestDetail } from "@/components/request-detail";
+import { RequestResearch } from "@/components/request-research";
 import { requestProperties, Track } from "@/lib/analytics";
 import { currentUser, requireUser } from "@/lib/auth";
+import { latestReport } from "@/lib/reports";
 import { getRequest } from "@/lib/requests/store";
+
+// The Research section's investigation runs as a Server Action on this page:
+// the analyst stops after 240 seconds (pageInvestigationTime), and the report
+// is saved before this limit.
+export const maxDuration = 300;
 
 export async function generateMetadata({
   params,
@@ -21,8 +28,8 @@ export async function generateMetadata({
 }
 
 /**
- * Reads the store on every visit, so a new request opens straight away.
- * An unknown id renders the not-found page.
+ * Reads the store on every visit, so a new request opens straight away,
+ * with its latest research report. An unknown id renders the not-found page.
  */
 async function RequestContent({
   params,
@@ -32,11 +39,15 @@ async function RequestContent({
   const { id } = await params;
   await requireUser(`/requests/${encodeURIComponent(id)}`);
   await connection();
-  const request = await getRequest(id);
+  const [request, report] = await Promise.all([
+    getRequest(id),
+    latestReport(id),
+  ]);
   if (!request) notFound();
   return (
     <>
       <RequestDetail request={request} />
+      <RequestResearch requestId={request.id} report={report} />
       <Track event="request_viewed" properties={requestProperties(request)} />
     </>
   );

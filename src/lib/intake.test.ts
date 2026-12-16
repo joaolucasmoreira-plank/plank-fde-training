@@ -49,7 +49,7 @@ function downModel() {
 }
 
 beforeEach(async () => {
-  await query("truncate requests");
+  await query("truncate requests cascade");
   vi.spyOn(console, "error").mockImplementation(() => {});
 });
 

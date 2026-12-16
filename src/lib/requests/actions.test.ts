@@ -2,12 +2,19 @@ import type { User } from "@/lib/auth";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { query } from "@/lib/db";
+import {
+  investigate,
+  pageInvestigationTime,
+  type Investigation,
+} from "@/lib/investigate";
 import { takeRateLimit } from "@/lib/rate-limit";
+import { latestReport, saveReport } from "@/lib/reports";
 
 import {
   changeStatus,
   deleteRequest,
   editRequest,
+  investigateRequest,
   submitRequest,
 } from "./actions";
 import type { Status } from "./model";
@@ -54,6 +61,20 @@ vi.mock("./store", async (importOriginal) => {
     updateRequest: vi.fn(actual.updateRequest),
   };
 });
+// No model runs: each test says what the investigation gives back.
+vi.mock("@/lib/investigate", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/investigate")>()),
+  investigate: vi.fn(),
+}));
+vi.mock("@/lib/chat", () => ({
+  chatModel: (size?: "small") => ({ modelId: size ?? "configured" }),
+}));
+vi.mock("@/lib/reports", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/reports")>();
+  return { ...actual, saveReport: vi.fn(actual.saveReport) };
+});
+vi.mock("next/server", () => ({ connection: async () => {} }));
+
 vi.mock("@/lib/rate-limit", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/rate-limit")>();
   return { ...actual, takeRateLimit: vi.fn(actual.takeRateLimit) };
@@ -80,7 +101,7 @@ const valid = {
 };
 
 beforeEach(async () => {
-  await query("truncate requests");
+  await query("truncate requests cascade");
   await query("truncate rate_limits");
   redirect.mockClear();
   refresh.mockClear();
@@ -89,6 +110,8 @@ beforeEach(async () => {
   vi.mocked(createRequest).mockClear();
   vi.mocked(updateRequest).mockClear();
   vi.mocked(takeRateLimit).mockClear();
+  vi.mocked(investigate).mockReset();
+  vi.mocked(saveReport).mockClear();
 });
 
 describe("signed out", () => {
@@ -559,5 +582,174 @@ describe("deleteRequest", () => {
 
     expect(redirect).not.toHaveBeenCalled();
     expect(await listRequests()).toHaveLength(1);
+  });
+});
+
+describe("investigateRequest", () => {
+  const finding = { text: "Refunds take 5 days.", source: "customer-refunds" };
+
+  /** What investigate gives back: a report with one finding, for $0.0234. */
+  function investigation(text = "The report."): Investigation {
+    const usage = { inputTokens: 1, outputTokens: 1, dollars: 0, calls: 1 };
+    return {
+      text,
+      stopped: "done",
+      report: text,
+      findings: [finding],
+      log: [],
+      costs: { analyst: usage, knowledge: usage, web: usage },
+      total: { ...usage, dollars: 0.0234 },
+    } as Investigation;
+  }
+
+  it("investigates the title and details, saves the report, tracks its cost and refreshes the page", async () => {
+    const request = await createRequest(valid);
+    vi.mocked(investigate).mockResolvedValueOnce(investigation());
+
+    expect(await investigateRequest(request.id)).toEqual({});
+
+    expect(investigate).toHaveBeenCalledWith(
+      "Badge printer out of labels\n\nThe printer at reception reports a feed error.",
+      { analyst: { modelId: "configured" }, specialist: { modelId: "small" } },
+      { limits: { time: pageInvestigationTime } },
+    );
+    expect(await latestReport(request.id)).toMatchObject({
+      report: "The report.",
+      findings: [finding],
+      dollars: 0.0234,
+    });
+    expect(track).toHaveBeenCalledWith("request_investigated", {
+      requestId: request.id,
+      team: "it",
+      priority: "high",
+      status: "open",
+      dollars: 0.0234,
+    });
+    expect(refresh).toHaveBeenCalledOnce();
+  });
+
+  it("stops the analyst within the page's maxDuration", () => {
+    expect(pageInvestigationTime).toBe(240_000);
+  });
+
+  it("saves a new report on each run, the latest one shown", async () => {
+    const request = await createRequest(valid);
+    vi.mocked(investigate)
+      .mockResolvedValueOnce(investigation("First."))
+      .mockResolvedValueOnce(investigation("Second."));
+
+    await investigateRequest(request.id);
+    await investigateRequest(request.id);
+
+    expect((await latestReport(request.id))?.report).toBe("Second.");
+    expect(await query("select 1 from reports")).toHaveLength(2);
+  });
+
+  it("keeps the previous report and gives back a message when the investigation fails", async () => {
+    const request = await createRequest(valid);
+    vi.mocked(investigate).mockResolvedValueOnce(investigation("Kept."));
+    await investigateRequest(request.id);
+    refresh.mockClear();
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.mocked(investigate).mockRejectedValueOnce(new Error("overloaded"));
+
+    const state = await investigateRequest(request.id);
+
+    expect(state).toEqual({ error: "The investigation failed. Try again." });
+    expect((await latestReport(request.id))?.report).toBe("Kept.");
+    expect(refresh).not.toHaveBeenCalled();
+    expect(error).toHaveBeenCalled();
+    error.mockRestore();
+  });
+
+  it("keeps the previous report when the analyst stops before writing one, with the cost still tracked", async () => {
+    const request = await createRequest(valid);
+    vi.mocked(investigate).mockResolvedValueOnce(investigation("Kept."));
+    await investigateRequest(request.id);
+    refresh.mockClear();
+    track.mockClear();
+    vi.mocked(investigate).mockResolvedValueOnce({
+      ...investigation(
+        "The investigation stopped (time) before a report was written.",
+      ),
+      stopped: "time",
+      report: undefined,
+    });
+
+    const state = await investigateRequest(request.id);
+
+    expect(state).toEqual({
+      error:
+        "The investigation stopped (time) before it wrote a report. Try again.",
+    });
+    expect((await latestReport(request.id))?.report).toBe("Kept.");
+    expect(track).toHaveBeenCalledWith(
+      "request_investigated",
+      expect.objectContaining({ dollars: 0.0234 }),
+    );
+    expect(refresh).not.toHaveBeenCalled();
+  });
+
+  it("gives back a message when the report can't be saved, with the cost still tracked", async () => {
+    const request = await createRequest(valid);
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.mocked(investigate).mockResolvedValueOnce(investigation());
+    vi.mocked(saveReport).mockRejectedValueOnce(new Error("connection lost"));
+
+    const state = await investigateRequest(request.id);
+
+    expect(state.error).toBe("The investigation failed. Try again.");
+    expect(await latestReport(request.id)).toBeUndefined();
+    expect(track).toHaveBeenCalledWith(
+      "request_investigated",
+      expect.objectContaining({ dollars: 0.0234 }),
+    );
+    error.mockRestore();
+  });
+
+  it("refuses the 6th investigation in 10 minutes without running it", async () => {
+    const request = await createRequest(valid);
+    for (let i = 0; i < 5; i++) {
+      vi.mocked(investigate).mockResolvedValueOnce(investigation());
+      await investigateRequest(request.id);
+    }
+    vi.mocked(investigate).mockClear();
+    track.mockClear();
+
+    const state = await investigateRequest(request.id);
+
+    expect(state.error).toMatch(
+      /^You've run too many investigations\. Try again in \d+ minutes?\.$/,
+    );
+    expect(investigate).not.toHaveBeenCalled();
+    expect(track).not.toHaveBeenCalled();
+  });
+
+  it("gives back a message for a request that no longer exists, running nothing", async () => {
+    const state = await investigateRequest(
+      "5b0c3f1e-6a4d-4a8e-9f2b-1c2d3e4f5a6b",
+    );
+
+    expect(state).toEqual({ error: "This request no longer exists." });
+    expect(investigate).not.toHaveBeenCalled();
+  });
+
+  it("signed out, counts, runs and saves nothing", async () => {
+    const request = await createRequest(valid);
+    signedOut();
+
+    await expect(investigateRequest(request.id)).rejects.toThrow(
+      "NEXT_REDIRECT /sign-in",
+    );
+    expect(takeRateLimit).not.toHaveBeenCalled();
+    expect(investigate).not.toHaveBeenCalled();
+    expect(await latestReport(request.id)).toBeUndefined();
+  });
+
+  it("refuses an id that isn't a uuid before anything else", async () => {
+    await expect(investigateRequest("../admin")).rejects.toThrow(
+      "Invalid request id.",
+    );
+    expect(requireUser).not.toHaveBeenCalled();
   });
 });

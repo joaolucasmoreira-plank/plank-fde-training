@@ -104,7 +104,7 @@ const down = Object.assign(new Error("connect ECONNREFUSED 10.0.0.5:5432"), {
 let model: MockLanguageModelV4;
 
 beforeEach(async () => {
-  await query("truncate requests");
+  await query("truncate requests cascade");
   await query("truncate rate_limits");
   vi.mocked(currentUser).mockResolvedValue(ana);
   vi.mocked(chatAvailable).mockReturnValue(true);
