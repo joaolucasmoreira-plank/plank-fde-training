@@ -1,0 +1,37 @@
+import type { Metadata } from "next";
+import { Suspense } from "react";
+
+import { VoiceLine } from "@/components/voice-line";
+import { requireUser } from "@/lib/auth";
+
+export const metadata: Metadata = {
+  title: "Voice line",
+  description:
+    "Call WorkBot: say what happened, and it files the request for the right team.",
+};
+
+/** The call, once the person is signed in: each turn costs a model call. */
+async function SignedInVoiceLine() {
+  await requireUser("/voice");
+  return <VoiceLine />;
+}
+
+export default function VoicePage() {
+  return (
+    <main className="mx-auto flex w-full max-w-3xl flex-col gap-8 px-6 py-16">
+      <div className="flex flex-col gap-2">
+        <h1 className="text-2xl font-semibold tracking-tight">Voice line</h1>
+        <p className="text-sm text-muted-foreground">
+          Say what happened. WorkBot asks what it needs to know, files the
+          request, and tells you where it went. You can talk over it.
+        </p>
+      </div>
+
+      <Suspense
+        fallback={<p className="text-sm text-muted-foreground">Loading…</p>}
+      >
+        <SignedInVoiceLine />
+      </Suspense>
+    </main>
+  );
+}

@@ -9,6 +9,9 @@ export type VoiceState = "idle" | "listening" | "thinking" | "speaking";
 
 export type Turn = { speaker: "caller" | "workbot"; text: string };
 
+/** The longest turn, in characters, that `POST /api/voice` takes. */
+export const maxTurnLength = 1000;
+
 /** A call: its state, the turns spoken so far and the caller's words so far. */
 export type Voice = {
   state: VoiceState;
