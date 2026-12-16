@@ -4,12 +4,15 @@
 
 import { parseArgs } from "node:util";
 
-import type { AgentToolCall } from "../src/lib/agent.ts";
 import {
   agentModel,
   investigate,
+  investigationModels,
+  type AgentName,
+  type InvestigateModels,
   type InvestigateOptions,
   type Investigation,
+  type LogEntry,
 } from "../src/lib/investigate.ts";
 
 import {
@@ -153,7 +156,7 @@ export const help = `Commands:
   /system                     show the system prompt
   /system <text>              replace the system prompt
   /research <question>        answer from the policies and the web, citing each fact
-  /investigate <question>     run the investigation agent, ending with a report and its findings
+  /investigate <question>     run the research analyst and its specialists, ending with a sourced report and its cost
   /reply <question>           draft a reply through the researcher, writer and safety editor
   /cost                       tokens and dollars so far
   /help                       this list
@@ -179,7 +182,7 @@ export type CommandResult = {
 
 /** What /investigate says on a provider the agent loop can't run. */
 export const investigateOnAnthropic =
-  "/investigate runs on Anthropic. Switch with /model anthropic claude-haiku-5-5";
+  "/investigate runs on Anthropic. Switch with /model anthropic";
 
 /** What /reply says on a provider the pipeline can't run. */
 export const replyOnAnthropic =
@@ -315,41 +318,71 @@ export function runResearch(
   );
 }
 
-/** What the chat shows while an investigation runs. */
-export type InvestigationOutput = {
-  thought(text: string): void;
-  tool(call: AgentToolCall): void;
-};
+/** What the chat shows while an investigation runs: each log entry, as it happens. */
+export type InvestigationOutput = (entry: LogEntry) => void;
 
 /**
- * Investigates a question with the session's model, one of Anthropic's, as
- * runCommand checks, counting each model call in the session's cost as it
- * answers, even when a later one fails. The report stays out of the
- * conversation. Tests pass a model of their own.
+ * Investigates a question with the analyst on Sonnet and the specialists on
+ * Haiku, whatever the session's Anthropic model, as runCommand checks,
+ * counting each model call in the session's cost at its own model's price as
+ * it answers, even when a later one fails. The report stays out of the
+ * conversation. Tests pass models of their own.
  */
 export function runInvestigation(
   question: string,
   session: Session,
   output: InvestigationOutput,
   options: Partial<
-    Pick<InvestigateOptions, "model" | "braveSearchApiKey" | "embedder">
-  > = {},
+    Pick<InvestigateOptions, "braveSearchApiKey" | "embedder" | "browser">
+  > & { models?: InvestigateModels } = {},
 ): Promise<Investigation> {
-  const { provider, model } = session;
-  return investigate(question, {
-    model: agentModel(model.id),
-    ...options,
-    on: {
-      thought: output.thought,
-      tool: output.tool,
-      spend: (usage) => session.record(model, usage, provider.name),
+  const { models, ...rest } = options;
+  const provider = session.provider.name;
+  return investigate(
+    question,
+    models ?? {
+      analyst: agentModel(investigationModels.analyst),
+      specialist: agentModel(investigationModels.specialist),
     },
-  });
+    {
+      ...rest,
+      on: output,
+      onSpend: (id, usage) => {
+        const model = findModel(id);
+        // investigate checks both models have a price before it starts.
+        if (model !== undefined) session.record(model, usage, provider);
+      },
+    },
+  );
 }
 
-/** An investigation's steps, tokens and dollars, said after its report. */
-export function investigationLine({ steps, usage }: Investigation): string {
-  return `${steps} ${steps === 1 ? "step" : "steps"}, ${usage.inputTokens} tokens in, ${usage.outputTokens} out, $${usage.dollars.toFixed(4)}`;
+/** One log entry as the chat shows it, after the name of the agent. */
+export function logLine(entry: LogEntry): string {
+  const who = `${entry.agent}: `;
+  switch (entry.kind) {
+    case "tool":
+      return who + describeCall(entry.call, 160);
+    case "browse":
+      return `${who}browse ${entry.text}`;
+    case "finish":
+      return `${who}finished (${entry.stopped}) after ${entry.steps} ${entry.steps === 1 ? "step" : "steps"}`;
+    default:
+      return who + entry.text;
+  }
+}
+
+const agents: readonly AgentName[] = ["analyst", "knowledge", "web"];
+
+/** An investigation's cost by agent, then its total, said after its report. */
+export function investigationLine({ costs, total }: Investigation): string {
+  const calls = (n: number) => `${n} ${n === 1 ? "call" : "calls"}`;
+  return [
+    ...agents.map(
+      (agent) =>
+        `${agent} ${calls(costs[agent].calls)}, $${costs[agent].dollars.toFixed(4)}`,
+    ),
+    `total ${calls(total.calls)}, ${total.inputTokens} tokens in, ${total.outputTokens} out, $${total.dollars.toFixed(4)}`,
+  ].join("; ");
 }
 
 /**

@@ -10,6 +10,7 @@ import {
   help,
   investigateOnAnthropic,
   investigationLine,
+  logLine,
   parseFlags,
   printable,
   replyLine,
@@ -22,6 +23,10 @@ import {
   traceLine,
 } from "./commands";
 import type { Reply } from "../src/lib/reply";
+
+type Part = Awaited<
+  ReturnType<MockLanguageModelV4["doGenerate"]>
+>["content"][number];
 
 function fakeProvider(
   name: string,
@@ -376,11 +381,11 @@ describe("/investigate", () => {
       output: investigateOnAnthropic,
     });
     expect(investigateOnAnthropic).toBe(
-      "/investigate runs on Anthropic. Switch with /model anthropic claude-haiku-5-5",
+      "/investigate runs on Anthropic. Switch with /model anthropic",
     );
   });
 
-  it("counts every model call in /cost, keeping the run out of the conversation", async () => {
+  it("runs the analyst and the specialist, shows each log entry, and counts every call in /cost at its model's price", async () => {
     const usage = {
       inputTokens: {
         total: 1000,
@@ -390,78 +395,100 @@ describe("/investigate", () => {
       },
       outputTokens: { total: 100, text: 100, reasoning: undefined },
     };
-    const replies = [
-      [
-        { type: "text" as const, text: "Searching." },
-        {
-          type: "tool-call" as const,
-          toolCallId: "c1",
-          toolName: "ls",
-          input: JSON.stringify({ path: "policies" }),
-        },
-      ],
-      [
-        {
-          type: "tool-call" as const,
-          toolCallId: "c2",
-          toolName: "cat",
-          input: JSON.stringify({ path: "policies/customer-refunds" }),
-        },
-        {
-          type: "tool-call" as const,
-          toolCallId: "c3",
-          toolName: "save_finding",
-          input: JSON.stringify({
-            text: "Agents refund up to $200 per order.",
-            source: "customer-refunds",
-          }),
-        },
-      ],
-      [
-        {
-          type: "tool-call" as const,
-          toolCallId: "c4",
-          toolName: "write_report",
-          input: JSON.stringify({ report: "Up to $200." }),
-        },
-      ],
-    ];
-    const model = new MockLanguageModelV4({
-      modelId: "claude-haiku-5-5",
-      doGenerate: async () => ({
-        content: replies.shift()!,
-        finishReason: { unified: "tool-calls", raw: undefined },
-        usage,
-        warnings: [],
-      }),
+    const toolCall = (id: string, toolName: string, input: unknown) => ({
+      type: "tool-call" as const,
+      toolCallId: id,
+      toolName,
+      input: JSON.stringify(input),
     });
+    const scripted = (id: string, replies: Part[][]) =>
+      new MockLanguageModelV4({
+        modelId: id,
+        doGenerate: async () => {
+          const content = replies.shift()!;
+          return {
+            content,
+            finishReason: {
+              unified: content.some(({ type }) => type === "tool-call")
+                ? "tool-calls"
+                : "stop",
+              raw: undefined,
+            },
+            usage,
+            warnings: [],
+          };
+        },
+      });
+    const analyst = scripted("claude-sonnet-5-5", [
+      [
+        { type: "text", text: "Asking the knowledge base." },
+        toolCall("a1", "ask_knowledge_base", { request: "Refund limit?" }),
+      ],
+      [toolCall("a2", "write_report", { report: "Up to $200." })],
+    ]);
+    const specialist = scripted("claude-haiku-5-5", [
+      [toolCall("k1", "cat", { path: "policies/customer-refunds" })],
+      [
+        toolCall("k2", "save_finding", {
+          text: "Agents refund up to $200 per order.",
+          source: "customer-refunds",
+        }),
+      ],
+      [{ type: "text", text: "Up to $200." }],
+    ]);
     const session = new Session({ provider: providers.anthropic });
     const shown: string[] = [];
 
     const result = await runInvestigation(
       "Can I refund $250?",
       session,
+      (entry) => shown.push(logLine(entry)),
       {
-        thought: (text) => shown.push(text),
-        tool: (call) => shown.push(describeCall(call, 160)),
+        models: { analyst, specialist },
+        braveSearchApiKey: null,
+        embedder: undefined,
       },
-      { model, braveSearchApiKey: null, embedder: undefined },
     );
 
-    expect(shown[0]).toBe("Searching.");
-    expect(shown[1]).toBe('ls {"path":"policies"}');
+    expect(shown).toEqual([
+      "analyst: Asking the knowledge base.",
+      'knowledge: cat {"path":"policies/customer-refunds"}',
+      expect.stringMatching(/^knowledge: save_finding /),
+      "knowledge: Up to $200.",
+      "knowledge: finished (answered) after 3 steps",
+      expect.stringMatching(/^analyst: ask_knowledge_base /),
+      expect.stringMatching(/^analyst: write_report /),
+      "analyst: finished (done) after 2 steps",
+    ]);
     expect(result.stopped).toBe("done");
     expect(result.text).toBe(
       "Up to $200.\n\nFindings:\n- Agents refund up to $200 per order. [customer-refunds: Customer refunds (Support, updated 2026-06-30)]",
     );
     expect(session.messages).toEqual([]);
-    // 3 calls, each 1000 × $1 + 100 × $5 per million tokens at the session's price.
+    // 3 Haiku calls at $0.10 + $0.50 per million tokens, $0.00015 each, and
+    // 2 Sonnet calls at $2 + $10, $0.003 each.
     expect(runCommand("/cost", session, providers).output).toBe(
-      "0 turns: 3000 input tokens, 300 output tokens, $0.0045",
+      "0 turns: 5000 input tokens, 500 output tokens, $0.0065",
     );
-    expect(investigationLine(result)).toMatch(
-      /^3 steps, 3000 tokens in, 300 out, \$\d+\.\d{4}$/,
+    expect(investigationLine(result)).toBe(
+      "analyst 2 calls, $0.0060; knowledge 3 calls, $0.0004; web 0 calls, $0.0000; total 5 calls, 5000 tokens in, 500 out, $0.0065",
     );
+  });
+});
+
+describe("logLine", () => {
+  it("names the agent before each entry", () => {
+    expect(
+      logLine({ agent: "web", kind: "browse", text: "1. done: Paid" }),
+    ).toBe("web: browse 1. done: Paid");
+    expect(
+      logLine({
+        agent: "knowledge",
+        kind: "finish",
+        stopped: "steps",
+        steps: 1,
+      }),
+    ).toBe("knowledge: finished (steps) after 1 step");
   });
 });
 
