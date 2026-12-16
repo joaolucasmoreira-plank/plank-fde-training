@@ -32,7 +32,7 @@ async function submit(title: string) {
 }
 
 beforeEach(async () => {
-  await query("truncate requests");
+  await query("truncate requests cascade");
 });
 
 describe("AdminOverview", () => {

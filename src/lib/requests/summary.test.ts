@@ -7,7 +7,7 @@ import { createRequest } from "./store";
 import { latestCount, requestSummary } from "./summary";
 
 beforeEach(async () => {
-  await query("truncate requests");
+  await query("truncate requests cascade");
 });
 
 function file(title: string, team: string, priority: string) {

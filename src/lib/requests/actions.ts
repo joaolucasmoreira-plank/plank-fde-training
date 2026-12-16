@@ -6,17 +6,23 @@ import { z } from "zod";
 
 import { requestProperties, track } from "@/lib/analytics";
 import { requireUser } from "@/lib/auth";
+import { chatModel } from "@/lib/chat";
 import { databaseUnavailable, reasonOf } from "@/lib/db";
+import { investigate, pageInvestigationTime } from "@/lib/investigate";
 import {
+  investigationLimit,
   minutesToWait,
   requestCreationLimit,
   takeRateLimit,
 } from "@/lib/rate-limit";
+import { costOf } from "@/lib/providers";
+import { investigationQuestion, saveReport } from "@/lib/reports";
 
 import { requestInputSchema, statuses, type Status } from "./model";
 import {
   createRequest,
   deleteRequest as removeRequest,
+  getRequest,
   updateRequest,
   updateRequestStatus,
 } from "./store";
@@ -212,4 +218,79 @@ export async function deleteRequest(id: string): Promise<void> {
     await track("request_deleted", requestProperties(request));
   }
   redirect("/requests");
+}
+
+export type InvestigateState = {
+  /** Why the last investigation saved no report; the page keeps the one it shows. */
+  error?: string;
+};
+
+/**
+ * Has the research analyst investigate a request, its title and details as
+ * the question, then saves the report and re-renders the page to show it.
+ * Meant to be bound to the request's id for the Research section's form.
+ * Counts against the investigation limit before any model runs. A failure,
+ * or a run stopped by a limit before the analyst wrote its report, saves
+ * nothing and gives back a message, so the page keeps its last report.
+ */
+export async function investigateRequest(
+  id: string,
+): Promise<InvestigateState> {
+  // The bound id still comes from the browser, so check it.
+  if (!z.uuid().safeParse(id).success) throw new Error("Invalid request id.");
+  const user = await requireUser(`/requests/${id}`);
+
+  try {
+    const limit = await takeRateLimit(investigationLimit, user.email);
+    if (!limit.allowed) {
+      return {
+        error: `You've run too many investigations. Try again in ${minutesToWait(limit.retryAfter)}.`,
+      };
+    }
+
+    const request = await getRequest(id);
+    if (!request) return { error: "This request no longer exists." };
+
+    const question = investigationQuestion(request);
+    // Every model call that answered, so a run that throws partway still
+    // counts what it spent.
+    let spent = 0;
+    const spend = (dollars: number) =>
+      track("request_investigated", { ...requestProperties(request), dollars });
+    let investigation;
+    try {
+      investigation = await investigate(
+        question,
+        { analyst: chatModel(), specialist: chatModel("small") },
+        {
+          limits: { time: pageInvestigationTime },
+          onSpend: (model, usage) => {
+            spent += costOf(model, usage);
+          },
+        },
+      );
+    } catch (error) {
+      if (spent > 0) await spend(spent);
+      throw error;
+    }
+    // Sent before the save, so what was spent is counted even if it fails.
+    // A call billed after the run ended counts here, though not in its total.
+    await spend(Math.max(spent, investigation.total.dollars));
+    if (investigation.report === undefined) {
+      return {
+        error: `The investigation stopped (${investigation.stopped}) before it wrote a report. Try again.`,
+      };
+    }
+    await saveReport(id, {
+      question,
+      report: investigation.text,
+      findings: investigation.findings,
+      dollars: investigation.total.dollars,
+    });
+  } catch (error) {
+    console.error(`Investigating request ${id} failed:`, reasonOf(error));
+    return { error: "The investigation failed. Try again." };
+  }
+  refresh();
+  return {};
 }

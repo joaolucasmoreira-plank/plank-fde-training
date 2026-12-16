@@ -16,7 +16,7 @@ import {
 let client: Client;
 
 beforeEach(async () => {
-  await query("truncate requests");
+  await query("truncate requests cascade");
   const [clientTransport, serverTransport] =
     InMemoryTransport.createLinkedPair();
   await databaseServer(query).connect(serverTransport);
@@ -218,7 +218,7 @@ describe("the database MCP server", () => {
 
       expect(isError).toBe(true);
       expect(text).toContain(
-        "The tables are: chunks, memories, memory_resets, notes, rate_limits, requests.",
+        "The tables are: chunks, memories, memory_resets, notes, rate_limits, reports, requests.",
       );
       expect(await query("select id from requests")).toHaveLength(1);
     });
@@ -240,6 +240,7 @@ describe("the database MCP server", () => {
         "memory_resets",
         "notes",
         "rate_limits",
+        "reports",
         "requests",
       ]);
     });

@@ -31,6 +31,13 @@ export const generateLimit: RateLimit = {
   windowSeconds: 10 * 60,
 };
 
+/** Investigations of a request, each of which can cost up to $0.50. */
+export const investigationLimit: RateLimit = {
+  name: "investigate",
+  limit: 5,
+  windowSeconds: 10 * 60,
+};
+
 export type RateLimitResult = {
   allowed: boolean;
   /** Seconds until the current window ends and the count starts again. */

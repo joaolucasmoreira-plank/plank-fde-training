@@ -87,6 +87,30 @@ export const schema: readonly string[] = [
     primary key (path, position)
   )`,
   `create index if not exists chunks_tsv_idx on chunks using gin (tsv)`,
+  // The research analyst's reports on a request (src/lib/reports.ts), deleted
+  // with it. `report` is the text the page shows, findings and sources
+  // included; `findings` the findings as saved, each a text and its source;
+  // `dollars` what the investigation cost. The page shows the latest.
+  `create table if not exists reports (
+    id uuid primary key default gen_random_uuid(),
+    request_id uuid not null references requests (id) on delete cascade,
+    report text not null,
+    findings jsonb not null check (jsonb_typeof(findings) = 'array'),
+    dollars double precision not null check (dollars >= 0),
+    created_at timestamptz not null default now(),
+    -- Breaks ties between reports saved in the same instant, as in requests.
+    seq bigint generated always as identity
+  )`,
+  `create index if not exists reports_request_id_created_at_idx
+    on reports (request_id, created_at desc, seq desc)`,
+  // The request's title and details as each report investigated them, so the
+  // page can say when a report predates an edit (src/lib/reports.ts).
+  `alter table reports
+    add column if not exists question text not null default ''`,
+  // Findings saved as one JSON string, before saveReport sent them as text,
+  // become the list they encode, so every report reads as an array.
+  `update reports set findings = (findings #>> '{}')::jsonb
+    where jsonb_typeof(findings) = 'string'`,
   // What people tell WorkBot about themselves stays out of the database MCP
   // server's reach (mcp/database-role.sql), even though the role's default
   // privileges let it read every new table.

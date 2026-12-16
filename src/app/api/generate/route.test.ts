@@ -152,7 +152,7 @@ const down = () =>
 
 beforeEach(async () => {
   await query("truncate rate_limits");
-  await query("truncate requests");
+  await query("truncate requests cascade");
   settings.anthropicApiKey = "sk-ant-api03-test";
   anthropic.modelIds = [];
   anthropic.model = fakeModel();
