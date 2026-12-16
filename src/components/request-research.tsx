@@ -1,7 +1,8 @@
 import { InvestigateForm } from "@/components/investigate-button";
 import { ChatMarkdown } from "@/components/markdown";
-import type { Report } from "@/lib/reports";
+import { reportIsCurrent, type Report } from "@/lib/reports";
 import { investigateRequest } from "@/lib/requests/actions";
+import type { WorkRequest } from "@/lib/requests/model";
 
 /** A fixed locale and time zone, so the server and every reader see the same time. */
 const investigatedAt = new Intl.DateTimeFormat("en-GB", {
@@ -22,13 +23,14 @@ function findingCount(count: number): string {
 /**
  * A request's Research section: its latest report, when it was written, how
  * many findings it has and what it cost, and a button that investigates the
- * request again.
+ * request again. A report written before the request's title or details were
+ * edited says so.
  */
 export function RequestResearch({
-  requestId,
+  request,
   report,
 }: {
-  requestId: string;
+  request: WorkRequest;
   report: Report | undefined;
 }) {
   return (
@@ -54,11 +56,17 @@ export function RequestResearch({
             "No report yet. Investigate to have the research analyst look into this request in the knowledge base and on the web."
           )}
         </p>
+        {report && !reportIsCurrent(report, request) && (
+          <p className="text-sm text-amber-700 dark:text-amber-400">
+            This report was written before the request was last edited.
+            Investigate again to research it as it reads now.
+          </p>
+        )}
       </div>
 
       {report && <ChatMarkdown text={report.report} />}
 
-      <InvestigateForm action={investigateRequest.bind(null, requestId)} />
+      <InvestigateForm action={investigateRequest.bind(null, request.id)} />
     </section>
   );
 }

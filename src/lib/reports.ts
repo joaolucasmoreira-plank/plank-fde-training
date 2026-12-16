@@ -4,6 +4,7 @@ import { connection } from "next/server";
 import { z } from "zod";
 
 import { query } from "@/lib/db";
+import type { WorkRequest } from "@/lib/requests/model";
 
 /** One research report on a request, as the page shows it. */
 export type Report = z.infer<typeof reportSchema>;
@@ -13,6 +14,8 @@ const findingSchema = z.object({ text: z.string(), source: z.string() });
 const reportSchema = z.object({
   id: z.string(),
   requestId: z.string(),
+  /** The request's title and details as they were investigated. */
+  question: z.string(),
   /** The report as Markdown, its findings and sources included. */
   report: z.string(),
   /** Each finding the specialists saved: its text and its source. */
@@ -25,23 +28,43 @@ const reportSchema = z.object({
 
 // As in src/lib/requests/store.ts, the time is formatted in SQL so it reads
 // the same from every driver. Both drivers return jsonb already parsed.
-const columns = `id, request_id as "requestId", report, findings, dollars,
+const columns = `id, request_id as "requestId", question, report, findings, dollars,
   to_char(created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as "createdAt"`;
+
+/** What the analyst is asked about a request: its title, then its details. */
+export function investigationQuestion({
+  title,
+  details,
+}: Pick<WorkRequest, "title" | "details">): string {
+  return `${title}\n\n${details}`;
+}
+
+/**
+ * Whether a report was written about the request as it reads now, not
+ * before its title or details were edited.
+ */
+export function reportIsCurrent(
+  report: Pick<Report, "question">,
+  request: Pick<WorkRequest, "title" | "details">,
+): boolean {
+  return report.question === investigationQuestion(request);
+}
 
 /** Saves a report on the request with this id and returns it. */
 export async function saveReport(
   requestId: string,
   {
+    question,
     report,
     findings,
     dollars,
-  }: Pick<Report, "report" | "findings" | "dollars">,
+  }: Pick<Report, "question" | "report" | "findings" | "dollars">,
 ): Promise<Report> {
   const [row] = await query(
-    `insert into reports (request_id, report, findings, dollars)
-     values ($1, $2, $3::jsonb, $4)
+    `insert into reports (request_id, question, report, findings, dollars)
+     values ($1, $2, $3, $4::jsonb, $5)
      returning ${columns}`,
-    [requestId, report, JSON.stringify(findings), dollars],
+    [requestId, question, report, JSON.stringify(findings), dollars],
   );
   return reportSchema.parse(row);
 }

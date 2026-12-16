@@ -15,7 +15,8 @@ import {
   requestCreationLimit,
   takeRateLimit,
 } from "@/lib/rate-limit";
-import { saveReport } from "@/lib/reports";
+import { costOf } from "@/lib/providers";
+import { investigationQuestion, saveReport } from "@/lib/reports";
 
 import { requestInputSchema, statuses, type Status } from "./model";
 import {
@@ -250,22 +251,38 @@ export async function investigateRequest(
     const request = await getRequest(id);
     if (!request) return { error: "This request no longer exists." };
 
-    const investigation = await investigate(
-      `${request.title}\n\n${request.details}`,
-      { analyst: chatModel(), specialist: chatModel("small") },
-      { limits: { time: pageInvestigationTime } },
-    );
+    const question = investigationQuestion(request);
+    // Every model call that answered, so a run that throws partway still
+    // counts what it spent.
+    let spent = 0;
+    const spend = (dollars: number) =>
+      track("request_investigated", { ...requestProperties(request), dollars });
+    let investigation;
+    try {
+      investigation = await investigate(
+        question,
+        { analyst: chatModel(), specialist: chatModel("small") },
+        {
+          limits: { time: pageInvestigationTime },
+          onSpend: (model, usage) => {
+            spent += costOf(model, usage);
+          },
+        },
+      );
+    } catch (error) {
+      if (spent > 0) await spend(spent);
+      throw error;
+    }
     // Sent before the save, so what was spent is counted even if it fails.
-    await track("request_investigated", {
-      ...requestProperties(request),
-      dollars: investigation.total.dollars,
-    });
+    // A call billed after the run ended counts here, though not in its total.
+    await spend(Math.max(spent, investigation.total.dollars));
     if (investigation.report === undefined) {
       return {
         error: `The investigation stopped (${investigation.stopped}) before it wrote a report. Try again.`,
       };
     }
     await saveReport(id, {
+      question,
       report: investigation.text,
       findings: investigation.findings,
       dollars: investigation.total.dollars,

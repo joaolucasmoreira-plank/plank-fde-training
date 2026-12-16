@@ -47,7 +47,7 @@ async function RequestContent({
   return (
     <>
       <RequestDetail request={request} />
-      <RequestResearch requestId={request.id} report={report} />
+      <RequestResearch request={request} report={report} />
       <Track event="request_viewed" properties={requestProperties(request)} />
     </>
   );

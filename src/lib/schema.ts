@@ -103,6 +103,10 @@ export const schema: readonly string[] = [
   )`,
   `create index if not exists reports_request_id_created_at_idx
     on reports (request_id, created_at desc, seq desc)`,
+  // The request's title and details as each report investigated them, so the
+  // page can say when a report predates an edit (src/lib/reports.ts).
+  `alter table reports
+    add column if not exists question text not null default ''`,
   // What people tell WorkBot about themselves stays out of the database MCP
   // server's reach (mcp/database-role.sql), even though the role's default
   // privileges let it read every new table.

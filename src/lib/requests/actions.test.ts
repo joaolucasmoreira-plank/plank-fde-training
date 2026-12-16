@@ -7,6 +7,7 @@ import {
   pageInvestigationTime,
   type Investigation,
 } from "@/lib/investigate";
+import { costOf } from "@/lib/providers";
 import { takeRateLimit } from "@/lib/rate-limit";
 import { latestReport, saveReport } from "@/lib/reports";
 
@@ -611,9 +612,14 @@ describe("investigateRequest", () => {
     expect(investigate).toHaveBeenCalledWith(
       "Badge printer out of labels\n\nThe printer at reception reports a feed error.",
       { analyst: { modelId: "configured" }, specialist: { modelId: "small" } },
-      { limits: { time: pageInvestigationTime } },
+      {
+        limits: { time: pageInvestigationTime },
+        onSpend: expect.any(Function),
+      },
     );
     expect(await latestReport(request.id)).toMatchObject({
+      question:
+        "Badge printer out of labels\n\nThe printer at reception reports a feed error.",
       report: "The report.",
       findings: [finding],
       dollars: 0.0234,
@@ -688,6 +694,47 @@ describe("investigateRequest", () => {
       expect.objectContaining({ dollars: 0.0234 }),
     );
     expect(refresh).not.toHaveBeenCalled();
+  });
+
+  it("tracks what a run spent before it threw", async () => {
+    const request = await createRequest(valid);
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.mocked(investigate).mockImplementationOnce(
+      async (_question, _models, options) => {
+        options?.onSpend?.("claude-haiku-5-5", {
+          inputTokens: 1_000_000,
+          outputTokens: 0,
+        });
+        throw new Error("overloaded");
+      },
+    );
+
+    const state = await investigateRequest(request.id);
+
+    expect(state.error).toBe("The investigation failed. Try again.");
+    expect(track).toHaveBeenCalledWith("request_investigated", {
+      requestId: request.id,
+      team: "it",
+      priority: "high",
+      status: "open",
+      dollars: costOf("claude-haiku-5-5", {
+        inputTokens: 1_000_000,
+        outputTokens: 0,
+      }),
+    });
+    expect(await latestReport(request.id)).toBeUndefined();
+    error.mockRestore();
+  });
+
+  it("tracks nothing when a run throws before any model answers", async () => {
+    const request = await createRequest(valid);
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.mocked(investigate).mockRejectedValueOnce(new Error("no price"));
+
+    await investigateRequest(request.id);
+
+    expect(track).not.toHaveBeenCalled();
+    error.mockRestore();
   });
 
   it("gives back a message when the report can't be saved, with the cost still tracked", async () => {

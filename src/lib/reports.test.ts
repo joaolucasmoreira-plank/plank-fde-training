@@ -3,7 +3,12 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { query } from "@/lib/db";
 import { createRequest, deleteRequest } from "@/lib/requests/store";
 
-import { latestReport, saveReport } from "./reports";
+import {
+  investigationQuestion,
+  latestReport,
+  reportIsCurrent,
+  saveReport,
+} from "./reports";
 
 vi.mock("next/server", () => ({ connection: vi.fn(async () => {}) }));
 
@@ -27,6 +32,7 @@ describe("saveReport", () => {
     const before = Date.now();
 
     const saved = await saveReport(id, {
+      question: "Q",
       report: "Refunds take 5 days.",
       findings: [finding(1)],
       dollars: 0.0123,
@@ -45,13 +51,20 @@ describe("saveReport", () => {
 describe("latestReport", () => {
   it("returns the newest of several reports, with its findings parsed", async () => {
     const { id } = await createRequest(request);
-    await saveReport(id, { report: "First.", findings: [], dollars: 0.01 });
     await saveReport(id, {
+      question: "Q",
+      report: "First.",
+      findings: [],
+      dollars: 0.01,
+    });
+    await saveReport(id, {
+      question: "Q",
       report: "Second.",
       findings: [finding(1)],
       dollars: 0.02,
     });
     const third = await saveReport(id, {
+      question: "Q",
       report: "Third.",
       findings: [finding(1), finding(2)],
       dollars: 0.03,
@@ -67,7 +80,12 @@ describe("latestReport", () => {
   it("keeps each request's reports apart", async () => {
     const first = await createRequest(request);
     const second = await createRequest(request);
-    await saveReport(first.id, { report: "Mine.", findings: [], dollars: 0 });
+    await saveReport(first.id, {
+      question: "Q",
+      report: "Mine.",
+      findings: [],
+      dollars: 0,
+    });
 
     expect((await latestReport(first.id))?.report).toBe("Mine.");
     expect(await latestReport(second.id)).toBeUndefined();
@@ -79,7 +97,12 @@ describe("latestReport", () => {
 
   it("finds nothing once the request is deleted, its reports with it", async () => {
     const { id } = await createRequest(request);
-    await saveReport(id, { report: "Gone soon.", findings: [], dollars: 0 });
+    await saveReport(id, {
+      question: "Q",
+      report: "Gone soon.",
+      findings: [],
+      dollars: 0,
+    });
 
     await deleteRequest(id);
 
@@ -87,5 +110,23 @@ describe("latestReport", () => {
     expect(
       await query("select 1 from reports where request_id = $1", [id]),
     ).toEqual([]);
+  });
+});
+
+describe("reportIsCurrent", () => {
+  const question = investigationQuestion(request);
+
+  it("is current while the title and details are the ones investigated", () => {
+    expect(question).toBe("Refund a damaged order\n\nBox arrived crushed.");
+    expect(reportIsCurrent({ question }, request)).toBe(true);
+  });
+
+  it("isn't once the title or details change", () => {
+    expect(
+      reportIsCurrent({ question }, { ...request, title: "Refund an order" }),
+    ).toBe(false);
+    expect(
+      reportIsCurrent({ question }, { ...request, details: "Box was wet." }),
+    ).toBe(false);
   });
 });
