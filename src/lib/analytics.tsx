@@ -28,9 +28,10 @@ export type Events = {
 
 /**
  * Where a request was filed from: the request form, a generated page (through
- * `POST /api/requests`), or a message triaged by `POST /api/intake`.
+ * `POST /api/requests`), a message triaged by `POST /api/intake`, or a call on
+ * the voice line (`POST /api/voice`).
  */
-export type Channel = "form" | "page" | "api";
+export type Channel = "form" | "page" | "api" | "voice";
 
 /**
  * What every event about one request carries, so each funnel step can be

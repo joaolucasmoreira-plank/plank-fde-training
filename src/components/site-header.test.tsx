@@ -51,6 +51,7 @@ describe("AccountNav", () => {
     for (const href of [
       "/chat",
       "/requests",
+      "/voice",
       "/policies",
       "/dashboards",
       "/settings",
@@ -73,7 +74,11 @@ describe("AccountNav", () => {
     expect(markup.indexOf('href="/chat"')).toBeLessThan(
       markup.indexOf('href="/requests"'),
     );
+    expect(markup).toMatch(/href="\/voice"[^>]*>Voice</);
     expect(markup.indexOf('href="/requests"')).toBeLessThan(
+      markup.indexOf('href="/voice"'),
+    );
+    expect(markup.indexOf('href="/voice"')).toBeLessThan(
       markup.indexOf('href="/policies"'),
     );
     expect(markup).toMatch(/href="\/dashboards"[^>]*>Dashboards</);
