@@ -434,8 +434,14 @@ export async function investigate(
     }),
     none(),
   );
+  // Read once: both lists cite the same documents.
+  const documents = findings.length > 0 ? listDocuments() : [];
   return {
-    text: [opening, findingList(findings), sourceList(findings)]
+    text: [
+      opening,
+      findingList(findings, documents),
+      sourceList(findings, documents),
+    ]
       .filter(Boolean)
       .join("\n\n"),
     stopped: result.stopped,
