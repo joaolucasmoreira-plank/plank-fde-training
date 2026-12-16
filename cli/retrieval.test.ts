@@ -321,6 +321,7 @@ describe("the output", () => {
         "agent  30 days [faq-expenses].",
         "",
         "tokens 1,200 / 12,000 (top-5 / agent)",
+        "cost   $0.0011 / $0.0119 (top-5 / agent)",
         "search top-5: 0 by meaning, 1 by words; agent: 0 by meaning, 1 by words",
       ].join("\n"),
     );

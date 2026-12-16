@@ -4,6 +4,7 @@
 
 import { parseArgs } from "node:util";
 
+import type { Stopped } from "../src/lib/agent.ts";
 import {
   agentModel,
   investigate,
@@ -12,7 +13,7 @@ import {
   type InvestigateModels,
   type InvestigateOptions,
   type Investigation,
-  type LogEntry,
+  type Entry,
 } from "../src/lib/investigate.ts";
 
 import {
@@ -319,7 +320,7 @@ export function runResearch(
 }
 
 /** What the chat shows while an investigation runs: each log entry, as it happens. */
-export type InvestigationOutput = (entry: LogEntry) => void;
+export type InvestigationOutput = (entry: Entry) => void;
 
 /**
  * Investigates a question with the analyst on Sonnet and the specialists on
@@ -356,33 +357,51 @@ export function runInvestigation(
   );
 }
 
-/** One log entry as the chat shows it, after the name of the agent. */
-export function logLine(entry: LogEntry): string {
-  const who = `${entry.agent}: `;
+const marks = { thought: "·", tool: "⚙", done: "✓" };
+
+/** Why an agent stopped, when it wasn't by finishing. */
+const stops: Partial<Record<Stopped | "failed", string>> = {
+  cut: "cut off at its length limit, ",
+  steps: "stopped at its step limit, ",
+  dollars: "stopped at its dollar limit, ",
+  time: "stopped at its time limit, ",
+  failed: "failed, ",
+};
+
+const two = (n: number) => String(n).padStart(2, "0");
+
+/**
+ * One log entry as the chat shows it, on one line: the local clock, the agent,
+ * then what it thought, called or finished with.
+ */
+export function logLine(entry: Entry): string {
+  const at = new Date(entry.at);
+  const clock = [at.getHours(), at.getMinutes(), at.getSeconds()]
+    .map(two)
+    .join(":");
+  const oneLine = (text: string) => text.replace(/\s+/g, " ").trim();
+  let body: string;
   switch (entry.kind) {
+    case "thought":
+      body = shown(oneLine(entry.text), 160);
+      break;
     case "tool":
-      return who + describeCall(entry.call, 160);
-    case "browse":
-      return `${who}browse ${entry.text}`;
-    case "finish":
-      return `${who}finished (${entry.stopped}) after ${entry.steps} ${entry.steps === 1 ? "step" : "steps"}`;
-    default:
-      return who + entry.text;
+      body = describeCall({ ...entry, result: oneLine(entry.result) }, 160);
+      break;
+    case "done":
+      body = `${stops[entry.outcome] ?? ""}${entry.steps} ${entry.steps === 1 ? "step" : "steps"}, $${entry.dollars.toFixed(4)}`;
   }
+  return `${clock} ${entry.agent} ${marks[entry.kind]} ${body}`;
 }
 
 const agents: readonly AgentName[] = ["analyst", "knowledge", "web"];
 
-/** An investigation's cost by agent, then its total, said after its report. */
+/** An investigation's cost by agent and in all, said after its report. */
 export function investigationLine({ costs, total }: Investigation): string {
-  const calls = (n: number) => `${n} ${n === 1 ? "call" : "calls"}`;
   return [
-    ...agents.map(
-      (agent) =>
-        `${agent} ${calls(costs[agent].calls)}, $${costs[agent].dollars.toFixed(4)}`,
-    ),
-    `total ${calls(total.calls)}, ${total.inputTokens} tokens in, ${total.outputTokens} out, $${total.dollars.toFixed(4)}`,
-  ].join("; ");
+    ...agents.map((agent) => `${agent} $${costs[agent].dollars.toFixed(4)}`),
+    `$${total.dollars.toFixed(4)} in all`,
+  ].join(" · ");
 }
 
 /**

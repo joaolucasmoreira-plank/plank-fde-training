@@ -10,12 +10,23 @@ import {
   qwenModels,
   type Model,
   type Price,
+  findModel,
+  requestCost,
 } from "./models.ts";
 import { runTool, toolSchema, type Tool, type ToolCall } from "./tool.ts";
 
 // The model lists live in models.ts, which config.ts can import without a
 // cycle. Exported from here too, as they always were.
 export { anthropicModels, qwenModels, type Model, type Price };
+
+/** What a model's tokens cost in dollars; 0 for a model with no published price. */
+export function costOf(
+  modelId: string,
+  usage: { inputTokens: number; outputTokens: number },
+): number {
+  const model = findModel(modelId);
+  return model === undefined ? 0 : requestCost(model, usage);
+}
 
 /** One message of a conversation. */
 export type Message = { role: "user" | "assistant"; content: string };

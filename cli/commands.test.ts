@@ -450,19 +450,21 @@ describe("/investigate", () => {
       },
     );
 
-    expect(shown).toEqual([
-      "analyst: Asking the knowledge base.",
-      'knowledge: cat {"path":"policies/customer-refunds"}',
-      expect.stringMatching(/^knowledge: save_finding /),
-      "knowledge: Up to $200.",
-      "knowledge: finished (answered) after 3 steps",
-      expect.stringMatching(/^analyst: ask_knowledge_base /),
-      expect.stringMatching(/^analyst: write_report /),
-      "analyst: finished (done) after 2 steps",
+    // Without the clock, which each line starts with.
+    expect(shown.every((line) => /^\d\d:\d\d:\d\d /.test(line))).toBe(true);
+    expect(shown.map((line) => line.slice(9))).toEqual([
+      "analyst · Asking the knowledge base.",
+      'knowledge ⚙ cat {"path":"policies/customer-refunds"}',
+      expect.stringMatching(/^knowledge ⚙ save_finding /),
+      "knowledge · Up to $200.",
+      expect.stringMatching(/^knowledge ✓ 3 steps, \$0\.\d{4}$/),
+      expect.stringMatching(/^analyst ⚙ ask_knowledge_base /),
+      expect.stringMatching(/^analyst ⚙ write_report /),
+      expect.stringMatching(/^analyst ✓ 2 steps, \$0\.\d{4}$/),
     ]);
     expect(result.stopped).toBe("done");
     expect(result.text).toBe(
-      "Up to $200.\n\nFindings:\n- Agents refund up to $200 per order. [customer-refunds: Customer refunds (Support, updated 2026-06-30)]",
+      "Up to $200.\n\nFindings:\n- Agents refund up to $200 per order. [customer-refunds: Customer refunds (Support, updated 2026-06-30)]\n\nSources:\n- customer-refunds: Customer refunds (Support, updated 2026-06-30)",
     );
     expect(session.messages).toEqual([]);
     // 3 Haiku calls at $0.10 + $0.50 per million tokens, $0.00015 each, and
@@ -471,24 +473,63 @@ describe("/investigate", () => {
       "0 turns: 5000 input tokens, 500 output tokens, $0.0065",
     );
     expect(investigationLine(result)).toBe(
-      "analyst 2 calls, $0.0060; knowledge 3 calls, $0.0004; web 0 calls, $0.0000; total 5 calls, 5000 tokens in, 500 out, $0.0065",
+      "analyst $0.0060 · knowledge $0.0004 · web $0.0000 · $0.0065 in all",
     );
   });
 });
 
 describe("logLine", () => {
-  it("names the agent before each entry", () => {
+  // A local time, so the clock reads the same in any time zone.
+  const at = new Date(2026, 11, 16, 9, 21, 8).toISOString();
+
+  it("shows the clock, the agent and a mark for each kind", () => {
     expect(
-      logLine({ agent: "web", kind: "browse", text: "1. done: Paid" }),
-    ).toBe("web: browse 1. done: Paid");
+      logLine({ at, agent: "analyst", kind: "thought", text: "Checking." }),
+    ).toBe("09:21:08 analyst · Checking.");
     expect(
       logLine({
+        at,
         agent: "knowledge",
-        kind: "finish",
-        stopped: "steps",
-        steps: 1,
+        kind: "tool",
+        name: "find",
+        input: { query: "refunds" },
+        result: "no\nindex",
+        failed: true,
       }),
-    ).toBe("knowledge: finished (steps) after 1 step");
+    ).toBe('09:21:08 knowledge ⚙ find {"query":"refunds"} failed: no index');
+    expect(
+      logLine({
+        at,
+        agent: "knowledge",
+        kind: "done",
+        outcome: "answered",
+        steps: 5,
+        dollars: 0.0021,
+      }),
+    ).toBe("09:21:08 knowledge ✓ 5 steps, $0.0021");
+    expect(
+      logLine({
+        at,
+        agent: "web",
+        kind: "done",
+        outcome: "steps",
+        steps: 1,
+        dollars: 0,
+      }),
+    ).toBe("09:21:08 web ✓ stopped at its step limit, 1 step, $0.0000");
+  });
+
+  it("keeps an entry to one cut line with no control characters", () => {
+    const line = logLine({
+      at,
+      agent: "web",
+      kind: "thought",
+      text: `a\n\nb\u001b[2J${"x".repeat(300)}`,
+    });
+
+    expect(line).not.toMatch(/[\u0000-\u001f]/);
+    expect(line).toContain("a b\\u001b[2J");
+    expect(line.endsWith("…")).toBe(true);
   });
 });
 
