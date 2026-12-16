@@ -95,7 +95,7 @@ export const schema: readonly string[] = [
     id uuid primary key default gen_random_uuid(),
     request_id uuid not null references requests (id) on delete cascade,
     report text not null,
-    findings jsonb not null,
+    findings jsonb not null check (jsonb_typeof(findings) = 'array'),
     dollars double precision not null check (dollars >= 0),
     created_at timestamptz not null default now(),
     -- Breaks ties between reports saved in the same instant, as in requests.
@@ -107,6 +107,10 @@ export const schema: readonly string[] = [
   // page can say when a report predates an edit (src/lib/reports.ts).
   `alter table reports
     add column if not exists question text not null default ''`,
+  // Findings saved as one JSON string, before saveReport sent them as text,
+  // become the list they encode, so every report reads as an array.
+  `update reports set findings = (findings #>> '{}')::jsonb
+    where jsonb_typeof(findings) = 'string'`,
   // What people tell WorkBot about themselves stays out of the database MCP
   // server's reach (mcp/database-role.sql), even though the role's default
   // privileges let it read every new table.

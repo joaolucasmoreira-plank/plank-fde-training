@@ -60,9 +60,11 @@ export async function saveReport(
     dollars,
   }: Pick<Report, "question" | "report" | "findings" | "dollars">,
 ): Promise<Report> {
+  // The findings go as text and Postgres parses them: postgres.js would
+  // JSON-encode a string bound to jsonb a second time, saving one JSON string.
   const [row] = await query(
     `insert into reports (request_id, question, report, findings, dollars)
-     values ($1, $2, $3, $4::jsonb, $5)
+     values ($1, $2, $3, $4::text::jsonb, $5)
      returning ${columns}`,
     [requestId, question, report, JSON.stringify(findings), dollars],
   );
