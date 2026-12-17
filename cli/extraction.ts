@@ -7,11 +7,12 @@ import { fromPath, type Extraction, type Source } from "../src/lib/extract.ts";
 /** The model `pnpm extract` reads documents with. */
 export const extractModel = "claude-haiku-5-5";
 
-const extractUsage = `Usage: pnpm extract <file or url> --as ${kinds.join("|")}`;
+const extractUsage = `Usage: pnpm extract <file or url> [--as ${kinds.join("|")}]`;
 
-export type ExtractArgs = { target: string; kind: Kind };
+/** Without a kind, the model tells it. */
+export type ExtractArgs = { target: string; kind?: Kind };
 
-/** Reads `<file or url> --as <kind>`, or throws a message that ends with the usage line. */
+/** Reads `<file or url> [--as <kind>]`, or throws a message that ends with the usage line. */
 export function parseExtractArgs(argv: string[]): ExtractArgs {
   const fail = (message: string): never => {
     throw new Error(`${message}\n${extractUsage}`);
@@ -36,12 +37,8 @@ export function parseExtractArgs(argv: string[]): ExtractArgs {
     }
   }
   if (target === undefined) fail("Give the file or URL to read.");
-  if (kind === undefined) {
-    fail(
-      "Add --as with the document's kind: telling the kind on its own comes later.",
-    );
-  }
-  if (!(kinds as string[]).includes(kind as string)) {
+  if (kind === undefined) return { target: target as string };
+  if (!(kinds as string[]).includes(kind)) {
     fail(`--as must be one of ${kinds.join(", ")}, not "${kind}".`);
   }
   return { target: target as string, kind: kind as Kind };
@@ -54,10 +51,11 @@ export function sourceFor(target: string): Promise<Source> {
     : fromPath(target);
 }
 
-/** The record as JSON, then each field's confidence, then the fields to check. */
+/** The kind, saying when the model told it, then the record as JSON, each field's confidence and the fields to check. */
 export function formatExtraction(
   kind: Kind,
   result: Extraction<unknown>,
+  told = false,
 ): string {
   const fields = Object.keys(result.confidence);
   const width = Math.max(...fields.map((field) => field.length));
@@ -73,5 +71,5 @@ export function formatExtraction(
       : `Check: ${result.review.join(", ")}.`;
   const tries =
     result.attempts === 1 ? "" : ` (${result.attempts} attempts to fit)`;
-  return `${kind}${tries}\n${JSON.stringify(result.data, null, 2)}\n\nConfidence:\n${scores}\n\n${check}`;
+  return `${kind}${told ? " (told by the model)" : ""}${tries}\n${JSON.stringify(result.data, null, 2)}\n\nConfidence:\n${scores}\n\n${check}`;
 }

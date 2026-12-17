@@ -5,8 +5,11 @@ import path from "node:path";
 import { MockLanguageModelV4 } from "ai/test";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { Invoice } from "./document-model";
+import { Invoice, kinds, schemas } from "./document-model";
 import {
+  BadAnswerError,
+  classify,
+  classifyInstructions,
   content,
   extract,
   fromPath,
@@ -112,6 +115,9 @@ describe("extract", () => {
     await expect(extract(source, Invoice, model, { spent })).rejects.toThrow(
       /didn't match the schema after 3 attempts: [\s\S]*expected number/,
     );
+    await expect(
+      extract(source, Invoice, scripted(stringTotal)),
+    ).rejects.toThrow(BadAnswerError);
     expect(model.doGenerateCalls).toHaveLength(3);
     expect(spent).toHaveLength(3);
   });
@@ -295,5 +301,39 @@ describe("fromPath", () => {
   it(`refuses a file over ${maxFileBytes / 1024 / 1024} MB`, async () => {
     const file = await write("big.pdf", new Uint8Array(maxFileBytes + 1));
     await expect(fromPath(file)).rejects.toThrow(/over the 10 MB limit/);
+  });
+});
+
+describe("classify", () => {
+  const email = {
+    kind: "text",
+    text: "From: Dana\nSubject: Broken chairs",
+  } as const;
+
+  it("answers one of the kinds, counting its tokens", async () => {
+    const spent: Usage[] = [];
+    const model = scripted('{"result":"email"}');
+    expect(await classify(email, model, { spent })).toBe("email");
+    expect(spent).toEqual([{ inputTokens: 100, outputTokens: 20 }]);
+    expect(model.doGenerateCalls).toHaveLength(1);
+  });
+
+  it("throws on an answer that isn't a kind, still counting its tokens", async () => {
+    const spent: Usage[] = [];
+    await expect(
+      classify(email, scripted('{"result":"memo"}'), { spent }),
+    ).rejects.toThrow(/didn't answer one of invoice, email, letter, job/);
+    await expect(
+      classify(email, scripted('{"result":"memo"}')),
+    ).rejects.toThrow(BadAnswerError);
+    expect(spent).toEqual([{ inputTokens: 100, outputTokens: 20 }]);
+  });
+
+  it("describes each kind by its schema", () => {
+    for (const kind of kinds) {
+      expect(classifyInstructions).toContain(
+        `- ${kind}: ${schemas[kind].description}`,
+      );
+    }
   });
 });

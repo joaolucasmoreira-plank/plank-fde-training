@@ -1,7 +1,8 @@
 // Extracts records on Haiku: run with `pnpm test:live`, never `pnpm test`.
 // Chrome renders an invoice as a PDF and a visitor form as a screenshot, so
 // both go to the model as files; those two are skipped without Chrome. The
-// damaged-delivery email is read from content/eval/documents/email-1.txt.
+// damaged-delivery email is read from content/eval/documents/email-1.html,
+// after the model tells it's an email.
 // A run costs about a cent.
 import { readFile } from "node:fs/promises";
 import path from "node:path";
@@ -10,7 +11,7 @@ import { chromium, type Browser } from "playwright-core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { Email, Invoice, Letter } from "./document-model";
-import { extract, fromPath, type Usage } from "./extract";
+import { classify, extract, fromPath, type Usage } from "./extract";
 import { agentModel } from "./investigate";
 
 const hasChrome = await chromium
@@ -94,13 +95,15 @@ describe.skipIf(!hasChrome)("documents Chrome renders", () => {
   });
 });
 
-it("reads the damaged-delivery email as a complaint with high urgency", async () => {
+it("tells the damaged-delivery email is an email, then reads it as a complaint with high urgency", async () => {
   const file = path.join(
     import.meta.dirname,
-    "../../content/eval/documents/email-1.txt",
+    "../../content/eval/documents/email-1.html",
   );
   expect(await readFile(file, "utf8")).toContain("arrived broken");
-  const result = await extract(await fromPath(file), Email, model, { spent });
+  const source = await fromPath(file);
+  expect(await classify(source, model, { spent })).toBe("email");
+  const result = await extract(source, Email, model, { spent });
   expect(result.data.intent).toBe("complaint");
   expect(result.data.urgency).toBe("high");
 });
