@@ -14,7 +14,7 @@ import {
 // Every query selects these, so each row has the shape of a WorkRequest.
 // The time is formatted in SQL as an ISO string in UTC, as
 // Date.prototype.toISOString writes it, so it reads the same from every driver.
-const columns = `id, title, details, team, priority, status,
+export const columns = `id, title, details, team, priority, status,
   to_char(created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as "createdAt"`;
 
 function toRequest(row: unknown): WorkRequest {

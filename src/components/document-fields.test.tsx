@@ -39,6 +39,18 @@ describe("DocumentFields", () => {
     expect(markup.match(/Not given/g)).toHaveLength(2);
   });
 
+  it("shows numbers at the precision they were read", () => {
+    const markup = renderToStaticMarkup(
+      <DocumentFields
+        data={{ unitPrice: 0.004, quantity: 1.125, total: 12345.5 }}
+        review={[]}
+      />,
+    );
+    expect(markup).toContain(">0.004<");
+    expect(markup).toContain(">1.125<");
+    expect(markup).toContain(">12,345.5<");
+  });
+
   it("says None for an empty list", () => {
     expect(
       renderToStaticMarkup(

@@ -6,11 +6,14 @@ function labelOf(field: string): string {
   return words[0].toUpperCase() + words.slice(1);
 }
 
-/** A value on one line: numbers as 1,551.35, objects as "Key: value, …". */
+/**
+ * A value on one line: numbers grouped as 1,551.35 at the precision they were
+ * read, objects as "Key: value, …".
+ */
 function inline(value: unknown): string {
   if (value === null || value === undefined) return "Not given";
   if (typeof value === "number") {
-    return value.toLocaleString("en-US", { maximumFractionDigits: 2 });
+    return value.toLocaleString("en-US", { maximumFractionDigits: 20 });
   }
   if (Array.isArray(value)) return value.map(inline).join(", ") || "None";
   if (typeof value === "object") {

@@ -56,7 +56,7 @@ export function RequestRecordings({
           accept="video/*"
           label="Attach a recording"
           pending="Reading the recording…"
-          icon={Video}
+          icon={<Video aria-hidden />}
         />
       </div>
 

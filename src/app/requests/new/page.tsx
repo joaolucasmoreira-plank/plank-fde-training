@@ -37,7 +37,7 @@ async function NewRequestForm() {
           align="start"
           label="File it from a document"
           pending="Reading the document…"
-          icon={FileText}
+          icon={<FileText aria-hidden />}
         />
       </section>
       <RequestForm />

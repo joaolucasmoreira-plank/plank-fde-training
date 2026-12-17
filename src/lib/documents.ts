@@ -20,8 +20,14 @@ import {
   type Source,
   type Usage,
 } from "@/lib/extract";
-import type { Priority, Team, WorkRequest } from "@/lib/requests/model";
-import { createRequest, deleteRequest } from "@/lib/requests/store";
+import {
+  requestInputSchema,
+  workRequestSchema,
+  type Priority,
+  type Team,
+  type WorkRequest,
+} from "@/lib/requests/model";
+import { columns as requestColumns } from "@/lib/requests/store";
 import type { WebOptions } from "@/lib/web";
 
 // Documents filed as requests: WorkBot tells a document's kind, reads it into
@@ -104,8 +110,11 @@ function describe(record: DocumentRecord): {
         dueDate && `Due ${dueDate}.`,
         terms && `Terms: ${sentence(terms)}`,
       ];
+      // A receipt is an invoice already paid: only a due date or terms ask
+      // for payment.
+      const verb = dueDate || terms ? "Pay" : "Record";
       return {
-        title: `Pay ${[vendor, "invoice", number].filter(Boolean).join(" ")}${amount}`,
+        title: `${verb} ${[vendor, "invoice", number].filter(Boolean).join(" ")}${amount}`,
         details: [
           when.filter(Boolean).join(" "),
           bullets(
@@ -217,20 +226,40 @@ export function toRequest(record: DocumentRecord): {
 const columns = `id, request_id as "requestId", kind, name, data, confidence, review,
   to_char(created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as "createdAt"`;
 
-/** Saves a document read for the request with this id, and returns it. */
+/** What ingest filed: the request, and the document it was read from. */
+export type Ingested = { request: WorkRequest; document: StoredDocument };
+
+/**
+ * Files the request and saves the document read for it, in one statement,
+ * so both are saved or neither is. Throws if either doesn't fit its schema.
+ */
 export async function saveDocument(
-  requestId: string,
+  input: unknown,
   document: DocumentRecord &
     Pick<StoredDocument, "name" | "confidence" | "review">,
-): Promise<StoredDocument> {
+): Promise<Ingested> {
+  const { title, details, team, priority } = requestInputSchema.parse(input);
   const { kind, data } = DocumentRecord.parse(document);
   // The objects go as text and Postgres parses them, as in recordings.ts.
   const [row] = await query(
-    `insert into documents (request_id, kind, name, data, confidence, review)
-     values ($1, $2, $3, $4::text::jsonb, $5::text::jsonb, $6::text::jsonb)
-     returning ${columns}`,
+    `with request as (
+       insert into requests (title, details, team, priority)
+       values ($1, $2, $3, $4)
+       returning *
+     ), document as (
+       insert into documents (request_id, kind, name, data, confidence, review)
+       select id, $5, $6, $7::text::jsonb, $8::text::jsonb, $9::text::jsonb
+       from request
+       returning *
+     )
+     select
+       (select row_to_json(r) from (select ${requestColumns} from request) r) as request,
+       (select row_to_json(d) from (select ${columns} from document) d) as document`,
     [
-      requestId,
+      title,
+      details,
+      team,
+      priority,
       kind,
       clip(document.name, maxNameChars) || "Document",
       JSON.stringify(data),
@@ -238,7 +267,10 @@ export async function saveDocument(
       JSON.stringify(document.review),
     ],
   );
-  return StoredDocument.parse(row);
+  return {
+    request: workRequestSchema.parse(row.request),
+    document: StoredDocument.parse(row.document),
+  };
 }
 
 /**
@@ -264,15 +296,13 @@ export class UnreadablePageError extends Error {
   name = "UnreadablePageError";
 }
 
-/** What ingest filed: the request, and the document it was read from. */
-export type Ingested = { request: WorkRequest; document: StoredDocument };
-
 /**
  * Files a request from a document: tells its kind, reads it into that kind's
  * record, files the request `toRequest` gives and saves the record with it.
  * A page is fetched once, as text, so both calls read the same document,
- * and one that can't be read throws UnreadablePageError. A document the model can't read throws before anything is filed, and when
- * the record can't be saved, the request is deleted again.
+ * and one that can't be read throws UnreadablePageError. A document the
+ * model can't read throws before anything is filed, and the request and its
+ * document are saved together or not at all.
  */
 export async function ingest(
   source: Source,
@@ -296,17 +326,10 @@ export async function ingest(
   const read = await extract(document, schemas[kind], model, { web, spent });
   const record = DocumentRecord.parse({ kind, data: read.data });
 
-  const request = await createRequest(toRequest(record));
-  try {
-    const saved = await saveDocument(request.id, {
-      ...record,
-      name,
-      confidence: read.confidence,
-      review: read.review,
-    });
-    return { request, document: saved };
-  } catch (error) {
-    await deleteRequest(request.id).catch(() => {});
-    throw error;
-  }
+  return saveDocument(toRequest(record), {
+    ...record,
+    name,
+    confidence: read.confidence,
+    review: read.review,
+  });
 }

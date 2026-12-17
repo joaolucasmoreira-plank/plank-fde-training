@@ -2,7 +2,7 @@ import { MockLanguageModelV4 } from "ai/test";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { query } from "@/lib/db";
-import { createRequest, listRequests } from "@/lib/requests/store";
+import { listRequests } from "@/lib/requests/store";
 
 import type { Email, Invoice, JobPosting, Letter } from "./document-model";
 import {
@@ -16,12 +16,6 @@ import {
 import { BadAnswerError, type Usage } from "./extract";
 
 vi.mock("next/server", () => ({ connection: vi.fn(async () => {}) }));
-
-// The real store runs on the in-memory database; a test can make it fail.
-vi.mock("@/lib/requests/store", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@/lib/requests/store")>();
-  return { ...actual, createRequest: vi.fn(actual.createRequest) };
-});
 
 type Generate = Awaited<ReturnType<MockLanguageModelV4["doGenerate"]>>;
 
@@ -114,6 +108,18 @@ describe("toRequest", () => {
     });
   });
 
+  it("records a receipt, an invoice with no due date or terms, rather than paying it", () => {
+    expect(
+      toRequest({
+        kind: "invoice",
+        data: { ...invoice, dueDate: null, terms: null },
+      }).title,
+    ).toBe("Record Acme Supplies Co. invoice INV-4471, USD 1,551.35");
+    expect(
+      toRequest({ kind: "invoice", data: { ...invoice, dueDate: null } }).title,
+    ).toMatch(/^Pay /);
+  });
+
   it("files a complaint for support, as urgent as the email says", () => {
     expect(toRequest({ kind: "email", data: email })).toEqual({
       title: "Chairs arrived broken",
@@ -166,7 +172,7 @@ describe("toRequest", () => {
       },
     };
     expect(toRequest(blank)).toMatchObject({
-      title: "Pay invoice",
+      title: "Record invoice",
       details: "Filed from an invoice WorkBot read.",
     });
     expect(
@@ -299,17 +305,9 @@ describe("ingest", () => {
     expect(await listRequests()).toEqual([]);
   });
 
-  it("deletes the request again when the document can't be saved", async () => {
-    vi.mocked(createRequest).mockImplementationOnce(async (input) => {
-      const actual = await vi.importActual<
-        typeof import("@/lib/requests/store")
-      >("@/lib/requests/store");
-      const request = await actual.createRequest(input);
-      // The documents table refuses the next row.
-      await query("alter table documents add constraint no_rows check (false)");
-      return request;
-    });
-
+  it("files nothing when the document can't be saved", async () => {
+    // The documents table refuses every row.
+    await query("alter table documents add constraint no_rows check (false)");
     try {
       await expect(
         ingest(
@@ -328,19 +326,21 @@ describe("ingest", () => {
 
 describe("saveDocument", () => {
   it("refuses a record that doesn't fit its kind, saving nothing", async () => {
-    const { id } = await createRequest({ title: "Pay", details: "Pay it." });
-
     await expect(
-      saveDocument(id, {
-        kind: "email",
-        data: invoice as unknown as Email,
-        name: "x.pdf",
-        confidence: {},
-        review: [],
-      }),
+      saveDocument(
+        { title: "Pay", details: "Pay it." },
+        {
+          kind: "email",
+          data: invoice as unknown as Email,
+          name: "x.pdf",
+          confidence: {},
+          review: [],
+        },
+      ),
     ).rejects.toThrow();
 
-    expect(await listDocuments(id)).toEqual([]);
+    expect(await listRequests()).toEqual([]);
+    expect(await query("select id from documents")).toEqual([]);
   });
 
   it("is deleted with its request", async () => {

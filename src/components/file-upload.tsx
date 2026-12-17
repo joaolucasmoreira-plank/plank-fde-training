@@ -1,8 +1,8 @@
 "use client";
 
 import { cn } from "cn";
-import { Loader2, type LucideIcon } from "lucide-react";
-import { useActionState, useRef, useState } from "react";
+import { Loader2 } from "lucide-react";
+import { useActionState, useRef, useState, type ReactNode } from "react";
 import { useFormStatus } from "react-dom";
 
 import { Button } from "@/components/ui/button";
@@ -13,14 +13,15 @@ type Labels = {
   label: string;
   /** The button's text while the action runs, such as "Reading the recording…". */
   pending: string;
-  icon: LucideIcon;
+  /** The icon before the label, drawn by the page, such as `<Video />`. */
+  icon: ReactNode;
 };
 
 /** Opens the file picker, and while the form's action runs says what it's doing. */
 function PickButton({
   label,
   pending: pendingLabel,
-  icon: Icon,
+  icon,
   onPick,
 }: Labels & { onPick: () => void }) {
   const { pending } = useFormStatus();
@@ -33,7 +34,7 @@ function PickButton({
         </>
       ) : (
         <>
-          <Icon aria-hidden />
+          {icon}
           {label}
         </>
       )}
