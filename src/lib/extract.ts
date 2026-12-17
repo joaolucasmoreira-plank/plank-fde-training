@@ -199,7 +199,14 @@ export async function extract<S extends z.ZodObject>(
             .describe("From 0 to 1: how sure the field's value is right."),
         }),
       )
-      .describe("One entry for each top-level field of data."),
+      .describe("One entry for each top-level field of data, each field once.")
+      // Two scores for one field would leave the last one standing, so a
+      // low score could skip review: a field named twice goes back.
+      .refine(
+        (scores) =>
+          new Set(scores.map((score) => score.field)).size === scores.length,
+        "Each field must have one confidence entry, not two.",
+      ),
   });
 
   const messages: ModelMessage[] = [
