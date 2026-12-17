@@ -25,9 +25,12 @@ describe("GET /api/inngest", () => {
 
     expect(response.status).toBe(200);
     const body = await response.json();
+    // A function with an onFailure handler is served as 2: the handler runs
+    // as its own function.
+    const handlers = functions.filter((fn) => fn["onFailureFn"]).length;
     expect(body).toMatchObject({
       mode: "dev",
-      function_count: functions.length,
+      function_count: functions.length + handlers,
     });
   });
 });

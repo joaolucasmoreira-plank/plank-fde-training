@@ -1,0 +1,210 @@
+import { NonRetriableError } from "inngest";
+
+import { requestProperties, trackAs } from "@/lib/analytics";
+import { chatModel } from "@/lib/chat";
+import { config } from "@/lib/config";
+import { schemas, type Kind } from "@/lib/document-model";
+import { DocumentRecord, saveDocument, toRequest } from "@/lib/documents";
+import {
+  classify,
+  extract,
+  fittingKind,
+  UnfitDocumentError,
+} from "@/lib/extract";
+import { fileOf, getItem, updateItem } from "@/lib/inbox";
+import { notify } from "@/lib/notify";
+import { getRequest } from "@/lib/requests/store";
+
+import { inngest } from "./client";
+import { documentReceived, documentReviewed } from "./events";
+
+// Day 17's pipeline as a durable workflow: tell the document's kind, read it,
+// ask a reviewer when a field is doubtful, then file the request with the
+// record and tell the uploader. Each step reads the file from the inbox and
+// writes its outcome to the item, and returns only a small, serializable
+// result, since Inngest saves it to replay the run.
+
+/** How long a doubtful document waits for a reviewer before it expires. */
+export const reviewTimeout = "3d";
+
+/** An inbox item, by id. Throws a NonRetriableError without one: a retry won't make it. */
+async function itemOf(itemId: string) {
+  const item = await getItem(itemId);
+  if (!item) throw new NonRetriableError(`No inbox item ${itemId}.`);
+  return item;
+}
+
+/** Where a run has ended: a later failure, such as the last notice's, doesn't undo it. */
+const ended = new Set(["stored", "rejected", "expired"]);
+
+/**
+ * Marks the item failed with the error, once the run's retries are spent,
+ * unless the run already ended it or there's no such item.
+ */
+export async function markFailed({
+  event,
+  error,
+}: {
+  event: { data: { event: { data: { itemId: string } } } };
+  error: Error;
+}): Promise<void> {
+  const item = await getItem(event.data.event.data.itemId);
+  if (!item || ended.has(item.status)) return;
+  await updateItem(item.id, { status: "failed", error: error.message });
+}
+
+export const documentApproval = inngest.createFunction(
+  {
+    id: "document-approval",
+    retries: 3,
+    // One run per item: a second event for it within 24 hours starts none.
+    idempotency: "event.data.itemId",
+    triggers: [documentReceived],
+    onFailure: markFailed,
+  },
+  async ({ event, step }) => {
+    const { itemId } = event.data;
+
+    // The kind, or null for a document of none: it's rejected here, with the
+    // reason, and not retried, since asking again won't change the answer.
+    const kind: Kind | null = await step.run("classify", async () => {
+      await itemOf(itemId);
+      const file = await fileOf(itemId);
+      try {
+        return fittingKind(await classify(file, chatModel("small")));
+      } catch (error) {
+        if (!(error instanceof UnfitDocumentError)) throw error;
+        await updateItem(itemId, { status: "rejected", error: error.message });
+        return null;
+      }
+    });
+
+    if (kind === null) {
+      await step.run("notify", async () => {
+        const item = await itemOf(itemId);
+        await notify(
+          item.uploader,
+          `WorkBot couldn't file "${item.name}": ${item.error}`,
+          `/inbox/${itemId}`,
+        );
+      });
+      return { status: "rejected" };
+    }
+
+    const read = await step.run("extract", async () => {
+      const file = await fileOf(itemId);
+      const { data, confidence, review } = await extract(
+        file,
+        schemas[kind],
+        chatModel("small"),
+      );
+      await updateItem(itemId, {
+        status: "extracted",
+        kind,
+        data,
+        confidence,
+        review,
+      });
+      return { data, confidence, review };
+    });
+
+    let data: Record<string, unknown> = read.data;
+    if (read.review.length > 0) {
+      await step.run("ask-for-review", async () => {
+        if (config.adminEmails.length === 0) {
+          throw new NonRetriableError(
+            "Nobody can review it: ADMIN_EMAILS names no one.",
+          );
+        }
+        const item = await updateItem(itemId, { status: "awaiting_review" });
+        for (const reviewer of config.adminEmails) {
+          await notify(
+            reviewer,
+            `"${item.name}" needs a review. Check ${read.review.join(", ")}.`,
+            `/inbox/${itemId}`,
+          );
+        }
+      });
+
+      const answer = await step.waitForEvent("review", {
+        event: documentReviewed,
+        match: "data.itemId",
+        timeout: reviewTimeout,
+      });
+
+      if (answer === null || answer.data.decision === "reject") {
+        const status = answer === null ? "expired" : "rejected";
+        await step.run(answer === null ? "expire" : "reject", async () => {
+          const item = await updateItem(itemId, { status });
+          await notify(
+            item.uploader,
+            answer === null
+              ? `"${item.name}" wasn't reviewed within 3 days, so it wasn't filed.`
+              : `A reviewer rejected "${item.name}", so it wasn't filed.`,
+            `/inbox/${itemId}`,
+          );
+        });
+        return { status };
+      }
+
+      data = { ...data, ...answer.data.corrections };
+    }
+
+    const filed = await step.run("file", async () => {
+      const item = await itemOf(itemId);
+      // A retry of a step that filed finds the request on the item.
+      const existing = item.requestId && (await getRequest(item.requestId));
+      if (existing) {
+        const { id, title, team } = existing;
+        return { id, title, team };
+      }
+      const record = DocumentRecord.safeParse({ kind, data });
+      if (!record.success) {
+        throw new NonRetriableError(
+          `The corrected fields don't fit the ${kind} schema: ${record.error.issues
+            .map(
+              (issue) =>
+                `${issue.path.join(".") || "record"}: ${issue.message}`,
+            )
+            .join("; ")}`,
+        );
+      }
+      const { request } = await saveDocument(
+        toRequest(record.data),
+        {
+          ...record.data,
+          name: item.name,
+          confidence: read.confidence,
+          review: read.review,
+        },
+        { itemId },
+      );
+      trackAs(itemId, "request_submitted", {
+        ...requestProperties(request),
+        channel: "inbox",
+      });
+      const { id, title, team } = request;
+      return { id, title, team };
+    });
+
+    await step.run("attach", async () => {
+      await updateItem(itemId, {
+        status: "stored",
+        data,
+        requestId: filed.id,
+        error: null,
+      });
+    });
+
+    await step.run("notify", async () => {
+      const item = await itemOf(itemId);
+      await notify(
+        item.uploader,
+        `WorkBot filed "${filed.title}" for ${filed.team}.`,
+        `/requests/${filed.id}`,
+      );
+    });
+
+    return { status: "stored", requestId: filed.id };
+  },
+);
