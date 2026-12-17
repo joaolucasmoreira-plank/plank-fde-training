@@ -2,7 +2,7 @@ import { RecordingQuestion } from "@/components/recording-question";
 import { RecordingUpload } from "@/components/recording-upload";
 import type { Recording } from "@/lib/recordings";
 import { askAboutRecording, attachRecording } from "@/lib/requests/actions";
-import { clock } from "@/lib/video";
+import { clock, readUpTo } from "@/lib/video";
 
 /** A fixed locale and time zone, so the server and every reader see the same time. */
 const readAt = new Intl.DateTimeFormat("en-GB", {
@@ -51,35 +51,43 @@ export function RequestRecordings({
         <RecordingUpload action={attachRecording.bind(null, requestId)} />
       </div>
 
-      {recordings.map((recording) => (
-        <article
-          key={recording.id}
-          className="flex flex-col gap-3 rounded-lg border p-4"
-        >
-          <div className="flex flex-col gap-1">
-            <h3 className="font-medium break-all">{recording.name}</h3>
-            <p className="text-sm text-muted-foreground">
-              {clock(recording.seconds)} · read{" "}
-              <time dateTime={recording.createdAt}>
-                {readAt.format(new Date(recording.createdAt))}
-              </time>
-            </p>
-          </div>
-          <ol className="flex flex-col gap-1 text-sm">
-            {recording.summary.map((span) => (
-              <li key={span.from} className="flex gap-3">
-                <span className="shrink-0 font-mono text-muted-foreground tabular-nums">
-                  {clock(span.from)}–{clock(span.to)}
-                </span>
-                <span>{span.text}</span>
-              </li>
-            ))}
-          </ol>
-          <RecordingQuestion
-            action={askAboutRecording.bind(null, recording.id)}
-          />
-        </article>
-      ))}
+      {recordings.map((recording) => {
+        const upTo = readUpTo(recording.scenes);
+        return (
+          <article
+            key={recording.id}
+            className="flex flex-col gap-3 rounded-lg border p-4"
+          >
+            <div className="flex flex-col gap-1">
+              <h3 className="font-medium break-all">{recording.name}</h3>
+              <p className="text-sm text-muted-foreground">
+                {clock(recording.seconds)} · read{" "}
+                <time dateTime={recording.createdAt}>
+                  {readAt.format(new Date(recording.createdAt))}
+                </time>
+              </p>
+            </div>
+            <ol className="flex flex-col gap-1 text-sm">
+              {recording.summary.map((span) => (
+                <li key={span.from} className="flex gap-3">
+                  <span className="shrink-0 font-mono text-muted-foreground tabular-nums">
+                    {clock(span.from)}–{clock(span.to)}
+                  </span>
+                  <span>{span.text}</span>
+                </li>
+              ))}
+            </ol>
+            {upTo !== null && (
+              <p className="text-sm text-muted-foreground">
+                WorkBot read the first {clock(upTo)}.
+              </p>
+            )}
+            <RecordingQuestion
+              action={askAboutRecording.bind(null, recording.id)}
+            />
+          </article>
+        );
+      })}
     </section>
   );
 }

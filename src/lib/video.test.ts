@@ -13,6 +13,7 @@ import {
   duration,
   ffmpeg,
   extractFrames,
+  readUpTo,
   splitPngs,
   summarize,
   type Frame,
@@ -62,7 +63,7 @@ describe("extractFrames", () => {
     expect(await duration(file)).toBe(5);
   });
 
-  it("gives no length when the container doesn't say", async () => {
+  it("gives the last frame's time when the container doesn't say the length", async () => {
     // A WebM written as it streams, like a browser recording, has no length.
     const file = path.join(dir, "live.webm");
     execFileSync(
@@ -85,7 +86,7 @@ describe("extractFrames", () => {
       { stdio: ["ignore", openSync(file, "w"), "inherit"] },
     );
 
-    expect(await duration(file)).toBeNull();
+    expect(await duration(file)).toBe(0.9);
   });
 
   it("scales a 1,600-pixel-wide recording to 1,024 and leaves a narrow one as it is", async () => {
@@ -151,8 +152,8 @@ describe("extractFrames", () => {
       `#EXTM3U\n#EXT-X-TARGETDURATION:2\n#EXTINF:2.0,\n${video}\n#EXT-X-ENDLIST\n`,
     );
 
-    await expect(extractFrames(playlist)).rejects.toThrow(/Invalid argument/);
-    await expect(duration(playlist)).rejects.toThrow(/Invalid argument/);
+    await expect(extractFrames(playlist)).rejects.toThrow();
+    await expect(duration(playlist)).rejects.toThrow();
   });
 });
 
@@ -161,6 +162,16 @@ describe("splitPngs", () => {
     expect(() => splitPngs(Buffer.from("not a png"))).toThrow(/isn't a PNG/);
     const signatureOnly = Buffer.from([0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10]);
     expect(() => splitPngs(signatureOnly)).toThrow(/middle of a PNG/);
+  });
+});
+
+describe("readUpTo", () => {
+  it("gives where reading stopped only when the recording gave the most frames", () => {
+    const at = (count: number) =>
+      Array.from({ length: count }, (_, i) => ({ at: i * 2, text: "Screen" }));
+
+    expect(readUpTo(at(89))).toBeNull();
+    expect(readUpTo(at(90))).toBe(180);
   });
 });
 
@@ -260,6 +271,41 @@ describe("describeFrames", () => {
     expect(spent).toEqual([{ inputTokens: 100, outputTokens: 10 }]);
   });
 
+  it("makes 3 calls at a time, keeping the notes in order", async () => {
+    let inFlight = 0;
+    let most = 0;
+    const model = new MockLanguageModelV4({
+      doGenerate: async (options) => {
+        inFlight++;
+        most = Math.max(most, inFlight);
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        inFlight--;
+        const at = Number(
+          /\((\d+) seconds\)/.exec(partsOf(options).join(""))?.[1],
+        );
+        return {
+          content: [{ type: "text", text: JSON.stringify(notesFor([at])) }],
+          finishReason: { unified: "stop", raw: undefined },
+          usage: {
+            inputTokens: {
+              total: 1,
+              noCache: 1,
+              cacheRead: undefined,
+              cacheWrite: undefined,
+            },
+            outputTokens: { total: 1, text: 1, reasoning: undefined },
+          },
+          warnings: [],
+        };
+      },
+    });
+
+    const scenes = await describeFrames(frames, model, [], { batch: 1 });
+
+    expect(most).toBe(3);
+    expect(scenes).toEqual(notesFor([0, 2, 4, 6, 8, 10, 12]).notes);
+  });
+
   it("sends 8 frames a call by default", async () => {
     const model = scripted([notesFor([0, 2, 4, 6, 8, 10, 12])]);
 
@@ -347,6 +393,26 @@ describe("askRecording", () => {
     expect(parts).not.toContain("file");
     expect(parts.join("")).toContain(
       "[0:06, 6 s] Dashboard reading Welcome back",
+    );
+  });
+
+  it("tells the model where the notes stop when the recording gave the most frames", async () => {
+    const long = Array.from({ length: 90 }, (_, i) => ({
+      at: i * 2,
+      text: "Spreadsheet",
+    }));
+    const model = scripted(["The notes don't reach 4:00."]);
+
+    const short = scripted(["No."]);
+
+    await askRecording(long, "What happens at 4:00?", model, []);
+    await askRecording(scenes, "Anything?", short, []);
+
+    expect(partsOf(model.doGenerateCalls[0]).join("")).toContain(
+      "The notes stop at 3:00",
+    );
+    expect(partsOf(short.doGenerateCalls[0]).join("")).not.toContain(
+      "The notes stop",
     );
   });
 

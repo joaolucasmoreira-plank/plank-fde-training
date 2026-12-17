@@ -63,7 +63,23 @@ describe("RequestRecordings", () => {
     expect(markup).toMatch(/0:04–0:04<\/span><span>Refund form with an error/);
     expect(markup).toContain('aria-label="Ask about this recording"');
     expect(markup).toContain("Ask</button>");
+    expect(markup).not.toContain("WorkBot read the first");
     expect(bind).toHaveBeenCalledWith(null, recording.id);
+  });
+
+  it("says where reading stopped when the recording gave the most frames", () => {
+    const scenes = Array.from({ length: 90 }, (_, i) => ({
+      at: i * 2,
+      text: "Spreadsheet",
+    }));
+    const markup = renderToStaticMarkup(
+      <RequestRecordings
+        requestId={requestId}
+        recordings={[{ ...recording, seconds: 250, scenes }]}
+      />,
+    );
+
+    expect(markup).toContain("WorkBot read the first 3:00.");
   });
 
   it("counts a single recording", () => {
