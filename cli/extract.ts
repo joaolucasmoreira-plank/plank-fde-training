@@ -3,7 +3,8 @@
 //
 //   pnpm extract <file or url> [--as invoice|email|letter|job]
 //
-// Without --as, the model tells the kind first, in one more call.
+// Without --as, the model tells the kind first, in one more call, and a
+// document that fits none of the kinds, or too little, stops there.
 //
 // Like pnpm video, it loads .env.local with Node's --env-file-if-exists and
 // runs with the react-server condition, so src/lib/config.ts's `server-only`
@@ -15,6 +16,8 @@ import {
   classify,
   content,
   extract,
+  fittingKind,
+  UnfitDocumentError,
   type Source,
   type Usage,
 } from "../src/lib/extract.ts";
@@ -23,6 +26,7 @@ import { printable } from "./commands.ts";
 import {
   extractModel,
   formatExtraction,
+  formatUnfit,
   parseExtractArgs,
   sourceFor,
 } from "./extraction.ts";
@@ -52,7 +56,8 @@ try {
     const [page] = await content(source);
     if (page.type === "text") document = { kind: "text", text: page.text };
   }
-  const kind = args.kind ?? (await classify(document, model, { spent }));
+  const kind =
+    args.kind ?? fittingKind(await classify(document, model, { spent }));
   const result = await extract(document, schemas[kind], model, { spent });
   // The record quotes the document, so control characters print as
   // escapes, never reaching the terminal.
@@ -63,6 +68,11 @@ try {
   );
   console.error(`\n${formatCost(spent, extractModel)}`);
 } catch (error) {
+  if (error instanceof UnfitDocumentError) {
+    console.log(formatUnfit(error.classification));
+    console.error(`\n${formatCost(spent, extractModel)}`);
+    process.exit(1);
+  }
   console.error(
     printable(`Couldn't extract from ${args.target}: ${message(error)}`, {
       keepLines: true,

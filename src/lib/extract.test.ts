@@ -12,9 +12,11 @@ import {
   classifyInstructions,
   content,
   extract,
+  fittingKind,
   fromPath,
   maxFileBytes,
   maxTextChars,
+  UnfitDocumentError,
   type Usage,
 } from "./extract";
 
@@ -327,27 +329,44 @@ describe("classify", () => {
     text: "From: Dana\nSubject: Broken chairs",
   } as const;
 
-  it("answers one of the kinds, counting its tokens", async () => {
+  it("answers a kind and its confidence, counting its tokens", async () => {
     const spent: Usage[] = [];
-    const model = scripted('{"result":"email"}');
-    expect(await classify(email, model, { spent })).toBe("email");
+    const model = scripted('{"kind":"email","confidence":0.95}');
+    expect(await classify(email, model, { spent })).toEqual({
+      kind: "email",
+      confidence: 0.95,
+    });
     expect(spent).toEqual([{ inputTokens: 100, outputTokens: 20 }]);
     expect(model.doGenerateCalls).toHaveLength(1);
   });
 
-  it("throws on an answer that isn't a kind, still counting its tokens", async () => {
-    const spent: Usage[] = [];
-    await expect(
-      classify(email, scripted('{"result":"memo"}'), { spent }),
-    ).rejects.toThrow(/didn't answer one of invoice, email, letter, job/);
-    await expect(
-      classify(email, scripted('{"result":"memo"}')),
-    ).rejects.toThrow(BadAnswerError);
-    expect(spent).toEqual([{ inputTokens: 100, outputTokens: 20 }]);
+  it("answers none for a document of no kind", async () => {
+    expect(
+      await classify(email, scripted('{"kind":"none","confidence":0.9}')),
+    ).toEqual({ kind: "none", confidence: 0.9 });
   });
 
+  it.each([
+    ['{"kind":"memo","confidence":0.9}', "isn't a kind"],
+    ['{"kind":"email","confidence":1.5}', "has a confidence over 1"],
+    ['{"kind":"email"}', "has no confidence"],
+  ])(
+    "throws on an answer that %s, still counting its tokens",
+    async (answer) => {
+      const spent: Usage[] = [];
+      await expect(
+        classify(email, scripted(answer), { spent }),
+      ).rejects.toThrow(
+        new BadAnswerError(
+          "The model didn't answer one of invoice, email, letter, job or none, with a confidence from 0 to 1.",
+        ),
+      );
+      expect(spent).toEqual([{ inputTokens: 100, outputTokens: 20 }]);
+    },
+  );
+
   it("lets the model think before it answers", async () => {
-    const model = scripted('{"result":"letter"}');
+    const model = scripted('{"kind":"letter","confidence":1}');
     await classify(email, model);
     expect(model.doGenerateCalls[0].maxOutputTokens).toBe(1_000);
   });
@@ -364,5 +383,33 @@ describe("classify", () => {
         `- ${kind}: ${schemas[kind].description}`,
       );
     }
+    expect(classifyInstructions).toContain("- none: anything else");
+  });
+});
+
+describe("fittingKind", () => {
+  it("gives the kind told at the threshold or above", () => {
+    expect(fittingKind({ kind: "letter", confidence: 0.9 })).toBe("letter");
+    expect(fittingKind({ kind: "letter", confidence: 0.7 })).toBe("letter");
+  });
+
+  it.each([
+    { kind: "none", confidence: 0.95 },
+    { kind: "letter", confidence: 0.4 },
+    { kind: "letter", confidence: 0.69 },
+  ] as const)("refuses $kind at $confidence", (classification) => {
+    let error: unknown;
+    try {
+      fittingKind(classification);
+    } catch (thrown) {
+      error = thrown;
+    }
+    expect(error).toBeInstanceOf(UnfitDocumentError);
+    expect((error as UnfitDocumentError).message).toBe(
+      "WorkBot files invoices, emails, letters and job postings. This doesn't look like one.",
+    );
+    expect((error as UnfitDocumentError).classification).toEqual(
+      classification,
+    );
   });
 });

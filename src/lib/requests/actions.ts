@@ -13,7 +13,12 @@ import { requireUser } from "@/lib/auth";
 import { chatModel } from "@/lib/chat";
 import { databaseUnavailable, reasonOf } from "@/lib/db";
 import { ingest } from "@/lib/documents";
-import { BadAnswerError, mediaTypes, type MediaType } from "@/lib/extract";
+import {
+  BadAnswerError,
+  mediaTypes,
+  UnfitDocumentError,
+  type MediaType,
+} from "@/lib/extract";
 import { investigate, pageInvestigationTime } from "@/lib/investigate";
 import {
   investigationLimit,
@@ -443,6 +448,7 @@ export async function submitDocument(
     });
     id = request.id;
   } catch (error) {
+    if (error instanceof UnfitDocumentError) return { error: error.message };
     if (error instanceof BadAnswerError) {
       console.error("WorkBot couldn't read a document:", error.message);
       return { error: "WorkBot couldn't read this document. Try another." };

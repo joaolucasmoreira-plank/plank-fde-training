@@ -3,7 +3,12 @@ import { currentUser } from "@/lib/auth";
 import { chatAvailable, chatModel } from "@/lib/chat";
 import { databaseUnavailable, reasonOf } from "@/lib/db";
 import { ingest, UnreadablePageError } from "@/lib/documents";
-import { BadAnswerError, type MediaType, type Source } from "@/lib/extract";
+import {
+  BadAnswerError,
+  UnfitDocumentError,
+  type MediaType,
+  type Source,
+} from "@/lib/extract";
 import { invalid, isMultipart, readForm, readJson } from "@/lib/json-body";
 import { requestCreationLimit, takeRateLimit } from "@/lib/rate-limit";
 import { maxUploadBytes } from "@/lib/upload";
@@ -25,6 +30,13 @@ const MAX_JSON_BYTES = 128 * 1024;
 const MAX_FORM_BYTES = maxUploadBytes + 64 * 1024;
 
 const noStore = { "Cache-Control": "no-store" };
+
+/** The body's field each kind of source came in. */
+const fieldOf: Record<Source["kind"], string> = {
+  text: "text",
+  url: "url",
+  file: "document",
+};
 
 /**
  * The most seconds one document may take, on Vercel: two model calls, the
@@ -129,6 +141,11 @@ export async function POST(request: Request) {
   } catch (error) {
     if (error instanceof UnreadablePageError) {
       return invalid([{ path: ["url"], message: error.message }]);
+    }
+    if (error instanceof UnfitDocumentError) {
+      return invalid([
+        { path: [fieldOf[document.source.kind]], message: error.message },
+      ]);
     }
     if (error instanceof BadAnswerError) {
       console.error("The documents API got a bad reading:", error.message);

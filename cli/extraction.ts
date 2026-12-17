@@ -2,7 +2,12 @@
 // functions, so tests call them without a model.
 
 import { kinds, type Kind } from "../src/lib/document-model.ts";
-import { fromPath, type Extraction, type Source } from "../src/lib/extract.ts";
+import {
+  fromPath,
+  type Classification,
+  type Extraction,
+  type Source,
+} from "../src/lib/extract.ts";
 
 /** The model `pnpm extract` reads documents with. */
 export const extractModel = "claude-haiku-5-5";
@@ -72,4 +77,9 @@ export function formatExtraction(
   const tries =
     result.attempts === 1 ? "" : ` (${result.attempts} attempts to fit)`;
   return `${kind}${told ? " (told by the model)" : ""}${tries}\n${JSON.stringify(result.data, null, 2)}\n\nConfidence:\n${scores}\n\n${check}`;
+}
+
+/** The line for a document the model told is none of the kinds, or too little like one. */
+export function formatUnfit({ kind, confidence }: Classification): string {
+  return `Fits none of the ${kinds.length} kinds (${kind} at ${confidence.toFixed(2)}).`;
 }

@@ -18,7 +18,7 @@ import {
 
 import { query } from "@/lib/db";
 import { ingest } from "@/lib/documents";
-import { BadAnswerError } from "@/lib/extract";
+import { BadAnswerError, UnfitDocumentError } from "@/lib/extract";
 import {
   investigate,
   pageInvestigationTime,
@@ -1171,6 +1171,18 @@ describe("submitDocument", () => {
       /^You've filed too many requests\. Try again in \d+ minutes?\.$/,
     );
     expect(ingest).not.toHaveBeenCalled();
+  });
+
+  it("says what WorkBot files when the document fits none of the kinds, filing nothing", async () => {
+    vi.mocked(ingest).mockRejectedValueOnce(
+      new UnfitDocumentError({ kind: "none", confidence: 0.9 }),
+    );
+
+    expect(await submitDocument({}, document("%PDF-1.7"))).toEqual({
+      error:
+        "WorkBot files invoices, emails, letters and job postings. This doesn't look like one.",
+    });
+    expect(track).not.toHaveBeenCalled();
   });
 
   it("says when WorkBot can't read the document, or can't file it", async () => {

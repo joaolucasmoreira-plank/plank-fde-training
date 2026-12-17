@@ -11,7 +11,14 @@ import { chromium, type Browser } from "playwright-core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { Email, Invoice, Letter } from "./document-model";
-import { classify, extract, fromPath, type Usage } from "./extract";
+import {
+  classify,
+  extract,
+  fittingKind,
+  fromPath,
+  UnfitDocumentError,
+  type Usage,
+} from "./extract";
 import { agentModel } from "./investigate";
 
 const hasChrome = await chromium
@@ -102,8 +109,16 @@ it("tells the damaged-delivery email is an email, then reads it as a complaint w
   );
   expect(await readFile(file, "utf8")).toContain("arrived broken");
   const source = await fromPath(file);
-  expect(await classify(source, model, { spent })).toBe("email");
+  expect(fittingKind(await classify(source, model, { spent }))).toBe("email");
   const result = await extract(source, Email, model, { spent });
   expect(result.data.intent).toBe("complaint");
   expect(result.data.urgency).toBe("high");
+});
+
+it("refuses a product requirements document, which fits none of the kinds", async () => {
+  const source = await fromPath(
+    path.join(import.meta.dirname, "../../content/eval/documents/other-1.html"),
+  );
+  const answer = await classify(source, model, { spent });
+  expect(() => fittingKind(answer)).toThrow(UnfitDocumentError);
 });

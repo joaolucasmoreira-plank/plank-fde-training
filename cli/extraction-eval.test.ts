@@ -105,11 +105,18 @@ describe("parseExpected", () => {
       /at least 3 fields/,
     ],
     [{ "job-1": { ...label, notes: "x" } }, /notes/],
+    [{ "job-1": { kind: "none", fields: label.fields } }, /fields/],
   ])("refuses %j", (json, reason) => {
     expect(() => parseExpected(json, ["job-1"])).toThrow(reason);
   });
 
-  it("accepts the real expected.json with its 18 documents", async () => {
+  it("takes a document labeled none, with no fields to check", () => {
+    expect(parseExpected({ "other-1": { kind: "none" } }, ["other-1"])).toEqual(
+      { "other-1": { kind: "none" } },
+    );
+  });
+
+  it("accepts the real expected.json with its 21 documents", async () => {
     const folder = path.join(import.meta.dirname, "../content/eval/documents");
     const documents = (await readdir(folder))
       .filter((file) => file.endsWith(".html"))
@@ -118,15 +125,16 @@ describe("parseExpected", () => {
       JSON.parse(await readFile(path.join(folder, "expected.json"), "utf8")),
       documents,
     );
-    const count = (kind: Kind) =>
+    const count = (kind: Kind | "none") =>
       Object.values(labels).filter((label) => label.kind === kind).length;
-    expect(documents).toHaveLength(18);
+    expect(documents).toHaveLength(21);
     expect([
       count("invoice"),
       count("email"),
       count("job"),
       count("letter"),
-    ]).toEqual([5, 5, 5, 3]);
+      count("none"),
+    ]).toEqual([5, 5, 5, 3, 3]);
   });
 });
 
@@ -167,9 +175,12 @@ describe("runEval", () => {
     return new MockLanguageModelV4({
       modelId: "claude-haiku-5-5",
       doGenerate: async ({ prompt }) => {
-        const document = JSON.stringify(prompt).includes("Hannah")
+        const sent = JSON.stringify(prompt);
+        const document = sent.includes("Hannah")
           ? "letter-1"
-          : "email-1";
+          : sent.includes("Mini-PRD")
+            ? "other-1"
+            : "email-1";
         const telling = JSON.stringify(prompt).includes(
           "which kind of document",
         );
@@ -205,14 +216,62 @@ describe("runEval", () => {
       labels: { "email-1": labels["email-1"] },
       render: async () => ({ kind: "text", text: "From: Dana" }),
       model: model({
-        "email-1:kind": ['{"result":"memo"}'],
+        "email-1:kind": ['{"kind":"memo","confidence":0.9}'],
         "email-1:record": [answer(email)],
       }),
       print: (line) => lines.push(line),
     });
     expect(lines[2]).toBe(
-      "| email-1 | none (expected email) | 3/4 | Kind: The model didn't answer one of invoice, email, letter, job.; intent |",
+      "| email-1 | no answer (expected email) | 3/4 | Kind: The model didn't answer one of invoice, email, letter, job or none, with a confidence from 0 to 1.; intent |",
     );
+  });
+
+  it("scores a real document WorkBot would refuse as none, with the kind it was unsure of, and still scores its fields", async () => {
+    const lines: string[] = [];
+    await runEval({
+      labels: { "email-1": labels["email-1"] },
+      render: async () => ({ kind: "text", text: "From: Dana" }),
+      model: model({
+        "email-1:kind": ['{"kind":"email","confidence":0.62}'],
+        "email-1:record": [answer(email)],
+      }),
+      print: (line) => lines.push(line),
+    });
+    expect(lines[2]).toBe(
+      "| email-1 | none (expected email) | 3/4 | Kind: email at 0.62; intent |",
+    );
+    expect(lines[4]).toBe(
+      "0 of 1 kinds right; 0 of 0 refused; 3 of 4 fields right (75%)",
+    );
+  });
+
+  it("only tells a document labeled none, and counts it when WorkBot refuses it", async () => {
+    const lines: string[] = [];
+    const spent: Usage[] = [];
+    const scores = await runEval({
+      labels: {
+        "other-1": { kind: "none" },
+        "other-2": { kind: "none" },
+      },
+      render: async (name) => ({
+        kind: "text",
+        text: name === "other-1" ? "Mini-PRD" : "Dear Oliver, Hannah",
+      }),
+      model: model({
+        "other-1:kind": ['{"kind":"none","confidence":0.9}'],
+        "letter-1:kind": ['{"kind":"letter","confidence":0.8}'],
+      }),
+      spent,
+      print: (line) => lines.push(line),
+    });
+    expect(lines.slice(2)).toEqual([
+      "| other-1 | none 0.90 | 0/0 | - |",
+      "| other-2 | letter 0.80 (expected none) | 0/0 | - |",
+      "",
+      "0 of 0 kinds right; 1 of 2 refused; 0 of 0 fields right (0%)",
+    ]);
+    expect(scores.map((score) => score.told)).toEqual(["none", "letter"]);
+    expect(spent).toHaveLength(2);
   });
 
   it("stops the run on an error that isn't a bad answer, such as an API failure", async () => {
@@ -248,9 +307,9 @@ describe("runEval", () => {
         };
       },
       model: model({
-        "email-1:kind": ['{"result":"letter"}'],
+        "email-1:kind": ['{"kind":"letter","confidence":0.9}'],
         "email-1:record": [answer(email)],
-        "letter-1:kind": ['{"result":"letter"}'],
+        "letter-1:kind": ['{"kind":"letter","confidence":0.95}'],
         // Never fits the letter schema, so it scores 0 with the reason.
         "letter-1:record": [answer({ from: "Hannah" })],
       }),
@@ -262,14 +321,14 @@ describe("runEval", () => {
     expect(lines[0]).toBe("| Document | Kind | Fields right | Wrong |");
     expect(lines[1]).toBe("| --- | --- | --- | --- |");
     expect(lines[2]).toBe(
-      "| email-1 | letter (expected email) | 3/4 | intent |",
+      "| email-1 | letter 0.90 (expected email) | 3/4 | intent |",
     );
     expect(lines[3]).toMatch(
-      /^\| letter-1 \| letter \| 0\/3 \| The model's answer didn't match the schema after 3 attempts: .+ \|$/,
+      /^\| letter-1 \| letter 0\.95 \| 0\/3 \| The model's answer didn't match the schema after 3 attempts: .+ \|$/,
     );
     expect(lines.slice(4)).toEqual([
       "",
-      "1 of 2 kinds right; 3 of 7 fields right (43%)",
+      "1 of 2 kinds right; 0 of 0 refused; 3 of 7 fields right (43%)",
     ]);
     expect(scores.map((score) => score.right)).toEqual([3, 0]);
     // 2 kinds, 1 email and 3 failed letters.
