@@ -232,12 +232,15 @@ export type Ingested = { request: WorkRequest; document: StoredDocument };
 
 /**
  * Files the request and saves the document read for it, in one statement,
- * so both are saved or neither is. Throws if either doesn't fit its schema.
+ * so both are saved or neither is. Given an inbox item's id, the same
+ * statement records the request on the item, so a retried step finds it
+ * filed. Throws if either doesn't fit its schema.
  */
 export async function saveDocument(
   input: unknown,
   document: DocumentRecord &
     Pick<StoredDocument, "name" | "confidence" | "review">,
+  { itemId = null }: { itemId?: string | null } = {},
 ): Promise<Ingested> {
   const { title, details, team, priority } = requestInputSchema.parse(input);
   const { kind, data } = DocumentRecord.parse(document);
@@ -252,6 +255,9 @@ export async function saveDocument(
        select id, $5, $6, $7::text::jsonb, $8::text::jsonb, $9::text::jsonb
        from request
        returning *
+     ), item as (
+       update inbox set request_id = (select id from request), updated_at = now()
+       where id = $10::uuid
      )
      select
        (select row_to_json(r) from (select ${requestColumns} from request) r) as request,
@@ -266,6 +272,7 @@ export async function saveDocument(
       JSON.stringify(data),
       JSON.stringify(document.confidence),
       JSON.stringify(document.review),
+      itemId,
     ],
   );
   return {

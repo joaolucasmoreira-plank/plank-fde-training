@@ -1,4 +1,5 @@
 import { kinds } from "./document-model.ts";
+import { inboxStatuses } from "./inbox-options.ts";
 import { priorities, statuses, teams } from "./requests/options.ts";
 
 // The database schema, run in order every time the database opens. Each
@@ -162,6 +163,48 @@ export const schema: readonly string[] = [
   )`,
   `create index if not exists documents_request_id_created_at_idx
     on documents (request_id, created_at, seq)`,
+  // Documents waiting to be filed by the document-approval workflow
+  // (src/inngest/document-approval.ts), with the uploaded file itself. Each
+  // step writes its outcome here, so pages read an item's status from the
+  // database, not from Inngest. `data` is the record WorkBot read, of the
+  // `kind`'s schema, once it's read; `request_id` the request it became.
+  `create table if not exists inbox (
+    id uuid primary key default gen_random_uuid(),
+    name text not null check (char_length(name) between 1 and 200),
+    uploader text not null check (char_length(uploader) between 3 and 320),
+    media_type text not null,
+    file bytea not null,
+    status text not null default 'received'
+      check (status in (${oneOf(inboxStatuses)})),
+    kind text check (kind in (${oneOf(kinds)})),
+    data jsonb check (jsonb_typeof(data) = 'object'),
+    confidence jsonb check (jsonb_typeof(confidence) = 'object'),
+    review jsonb check (jsonb_typeof(review) = 'array'),
+    request_id uuid references requests (id) on delete set null,
+    error text,
+    created_at timestamptz not null default now(),
+    updated_at timestamptz not null default now(),
+    seq bigint generated always as identity
+  )`,
+  `create index if not exists inbox_created_at_idx
+    on inbox (created_at desc, seq desc)`,
+  // The messages a mail or chat integration would send. Nothing sends them yet.
+  `create table if not exists notifications (
+    id uuid primary key default gen_random_uuid(),
+    recipient text not null check (char_length(recipient) between 3 and 320),
+    message text not null check (char_length(message) between 1 and 1000),
+    link text not null check (link like '/%'),
+    created_at timestamptz not null default now(),
+    seq bigint generated always as identity
+  )`,
+  `create index if not exists notifications_recipient_created_at_idx
+    on notifications (recipient, created_at, seq)`,
+  // A message's key, such as "<item id>:filed", so a retried step that
+  // writes it again adds nothing. Postgres lets any number of rows have none.
+  `alter table notifications add column if not exists key text
+    check (char_length(key) between 1 and 200)`,
+  `create unique index if not exists notifications_key_idx
+    on notifications (key)`,
   // What people tell WorkBot about themselves stays out of the database MCP
   // server's reach (mcp/database-role.sql), even though the role's default
   // privileges let it read every new table.

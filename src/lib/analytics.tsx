@@ -31,10 +31,11 @@ export type Events = {
 /**
  * Where a request was filed from: the request form, a generated page (through
  * `POST /api/requests`), a message triaged by `POST /api/intake`, a call on
- * the voice line (`POST /api/voice`), or a document WorkBot read (the
- * new-request page's upload or `POST /api/documents`).
+ * the voice line (`POST /api/voice`), a document WorkBot read (the
+ * new-request page's upload or `POST /api/documents`), or one the
+ * document-approval workflow filed from the inbox.
  */
-export type Channel = "form" | "page" | "api" | "voice" | "document";
+export type Channel = "form" | "page" | "api" | "voice" | "document" | "inbox";
 
 /**
  * What every event about one request carries, so each funnel step can be
@@ -74,11 +75,25 @@ export async function track<E extends EventName>(
   // render on each visit, never once at build time, whatever the build's
   // environment held. And inside `after`, a Server Component can't read it.
   const visitor = await visitorId();
-  const posthog = config.posthog;
-  if (!posthog || !visitor) return;
+  if (visitor) trackAs(visitor, event, properties);
+}
 
+/**
+ * Sends an event as `track` does, for work no visitor's request runs, such
+ * as an Inngest step: `distinctId` names what the event is about, such as
+ * an inbox item, never a person.
+ */
+export function trackAs<E extends EventName>(
+  distinctId: string,
+  event: E,
+  properties: Events[E],
+): void {
+  const posthog = config.posthog;
+  if (!posthog) return;
   const timestamp = new Date().toISOString();
-  after(() => send(posthog, { event, visitor, properties, timestamp }));
+  after(() =>
+    send(posthog, { event, visitor: distinctId, properties, timestamp }),
+  );
 }
 
 async function send(

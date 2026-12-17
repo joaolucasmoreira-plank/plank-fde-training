@@ -36,7 +36,9 @@ A request's page also has a Recordings section (`src/components/request-recordin
 
 The knowledge base page at `/knowledge` lists the 52 documents in `content/knowledge` to a signed-in person, a table per section (Policies, Manuals, IT, FAQ, People), with each one's owner and date, and `/knowledge/<section>/<slug>` shows one: its owner, date, title, summary and body, rendered as a policy page is. `/policies` stays the public view of the policies section. An unknown document path shows the not-found page with status 200, since the page checks sign-in, and so streams, before it looks the document up.
 
-WorkBot runs its long jobs as durable workflows on Inngest: each step's result is saved, a failed step is retried, and a run carries on after the app restarts. `src/inngest/client.ts` holds the client (`workbot`), `src/inngest/events.ts` its 3 events, each checked against a Zod schema (`document/received` with a stored document's `itemId` and name, `document/reviewed` with the `itemId`, an `approve` or `reject` decision and the corrected fields by name, and `reminders/requested`), and `src/inngest/functions.ts` the functions `/api/inngest` serves, none yet. Off Vercel the client runs in development mode against the dev server `pnpm inngest` starts, whatever keys `.env.local` holds; on Vercel it runs in cloud mode with `INNGEST_EVENT_KEY` and `INNGEST_SIGNING_KEY`, and the route refuses every call without the signing key. A run that uses up its retries is marked failed and raises `inngest/function.failed`, which a function's `onFailure` handles, so there's no dead-letter queue to drain.
+WorkBot runs its long jobs as durable workflows on Inngest: each step's result is saved, a failed step is retried, and a run carries on after the app restarts. `src/inngest/client.ts` holds the client (`workbot`), `src/inngest/events.ts` its 3 events, each checked against a Zod schema (`document/received` with a stored document's `itemId` and name, `document/reviewed` with the `itemId`, an `approve` or `reject` decision and the corrected fields by name, and `reminders/requested`), and `src/inngest/functions.ts` the functions `/api/inngest` serves. Off Vercel the client runs in development mode against the dev server `pnpm inngest` starts, whatever keys `.env.local` holds; on Vercel it runs in cloud mode with `INNGEST_EVENT_KEY` and `INNGEST_SIGNING_KEY`, and the route refuses every call without the signing key. A run that uses up its retries is marked failed and raises `inngest/function.failed`, which a function's `onFailure` handles, so there's no dead-letter queue to drain.
+
+`document-approval` (`src/inngest/document-approval.ts`) runs Day 17's pipeline on an item of the inbox, on `document/received`, with 3 retries a step and one run per item (a second event for it within 24 hours starts none, and a later one finds the item past `received` and leaves it alone). The `inbox` table (`src/lib/inbox.ts`) holds each uploaded file's bytes, its uploader and its status (`received`, `extracted`, `awaiting_review`, `stored`, `rejected`, `expired` or `failed`), with the kind, record, confidences, fields to review and the request it became; each step reads the file from there and writes its outcome back, so a page reads the database, not the engine. The steps: `classify` (a document of none of the 4 kinds is `rejected` with the refusal, without a retry, and its uploader told), `extract`, then, when a field is under the threshold, `ask-for-review`, which tells each of `ADMIN_EMAILS` (and fails, without retries, when it names no one), and a wait of 3 days for `document/reviewed` with the item's id: a rejection runs `reject` and no answer runs `expire`, both filing nothing and telling the uploader, and an approval merges the corrected fields. Then `file` saves the request and its document in one statement that also sets the item's request, so a retried step finds it and doesn't file twice, and counts `request_submitted` with channel `inbox`, under the item's id rather than a visitor's (`trackAs`); a correction that names a field the kind doesn't have, or breaks its schema, fails it without retries. `attach` marks the item `stored` and `notify` tells the uploader, with a link to the request. When a step's retries run out, `onFailure` marks the item `failed` with the error, unless the run already left it `stored`, `rejected` or `expired`. Messages go to the `notifications` table (`src/lib/notify.ts`), an outbox a mail or chat integration would send, with a link that is a path in the app; each of the workflow's messages has a key, such as `<item id>:filed`, so a retried step doesn't write it twice. Nothing sends `document/received` yet, and the files stay in the inbox after the run. `pnpm test src/inngest` runs the workflow's tests on `@inngest/test`, with the model's steps mocked by id and the rest on the embedded database.
 
 `src/lib/voice-model.ts` holds the rules of a voice call as a pure reducer, `next(voice, event)`: a call is idle, listening, thinking or speaking, with its turns and the caller's words so far (`interim`), and moves on 5 events (`start`, `stop`, `heard`, `reply`, `spoken`). Words heard while WorkBot speaks interrupt it: the call goes back to listening and takes them as it would there, so a final transcript becomes a turn; words heard while idle or thinking, blank words, and any event that doesn't fit the state return the call unchanged. It holds no browser objects: only the call screen touches the microphone and the speech synthesizer. The call screen sends only final words, so `interim` stays empty.
 
@@ -48,6 +50,159 @@ Some folders have their own `CLAUDE.md` with the rules for working there. Read i
 - `content/knowledge/CLAUDE.md`: the knowledge base's 5 sections, one document per file, the front matter each needs, and why every heading must stand on its own.
 - `site/AGENTS.md`: what the public site is and what it is not.
 - `cli/CLAUDE.md`: the terminal chat's flags, research chain and Qwen setup.
+
+## Architecture
+
+How the pieces connect. Solid arrows run on Vercel; the dotted Qwen path and everything under "Local machine only" never run in the deployed app. Every channel that files a request (form, chat, voice, documents) goes through `intake.ts`. Update this diagram when a change adds or removes a route, a module in `src/lib` that others depend on, a table or an external service.
+
+```mermaid
+flowchart TB
+  subgraph Clients["Clients"]
+    Browser["Browser (signed-in employee)"]
+    Visitor["Public visitor"]
+    Terminal["Terminal: pnpm chat / scrape / browse / video / extract / knowledge:index"]
+    ClaudeCode["Claude Code (.mcp.json)"]
+  end
+
+  subgraph Vercel["Vercel"]
+    Site["site/ (workbot-site)<br/>public landing page"]
+
+    subgraph App["WorkBot app (Next.js App Router)"]
+      Proxy["proxy: session-cookie redirect"]
+      Auth["lib/auth.ts<br/>Neon Auth · AUTH_ALLOWED_EMAILS · ADMIN_EMAILS<br/>requireUser / requireAdmin"]
+      RateLimit["lib/rate-limit.ts"]
+
+      subgraph Pages["Pages (Server Components)"]
+        PReq["/requests · /requests/new · /requests/[id] · edit"]
+        PChat["/chat"]
+        PVoice["/voice"]
+        PKnow["/knowledge · /policies (public)"]
+        PAdmin["/admin · overview · assistant · settings"]
+        PDash["/dashboards · /settings"]
+      end
+
+      subgraph Actions["Server Actions (lib/requests/actions.ts)"]
+        AInv["investigateRequest"]
+        ARec["attachRecording / askAboutRecording"]
+        ADoc["submitDocument"]
+        ACrud["create / edit / status / delete"]
+      end
+
+      subgraph API["API routes (/api/*)"]
+        RChat["/chat"]
+        RIntake["/intake"]
+        RReq["/requests"]
+        RDocs["/documents"]
+        RVoice["/voice"]
+        RTrans["/transcribe"]
+        RGen["/generate"]
+        RHealth["/health"]
+        RInngest["/inngest"]
+      end
+
+      subgraph Core["Domain libs (src/lib)"]
+        Chat["chat.ts · reply.ts · context.ts<br/>memory.ts · conversations.ts"]
+        Tools["tools.ts: customerTools / employeeTools<br/>knowledge-tools.ts: find · ls · cat · grep"]
+        Intake["intake.ts → team, priority, title"]
+        Investigate["investigate.ts<br/>research analyst + specialists"]
+        Research["research.ts · web.ts · scrape.ts"]
+        Docs["documents.ts: ingest<br/>extract.ts · document-model.ts<br/>classify → fittingKind → toRequest"]
+        Video["video.ts: ffmpeg frames → notes → timeline"]
+        Voice["voice-model.ts (reducer) · voice.ts<br/>recorder.ts (client)"]
+        Transcribe["transcribe.ts: ffmpeg → 16 kHz FLAC"]
+        Knowledge["knowledge.ts · embeddings.ts<br/>content/knowledge"]
+        Providers["providers.ts · models.ts · catalog.ts"]
+        Analytics["analytics (PostHog events)"]
+      end
+
+      subgraph Inngest["src/inngest"]
+        IClient["client.ts (workbot)"]
+        IEvents["events.ts: document/received<br/>document/reviewed · reminders/requested"]
+        IFuncs["functions.ts: document-approval<br/>inbox.ts · notify.ts"]
+      end
+    end
+  end
+
+  subgraph Local["Local machine only"]
+    BrowserAgent["browser-agent.ts + browse.ts<br/>Chrome via playwright-core"]
+    Bounds["bounds.ts + boundsProxy"]
+    Ollama["Ollama · Qwen"]
+    IDev["pnpm inngest (dev server :8288)"]
+    McpDb["mcp/database.ts → src/mcp/database.ts<br/>read-only role"]
+    McpPh["mcp/posthog.ts → src/mcp/posthog.ts"]
+  end
+
+  subgraph External["External services"]
+    Neon[("Neon Postgres + pgvector<br/>requests · notes · memories · memory_resets<br/>chunks · reports · recordings · documents · rate_limits<br/>inbox · notifications")]
+    Anthropic["Anthropic API"]
+    Cohere["Cohere cohere-transcribe-2.0"]
+    Voyage["Voyage voyage-3.5 embeddings"]
+    PostHog["PostHog"]
+    InngestCloud["Inngest Cloud"]
+    Web["Public web"]
+  end
+
+  Visitor --> Site
+  Visitor --> PKnow
+  Browser --> Proxy --> Pages
+  Pages --> Auth
+  Pages --> Actions
+  Browser --> API
+  API --> Auth
+  API --> RateLimit
+  Actions --> RateLimit
+
+  RChat --> Chat --> Tools --> Knowledge
+  Chat --> Providers
+  RIntake --> Intake
+  RReq --> Intake
+  ACrud --> Intake
+  RDocs --> Docs
+  ADoc --> Docs
+  Docs --> Intake
+  RVoice --> Voice --> Intake
+  RTrans --> Transcribe --> Cohere
+  AInv --> Investigate --> Research --> Web
+  Investigate --> Tools
+  ARec --> Video
+
+  Intake --> Providers
+  Docs --> Providers
+  Video --> Providers
+  Investigate --> Providers
+  Voice --> Providers
+  Providers --> Anthropic
+  Providers -.terminal only.-> Ollama
+
+  Knowledge --> Voyage
+  Knowledge --> Neon
+  Intake --> Neon
+  Docs --> Neon
+  Video --> Neon
+  Investigate --> Neon
+  Chat --> Neon
+  RateLimit --> Neon
+
+  Actions --> Analytics
+  API --> Analytics
+  Analytics --> PostHog
+
+  RInngest --> IClient --> IEvents --> IFuncs
+  IClient -- "cloud mode (Vercel)" --> InngestCloud
+  IClient -- "dev mode" --> IDev
+  IFuncs --> Docs
+  IFuncs --> Neon
+
+  Terminal --> Chat
+  Terminal --> Research
+  Terminal --> Docs
+  Terminal --> Video
+  Terminal --> Knowledge
+  Terminal --> BrowserAgent --> Bounds --> Web
+
+  ClaudeCode --> McpDb --> Neon
+  ClaudeCode --> McpPh --> PostHog
+```
 
 ## Commands
 
