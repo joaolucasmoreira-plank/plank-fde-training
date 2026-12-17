@@ -125,7 +125,7 @@ beforeEach(async () => {
   await query("truncate rate_limits");
   vi.mocked(currentUser).mockResolvedValue(ana);
   vi.mocked(chatAvailable).mockReturnValue(true);
-  model = scripted('{"result":"email"}', reading);
+  model = scripted('{"kind":"email","confidence":0.95}', reading);
   small.model = model;
   small.sizes = [];
   track.mockClear();
@@ -274,8 +274,36 @@ describe("POST /api/documents", () => {
     expect(await listRequests()).toEqual([]);
   });
 
+  it.each([
+    ["text", () => post({ text: "Q3 planning notes" }), "text"],
+    ["a file", () => upload(pdf()), "document"],
+  ])(
+    "answers 400 at its field and files nothing when %s fits none of the kinds",
+    async (_, send, field) => {
+      const refusing = scripted('{"kind":"none","confidence":0.9}');
+      small.model = refusing;
+
+      const response = await send();
+
+      expect(response.status).toBe(400);
+      expect(InvalidDocumentsResponse.parse(await response.json())).toEqual({
+        error: "Invalid request",
+        issues: [
+          {
+            path: [field],
+            message:
+              "WorkBot files invoices, emails, letters and job postings. This doesn't look like one.",
+          },
+        ],
+      });
+      expect(refusing.doGenerateCalls).toHaveLength(1);
+      expect(await listRequests()).toEqual([]);
+      expect(track).not.toHaveBeenCalled();
+    },
+  );
+
   it("answers 502 and files nothing when the model's reading doesn't fit", async () => {
-    small.model = scripted('{"result":"email"}', '{"data":{}}');
+    small.model = scripted('{"kind":"email","confidence":0.95}', '{"data":{}}');
 
     const response = await post({ text: "Hi" });
 

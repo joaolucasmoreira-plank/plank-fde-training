@@ -11,6 +11,9 @@ import {
   BadAnswerError,
   classify,
   extract,
+  fittingKind,
+  UnfitDocumentError,
+  type Classification,
   type Source,
   type Usage,
 } from "../src/lib/extract.ts";
@@ -68,11 +71,17 @@ export function same(expected: unknown, actual: unknown): boolean {
   return expected === actual;
 }
 
-/** One labeled document: its kind and the fields to check, by their names in the kind's schema. */
-const Label = z.strictObject({
-  kind: z.enum(kinds),
-  fields: z.record(z.string(), z.json()),
-});
+/**
+ * One labeled document: its kind and the fields to check, by their names in
+ * the kind's schema, or none, for a document WorkBot should refuse.
+ */
+const Label = z.union([
+  z.strictObject({
+    kind: z.enum(kinds),
+    fields: z.record(z.string(), z.json()),
+  }),
+  z.strictObject({ kind: z.literal("none") }),
+]);
 
 export type Label = z.infer<typeof Label>;
 
@@ -96,7 +105,7 @@ export function parseExpected(
           ctx.addIssue({ code: "custom", message: `${name} has no label.` });
         }
       }
-      for (const [name, { kind, fields }] of Object.entries(labels)) {
+      for (const [name, label] of Object.entries(labels)) {
         if (!documents.includes(name)) {
           ctx.addIssue({
             code: "custom",
@@ -104,6 +113,8 @@ export function parseExpected(
             message: `${name} is labeled, but there's no such document.`,
           });
         }
+        if (label.kind === "none") continue;
+        const { kind, fields } = label;
         const names = Object.keys(fields);
         if (names.length < minFields) {
           ctx.addIssue({
@@ -129,9 +140,11 @@ export function parseExpected(
 /** How one document scored. */
 export type Score = {
   name: string;
-  expected: Kind;
-  /** The kind the model told, or null when it didn't answer one. */
-  told: Kind | null;
+  expected: Kind | "none";
+  /** The model's answer, or null when it didn't give one that fits. */
+  answer: Classification | null;
+  /** The kind WorkBot would file it as, none when it refuses, or null without an answer. */
+  told: Kind | "none" | null;
   right: number;
   scored: number;
   /** The fields that didn't match, or why none could be read. */
@@ -141,7 +154,7 @@ export type Score = {
 export type EvalOptions = {
   labels: Record<string, Label>;
   /** The document as the model reads it, for its expected kind. */
-  render: (name: string, kind: Kind) => Promise<Source>;
+  render: (name: string, kind: Kind | "none") => Promise<Source>;
   model: LanguageModel;
   spent?: Usage[];
   /** Each line of the table, as it's ready. */
@@ -159,32 +172,44 @@ export const tableHeader = [
 export function formatRow({
   name,
   expected,
+  answer,
   told,
   right,
   scored,
   wrong,
 }: Score) {
-  const kind =
-    told === expected ? told : `${told ?? "none"} (expected ${expected})`;
+  // The confidence shows when it's the answer's own kind; a kind refused
+  // for its low confidence shows as none, with the answer under Wrong.
+  const said =
+    told === null
+      ? "no answer"
+      : told === answer?.kind
+        ? `${told} ${answer.confidence.toFixed(2)}`
+        : told;
+  const kind = told === expected ? said : `${said} (expected ${expected})`;
   return `| ${cell(name)} | ${kind} | ${right}/${scored} | ${cell(wrong) || "-"} |`;
 }
 
 export function formatTotal(scores: Score[]): string {
-  const kindsRight = scores.filter((s) => s.told === s.expected).length;
+  const real = scores.filter((s) => s.expected !== "none");
+  const other = scores.filter((s) => s.expected === "none");
+  const kindsRight = real.filter((s) => s.told === s.expected).length;
+  const refused = other.filter((s) => s.told === "none").length;
   const right = scores.reduce((sum, s) => sum + s.right, 0);
   const scored = scores.reduce((sum, s) => sum + s.scored, 0);
   const percent = scored === 0 ? 0 : Math.round((right / scored) * 100);
-  return `${kindsRight} of ${scores.length} kinds right; ${right} of ${scored} fields right (${percent}%)`;
+  return `${kindsRight} of ${real.length} kinds right; ${refused} of ${other.length} refused; ${right} of ${scored} fields right (${percent}%)`;
 }
 
 const message = (error: unknown) =>
   error instanceof Error ? error.message : String(error);
 
 /**
- * Tells each document's kind, then extracts it with the expected kind's
- * schema, so a wrong kind still scores its fields, and prints a row for
- * each, one after another, then the total. A document the model can't
- * read into the schema scores 0, with the reason in its row.
+ * Tells each document's kind, then extracts a real one with the expected
+ * kind's schema, so a wrong or refused kind still scores its fields, and
+ * prints a row for each, one after another, then the total. A document
+ * labeled none is only told, never read. A document the model can't read
+ * into the schema scores 0, with the reason in its row.
  */
 export async function runEval({
   labels,
@@ -195,44 +220,56 @@ export async function runEval({
 }: EvalOptions): Promise<Score[]> {
   tableHeader.forEach((line) => print(line));
   const scores: Score[] = [];
-  for (const [name, { kind, fields }] of Object.entries(labels)) {
-    const source = await render(name, kind);
-    // A kind the model couldn't tell still lets the fields score, and the
-    // row says why.
-    let told: Kind | null = null;
+  for (const [name, label] of Object.entries(labels)) {
+    const source = await render(name, label.kind);
+    // A kind the model couldn't tell, or that WorkBot would refuse, still
+    // lets the fields score, and the row says why.
+    let answer: Classification | null = null;
+    let told: Kind | "none" | null = null;
     let why = "";
     try {
-      told = await classify(source, model, { spent });
+      answer = await classify(source, model, { spent });
+      told = fittingKind(answer);
     } catch (error) {
-      if (!(error instanceof BadAnswerError)) throw error;
-      why = `Kind: ${message(error)}`;
+      if (error instanceof UnfitDocumentError) {
+        told = "none";
+        const { kind, confidence } = error.classification;
+        if (kind !== "none") why = `Kind: ${kind} at ${confidence.toFixed(2)}`;
+      } else if (error instanceof BadAnswerError) {
+        why = `Kind: ${message(error)}`;
+      } else {
+        throw error;
+      }
     }
-    const checks = Object.entries(fields);
+    const base = { name, expected: label.kind, answer, told };
     let score: Score;
-    try {
-      const { data } = await extract(source, schemas[kind], model, { spent });
-      const record = data as Record<string, unknown>;
-      const wrong = checks
-        .filter(([field, value]) => !same(value, record[field]))
-        .map(([field]) => field);
-      score = {
-        name,
-        expected: kind,
-        told,
-        right: checks.length - wrong.length,
-        scored: checks.length,
-        wrong: [why, wrong.join(", ")].filter(Boolean).join("; "),
-      };
-    } catch (error) {
-      if (!(error instanceof BadAnswerError)) throw error;
-      score = {
-        name,
-        expected: kind,
-        told,
-        right: 0,
-        scored: checks.length,
-        wrong: [why, message(error)].filter(Boolean).join("; "),
-      };
+    if (label.kind === "none") {
+      score = { ...base, right: 0, scored: 0, wrong: why };
+    } else {
+      const checks = Object.entries(label.fields);
+      try {
+        const { data } = await extract(source, schemas[label.kind], model, {
+          spent,
+        });
+        const record = data as Record<string, unknown>;
+        const wrong = checks
+          .filter(([field, value]) => !same(value, record[field]))
+          .map(([field]) => field);
+        score = {
+          ...base,
+          right: checks.length - wrong.length,
+          scored: checks.length,
+          wrong: [why, wrong.join(", ")].filter(Boolean).join("; "),
+        };
+      } catch (error) {
+        if (!(error instanceof BadAnswerError)) throw error;
+        score = {
+          ...base,
+          right: 0,
+          scored: checks.length,
+          wrong: [why, message(error)].filter(Boolean).join("; "),
+        };
+      }
     }
     scores.push(score);
     print(formatRow(score));

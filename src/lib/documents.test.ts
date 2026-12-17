@@ -13,7 +13,7 @@ import {
   UnreadablePageError,
   type DocumentRecord,
 } from "./documents";
-import { BadAnswerError, type Usage } from "./extract";
+import { BadAnswerError, UnfitDocumentError, type Usage } from "./extract";
 
 vi.mock("next/server", () => ({ connection: vi.fn(async () => {}) }));
 
@@ -216,7 +216,7 @@ beforeEach(async () => {
 describe("ingest", () => {
   it("tells the kind, reads the record, files the request and saves the document with it", async () => {
     const spent: Usage[] = [];
-    const model = scripted('{"result":"invoice"}', read);
+    const model = scripted('{"kind":"invoice","confidence":0.9}', read);
 
     const { request, document } = await ingest(
       { kind: "text", text: "Invoice INV-4471 from Acme Supplies Co." },
@@ -244,8 +244,33 @@ describe("ingest", () => {
     expect(await listDocuments(request.id)).toEqual([document]);
   });
 
+  it.each([
+    ["none", '{"kind":"none","confidence":0.9}'],
+    ["a kind at 0.4", '{"kind":"letter","confidence":0.4}'],
+  ])(
+    "files nothing, after one call, when the model answers %s",
+    async (_, answer) => {
+      const model = scripted(answer, read);
+
+      await expect(
+        ingest(
+          { kind: "text", text: "Q3 product requirements" },
+          "prd.pdf",
+          model,
+        ),
+      ).rejects.toThrow(UnfitDocumentError);
+
+      expect(model.doGenerateCalls).toHaveLength(1);
+      expect(await listRequests()).toEqual([]);
+      expect(await query("select id from documents")).toEqual([]);
+    },
+  );
+
   it("files nothing when the model can't read the document", async () => {
-    const model = scripted('{"result":"invoice"}', '{"data":{}}');
+    const model = scripted(
+      '{"kind":"invoice","confidence":0.95}',
+      '{"data":{}}',
+    );
 
     await expect(
       ingest({ kind: "text", text: "Smudged" }, "scan.png", model),
@@ -259,7 +284,7 @@ describe("ingest", () => {
       ingest(
         { kind: "text", text: "Hello" },
         "memo.txt",
-        scripted('{"result":"memo"}'),
+        scripted('{"kind":"memo","confidence":0.95}'),
       ),
     ).rejects.toThrow(BadAnswerError);
 
@@ -273,7 +298,7 @@ describe("ingest", () => {
           headers: { "Content-Type": "text/html" },
         }),
     );
-    const model = scripted('{"result":"invoice"}', read);
+    const model = scripted('{"kind":"invoice","confidence":0.95}', read);
 
     await ingest(
       { kind: "url", url: "https://example.com/inv" },
@@ -293,7 +318,7 @@ describe("ingest", () => {
 
   it("throws UnreadablePageError for a page that can't be read, before any model runs", async () => {
     const fetch = vi.fn(async () => new Response("Gone", { status: 404 }));
-    const model = scripted('{"result":"invoice"}', read);
+    const model = scripted('{"kind":"invoice","confidence":0.95}', read);
 
     await expect(
       ingest({ kind: "url", url: "https://example.com/inv" }, "inv", model, {
@@ -313,7 +338,7 @@ describe("ingest", () => {
         ingest(
           { kind: "text", text: "Invoice" },
           "a.pdf",
-          scripted('{"result":"invoice"}', read),
+          scripted('{"kind":"invoice","confidence":0.95}', read),
         ),
       ).rejects.toThrow();
     } finally {
@@ -347,7 +372,7 @@ describe("saveDocument", () => {
     const { request } = await ingest(
       { kind: "text", text: "Invoice" },
       "a.pdf",
-      scripted('{"result":"invoice"}', read),
+      scripted('{"kind":"invoice","confidence":0.95}', read),
     );
 
     await query("delete from requests where id = $1", [request.id]);

@@ -1,16 +1,17 @@
-// Scores the extraction engine on the 18 labeled documents in
+// Scores the extraction engine on the 21 labeled documents in
 // content/eval/documents: for each, Chrome renders the HTML, an invoice as
 // an A4 PDF and anything else as a full-page screenshot; the model tells
 // its kind, then reads it with the expected kind's schema, and a Markdown
-// row says which checked fields came back wrong. The total and the run's
-// tokens and dollars come last.
+// row says which checked fields came back wrong. The 3 documents labeled
+// none are only told, and score when WorkBot refuses them. The total and
+// the run's tokens and dollars come last.
 //
 //   pnpm extract:eval
 //
 // It runs the installed Google Chrome through playwright-core and reads on
-// claude-haiku-5-5 with ANTHROPIC_API_KEY, 2 calls a document. Like pnpm
-// extract, it loads .env.local with Node's --env-file-if-exists and runs
-// with the react-server condition.
+// claude-haiku-5-5 with ANTHROPIC_API_KEY, 2 calls a document and 1 for
+// one labeled none. Like pnpm extract, it loads .env.local with Node's
+// --env-file-if-exists and runs with the react-server condition.
 
 import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
@@ -39,7 +40,7 @@ try {
     documents,
   );
 
-  const render = async (name: string, kind: Kind): Promise<Source> => {
+  const render = async (name: string, kind: Kind | "none"): Promise<Source> => {
     const page = await chrome.newPage({
       viewport: { width: 900, height: 1200 },
     });

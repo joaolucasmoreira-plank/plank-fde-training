@@ -15,6 +15,7 @@ import {
 } from "@/lib/document-model";
 import {
   classify,
+  fittingKind,
   content,
   extract,
   type Source,
@@ -300,8 +301,9 @@ export class UnreadablePageError extends Error {
  * Files a request from a document: tells its kind, reads it into that kind's
  * record, files the request `toRequest` gives and saves the record with it.
  * A page is fetched once, as text, so both calls read the same document,
- * and one that can't be read throws UnreadablePageError. A document the
- * model can't read throws before anything is filed, and the request and its
+ * and one that can't be read throws UnreadablePageError. A document of
+ * none of the kinds throws UnfitDocumentError, and one the model can't read
+ * throws BadAnswerError, both before anything is filed, and the request and its
  * document are saved together or not at all.
  */
 export async function ingest(
@@ -322,7 +324,9 @@ export async function ingest(
     }
     if (page.type === "text") document = { kind: "text", text: page.text };
   }
-  const kind = await classify(document, model, { web, spent });
+  // A document of no kind, or too little like one, stops here, after one
+  // call and before anything is read or saved.
+  const kind = fittingKind(await classify(document, model, { web, spent }));
   const read = await extract(document, schemas[kind], model, { web, spent });
   const record = DocumentRecord.parse({ kind, data: read.data });
 

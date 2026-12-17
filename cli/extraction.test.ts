@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import { formatExtraction, parseExtractArgs, sourceFor } from "./extraction";
+import {
+  formatExtraction,
+  formatUnfit,
+  parseExtractArgs,
+  sourceFor,
+} from "./extraction";
 
 describe("parseExtractArgs", () => {
   it("reads the document and --as", () => {
@@ -89,5 +94,16 @@ describe("formatExtraction", () => {
       true,
     );
     expect(text.startsWith("email (told by the model)\n")).toBe(true);
+  });
+});
+
+describe("formatUnfit", () => {
+  it("says the document fits no kind, with the model's answer", () => {
+    expect(formatUnfit({ kind: "letter", confidence: 0.45 })).toBe(
+      "Fits none of the 4 kinds (letter at 0.45).",
+    );
+    expect(formatUnfit({ kind: "none", confidence: 0.9 })).toBe(
+      "Fits none of the 4 kinds (none at 0.90).",
+    );
   });
 });
