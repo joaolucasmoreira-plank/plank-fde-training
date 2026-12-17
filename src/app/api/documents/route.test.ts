@@ -1,0 +1,321 @@
+import { MockLanguageModelV4 } from "ai/test";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { currentUser } from "@/lib/auth";
+import { chatAvailable } from "@/lib/chat";
+import { query } from "@/lib/db";
+import { listDocuments } from "@/lib/documents";
+import { requestCreationLimit, takeRateLimit } from "@/lib/rate-limit";
+import { listRequests } from "@/lib/requests/store";
+import { maxUploadBytes } from "@/lib/upload";
+
+import { POST } from "./route";
+import {
+  BadReadingDocumentsResponse,
+  InvalidDocumentsResponse,
+  PostDocumentsResponse,
+  RejectedDocumentsResponse,
+  TooManyDocumentsResponse,
+  UnauthorizedDocumentsResponse,
+  UnavailableDocumentsResponse,
+} from "./types";
+
+// Signed in unless a test says otherwise; src/lib/auth.test.ts tests the check.
+vi.mock("@/lib/auth", () => ({ currentUser: vi.fn() }));
+const ana = { email: "ana@example.com", name: "Ana", admin: false };
+
+// The small model is a fake a test sets.
+const small = vi.hoisted(() => ({
+  model: undefined as unknown,
+  sizes: [] as unknown[],
+}));
+vi.mock("@/lib/chat", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/chat")>()),
+  chatAvailable: vi.fn(() => true),
+  chatModel: (size?: "small") => {
+    small.sizes.push(size);
+    return small.model;
+  },
+}));
+vi.mock("next/server", () => ({ connection: vi.fn(async () => {}) }));
+vi.mock("@/lib/rate-limit", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/rate-limit")>();
+  return { ...actual, takeRateLimit: vi.fn(actual.takeRateLimit) };
+});
+
+const track = vi.hoisted(() => vi.fn(async () => {}));
+vi.mock("@/lib/analytics", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/analytics")>()),
+  track,
+}));
+
+const email = {
+  from: "Dana Reyes <dana@example.com>",
+  to: ["orders@workbot.example"],
+  subject: "Chairs arrived broken",
+  intent: "complaint",
+  actions: ["Send replacements for the 3 broken chairs"],
+  urgency: "high",
+};
+
+const reading = JSON.stringify({
+  data: email,
+  confidence: Object.keys(email).map((field) => ({ field, score: 0.9 })),
+});
+
+/** A fake model that answers from a script, one reply per call, repeating the last one. */
+function scripted(...replies: string[]) {
+  let next = 0;
+  return new MockLanguageModelV4({
+    doGenerate: async () => ({
+      content: [
+        { type: "text", text: replies[Math.min(next++, replies.length - 1)] },
+      ],
+      finishReason: { unified: "stop", raw: undefined },
+      usage: {
+        inputTokens: {
+          total: 10,
+          noCache: 10,
+          cacheRead: undefined,
+          cacheWrite: undefined,
+        },
+        outputTokens: { total: 5, text: 5, reasoning: undefined },
+      },
+      warnings: [],
+    }),
+  });
+}
+
+function post(body: unknown, headers: Record<string, string> = {}) {
+  return POST(
+    new Request("http://localhost/api/documents", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...headers },
+      body: typeof body === "string" ? body : JSON.stringify(body),
+    }),
+  );
+}
+
+/** Posts a file under `document` as multipart form data. */
+function upload(
+  file: File | string,
+  headers: Record<string, string> = {},
+  field = "document",
+) {
+  const form = new FormData();
+  form.set(field, file);
+  return POST(
+    new Request("http://localhost/api/documents", {
+      method: "POST",
+      headers,
+      body: form,
+    }),
+  );
+}
+
+const pdf = () =>
+  new File(["%PDF-1.7 Invoice"], "acme-INV-4471.pdf", {
+    type: "application/pdf",
+  });
+
+let model: MockLanguageModelV4;
+
+beforeEach(async () => {
+  await query("truncate requests cascade");
+  await query("truncate rate_limits");
+  vi.mocked(currentUser).mockResolvedValue(ana);
+  vi.mocked(chatAvailable).mockReturnValue(true);
+  model = scripted('{"result":"email"}', reading);
+  small.model = model;
+  small.sizes = [];
+  track.mockClear();
+  vi.mocked(takeRateLimit).mockClear();
+  vi.spyOn(console, "error").mockImplementation(() => {});
+});
+
+afterEach(() => {
+  vi.mocked(console.error).mockRestore();
+});
+
+describe("POST /api/documents", () => {
+  it("answers 201 with the request a text filed and the document, on the small model", async () => {
+    const response = await post({ text: "Hi, the chairs arrived broken." });
+
+    expect(response.status).toBe(201);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    const { request, document } = PostDocumentsResponse.parse(
+      await response.json(),
+    );
+    expect(request).toMatchObject({
+      title: "Chairs arrived broken",
+      team: "support",
+      priority: "high",
+    });
+    expect(document).toMatchObject({
+      requestId: request.id,
+      kind: "email",
+      name: "Text",
+      data: email,
+      review: [],
+    });
+    expect(await listRequests()).toEqual([request]);
+    expect(small.sizes).toEqual(["small"]);
+    expect(track).toHaveBeenCalledWith(
+      "request_submitted",
+      expect.objectContaining({ team: "support", channel: "document" }),
+    );
+  });
+
+  it("files a PDF sent as form data, under its name, as a file part", async () => {
+    const response = await upload(pdf());
+
+    expect(response.status).toBe(201);
+    const { request, document } = PostDocumentsResponse.parse(
+      await response.json(),
+    );
+    expect(document.name).toBe("acme-INV-4471.pdf");
+    expect(await listDocuments(request.id)).toEqual([document]);
+    const sent = JSON.stringify(model.doGenerateCalls[0].prompt);
+    expect(sent).toContain('"type":"file"');
+    expect(sent).toContain("application/pdf");
+  });
+
+  it("answers 401 before reading the body when no one is signed in", async () => {
+    vi.mocked(currentUser).mockResolvedValueOnce(null);
+
+    const response = await post("not json");
+
+    expect(response.status).toBe(401);
+    UnauthorizedDocumentsResponse.parse(await response.json());
+    expect(model.doGenerateCalls).toHaveLength(0);
+  });
+
+  it.each([
+    ["no text", {}],
+    ["empty text", { text: "   " }],
+    ["text over 20,000 characters", { text: "a".repeat(20_001) }],
+    ["text and a URL", { text: "Hi", url: "https://example.com" }],
+    ["a URL that isn't one", { url: "nope" }],
+    ["a file: URL", { url: "file:///etc/passwd" }],
+    ["an internal URL", { url: "http://169.254.169.254/latest" }],
+    ["localhost", { url: "http://localhost:3000/" }],
+  ])("answers 400 for %s, without calling the model", async (_, body) => {
+    const response = await post(body);
+
+    expect(response.status).toBe(400);
+    InvalidDocumentsResponse.parse(await response.json());
+    expect(model.doGenerateCalls).toHaveLength(0);
+    expect(takeRateLimit).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["no file", () => upload("text", {}, "other")],
+    ["a field that isn't a file", () => upload("text")],
+    [
+      "an empty file",
+      () => upload(new File([], "a.pdf", { type: "application/pdf" })),
+    ],
+    [
+      "another type",
+      () => upload(new File(["<p>"], "a.html", { type: "text/html" })),
+    ],
+    [
+      "a file over 4 MB",
+      () =>
+        upload(
+          new File([new Uint8Array(maxUploadBytes + 1)], "a.pdf", {
+            type: "application/pdf",
+          }),
+        ),
+    ],
+  ])("answers 400 for %s, without calling the model", async (_, send) => {
+    const response = await send();
+
+    expect(response.status).toBe(400);
+    InvalidDocumentsResponse.parse(await response.json());
+    expect(model.doGenerateCalls).toHaveLength(0);
+  });
+
+  it("answers 413 for a form far over 4 MB, unread", async () => {
+    const response = await upload(
+      new File([new Uint8Array(maxUploadBytes + 100_000)], "a.pdf", {
+        type: "application/pdf",
+      }),
+    );
+
+    expect(response.status).toBe(413);
+    RejectedDocumentsResponse.parse(await response.json());
+  });
+
+  it("answers 403 for a form a browser sent from another site", async () => {
+    const response = await upload(pdf(), { "Sec-Fetch-Site": "cross-site" });
+
+    expect(response.status).toBe(403);
+    RejectedDocumentsResponse.parse(await response.json());
+    expect(await listRequests()).toEqual([]);
+  });
+
+  it("answers 415 for a body that is neither JSON nor a form", async () => {
+    const response = await post("text=hi", {
+      "Content-Type": "application/x-www-form-urlencoded",
+    });
+
+    expect(response.status).toBe(415);
+  });
+
+  it("answers 400 for a page that can't be read, at path url", async () => {
+    // A public name that never resolves.
+    const response = await post({ url: "https://workbot-test.invalid/" });
+
+    expect(response.status).toBe(400);
+    const body = InvalidDocumentsResponse.parse(await response.json());
+    expect(body.issues[0].path).toEqual(["url"]);
+    expect(model.doGenerateCalls).toHaveLength(0);
+    expect(await listRequests()).toEqual([]);
+  });
+
+  it("answers 502 and files nothing when the model's reading doesn't fit", async () => {
+    small.model = scripted('{"result":"email"}', '{"data":{}}');
+
+    const response = await post({ text: "Hi" });
+
+    expect(response.status).toBe(502);
+    BadReadingDocumentsResponse.parse(await response.json());
+    expect(await listRequests()).toEqual([]);
+    expect(track).not.toHaveBeenCalled();
+  });
+
+  it("answers 503 without a model key, and when the model doesn't answer", async () => {
+    vi.mocked(chatAvailable).mockReturnValueOnce(false);
+    let response = await post({ text: "Hi" });
+    expect(response.status).toBe(503);
+    expect(UnavailableDocumentsResponse.parse(await response.json())).toEqual({
+      error: "The model isn't available",
+    });
+
+    small.model = new MockLanguageModelV4({
+      doGenerate: async () => {
+        throw new Error("overloaded");
+      },
+    });
+    response = await post({ text: "Hi" });
+    expect(response.status).toBe(503);
+    expect(UnavailableDocumentsResponse.parse(await response.json())).toEqual({
+      error: "The model didn't answer",
+    });
+    expect(await listRequests()).toEqual([]);
+  });
+
+  it("answers 429 once the limit shared with the form is spent", async () => {
+    for (let i = 0; i < requestCreationLimit.limit; i++) {
+      await takeRateLimit(requestCreationLimit, ana.email);
+    }
+
+    const response = await post({ text: "Hi" });
+
+    expect(response.status).toBe(429);
+    expect(response.headers.get("retry-after")).toMatch(/^\d+$/);
+    TooManyDocumentsResponse.parse(await response.json());
+    expect(model.doGenerateCalls).toHaveLength(0);
+  });
+});

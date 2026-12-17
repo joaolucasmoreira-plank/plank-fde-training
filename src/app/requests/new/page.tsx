@@ -1,20 +1,45 @@
 import type { Metadata } from "next";
+import { FileText } from "lucide-react";
 import { Suspense } from "react";
 
+import { FileUpload } from "@/components/file-upload";
 import { RequestForm } from "@/components/request-form";
 import { Track } from "@/lib/analytics";
 import { requireUser } from "@/lib/auth";
+import { submitDocument } from "@/lib/requests/actions";
 
 export const metadata: Metadata = {
   title: "New request",
   description: "Describe what you need and which team should pick it up.",
 };
 
-/** The form, once the visitor is signed in. */
+// Filing from a document reads it with two model calls, the second retried
+// up to 3 times, in the Server Action on this page.
+export const maxDuration = 120;
+
+/** The document upload and the form, once the visitor is signed in. */
 async function NewRequestForm() {
   await requireUser("/requests/new");
   return (
     <>
+      <section
+        aria-label="File it from a document"
+        className="flex flex-col gap-3 rounded-lg border p-4"
+      >
+        <p className="text-sm text-muted-foreground">
+          Have an invoice, email, letter or job posting? WorkBot reads it and
+          files the request for you.
+        </p>
+        <FileUpload
+          action={submitDocument}
+          name="document"
+          accept=".pdf,image/png,image/jpeg,image/webp"
+          align="start"
+          label="File it from a document"
+          pending="Reading the document…"
+          icon={<FileText aria-hidden />}
+        />
+      </section>
       <RequestForm />
       <Track event="request_form_viewed" properties={{}} />
     </>

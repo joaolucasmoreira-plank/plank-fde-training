@@ -15,6 +15,7 @@ import path from "node:path";
 import {
   generateText,
   NoObjectGeneratedError,
+  NoOutputGeneratedError,
   Output,
   TypeValidationError,
   type FilePart,
@@ -60,6 +61,16 @@ const modelTimeoutMs = 120_000;
 
 /** The most tokens one answer may take. */
 const maxAnswerTokens = 4_000;
+
+/**
+ * The most tokens a kind may take. The answer is a word, but the model may
+ * think first, and its thinking counts: a document that fits no kind well
+ * took 131 tokens of it.
+ */
+const maxKindTokens = 1_000;
+
+/** Why an answer with no text at all, such as one cut off while thinking, failed. */
+const noAnswer = "The model gave no answer.";
 
 /** One model call's tokens. Each call joins the list as it answers, so a run that fails still counts what it spent. */
 export type Usage = { inputTokens: number; outputTokens: number };
@@ -248,6 +259,9 @@ export async function extract<S extends z.ZodObject>(
         attempts: attempt,
       };
     } catch (error) {
+      if (NoOutputGeneratedError.isInstance(error)) {
+        throw new BadAnswerError(noAnswer);
+      }
       if (!NoObjectGeneratedError.isInstance(error)) throw error;
       spent.push({
         inputTokens: error.usage?.inputTokens ?? 0,
@@ -287,7 +301,7 @@ export async function classify(
       instructions: classifyInstructions,
       messages: [{ role: "user", content: await content(source, web) }],
       output: Output.choice({ options: kinds }),
-      maxOutputTokens: 100,
+      maxOutputTokens: maxKindTokens,
       abortSignal: AbortSignal.timeout(modelTimeoutMs),
     });
     spent.push({
@@ -296,6 +310,9 @@ export async function classify(
     });
     return result.output;
   } catch (error) {
+    if (NoOutputGeneratedError.isInstance(error)) {
+      throw new BadAnswerError(noAnswer);
+    }
     if (!NoObjectGeneratedError.isInstance(error)) throw error;
     spent.push({
       inputTokens: error.usage?.inputTokens ?? 0,

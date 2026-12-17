@@ -1,3 +1,4 @@
+import { kinds } from "./document-model.ts";
 import { priorities, statuses, teams } from "./requests/options.ts";
 
 // The database schema, run in order every time the database opens. Each
@@ -127,6 +128,40 @@ export const schema: readonly string[] = [
   )`,
   `create index if not exists recordings_request_id_created_at_idx
     on recordings (request_id, created_at, seq)`,
+  // The support team (WB-112). A database made before it keeps the team check
+  // it was created with, so the check is replaced, once, when it doesn't
+  // allow support yet.
+  `do $$
+  begin
+    if not exists (
+      select from pg_constraint
+      where conrelid = 'requests'::regclass
+        and conname = 'requests_team_check'
+        and pg_get_constraintdef(oid) like '%''support''%'
+    ) then
+      alter table requests drop constraint if exists requests_team_check;
+      alter table requests add constraint requests_team_check
+        check (team in (${oneOf(teams)}));
+    end if;
+  end
+  $$`,
+  // The documents a request was filed from (src/lib/documents.ts), deleted
+  // with it. The file itself is never stored: `data` is the record WorkBot
+  // read, of the `kind`'s schema in src/lib/document-model.ts, `confidence`
+  // each top-level field's score from 0 to 1, and `review` the fields to check.
+  `create table if not exists documents (
+    id uuid primary key default gen_random_uuid(),
+    request_id uuid not null references requests (id) on delete cascade,
+    kind text not null check (kind in (${oneOf(kinds)})),
+    name text not null check (char_length(name) between 1 and 200),
+    data jsonb not null check (jsonb_typeof(data) = 'object'),
+    confidence jsonb not null check (jsonb_typeof(confidence) = 'object'),
+    review jsonb not null check (jsonb_typeof(review) = 'array'),
+    created_at timestamptz not null default now(),
+    seq bigint generated always as identity
+  )`,
+  `create index if not exists documents_request_id_created_at_idx
+    on documents (request_id, created_at, seq)`,
   // What people tell WorkBot about themselves stays out of the database MCP
   // server's reach (mcp/database-role.sql), even though the role's default
   // privileges let it read every new table.

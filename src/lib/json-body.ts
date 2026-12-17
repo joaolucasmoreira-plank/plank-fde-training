@@ -29,8 +29,8 @@ export function invalid(
   );
 }
 
-/** A body refused before it is read: wrong content type (415) or too large (413). */
-export function refuse(status: 413 | 415, error: string): Response {
+/** A body refused before it is read: from another site (403), wrong content type (415) or too large (413). */
+export function refuse(status: 403 | 413 | 415, error: string): Response {
   return Response.json({ error } satisfies { error: string }, {
     status,
     headers: noStore,
@@ -38,8 +38,8 @@ export function refuse(status: 413 | 415, error: string): Response {
 }
 
 /** Reads at most `limit` bytes of the body, or null if it is longer. */
-async function readText(request: Request, limit: number) {
-  if (!request.body) return "";
+async function readBytes(request: Request, limit: number) {
+  if (!request.body) return Buffer.alloc(0);
   const reader = request.body.getReader();
   const chunks: Uint8Array[] = [];
   let size = 0;
@@ -53,7 +53,63 @@ async function readText(request: Request, limit: number) {
     }
     chunks.push(value);
   }
-  return new TextDecoder().decode(Buffer.concat(chunks));
+  return Buffer.concat(chunks);
+}
+
+/** The content type without its parameters, in lower case. */
+function mediaTypeOf(request: Request): string {
+  const type = request.headers.get("content-type") ?? "";
+  return type.split(";")[0].trim().toLowerCase();
+}
+
+/** Whether the body is sent as multipart form data. */
+export function isMultipart(request: Request): boolean {
+  return mediaTypeOf(request) === "multipart/form-data";
+}
+
+/** Reads the body, unless the Content-Length says it is over `maxBytes`. */
+function readCapped(request: Request, maxBytes: number) {
+  const length = Number(request.headers.get("content-length"));
+  return length > maxBytes ? null : readBytes(request, maxBytes);
+}
+
+/**
+ * Reads a multipart form body of at most `maxBytes`, or the answer that
+ * refuses it. A browser sends a cross-site form without a preflight, so a
+ * request a browser says came from another site is refused (403) before it is
+ * read; one without the header, such as curl's, is read.
+ */
+export async function readForm(
+  request: Request,
+  maxBytes: number,
+): Promise<{ ok: true; form: FormData } | Refused> {
+  const site = request.headers.get("sec-fetch-site");
+  if (site !== null && site !== "same-origin" && site !== "none") {
+    return { ok: false, response: refuse(403, "Cross-site forms are refused") };
+  }
+  if (!isMultipart(request)) {
+    return {
+      ok: false,
+      response: refuse(415, "Content-Type must be multipart/form-data"),
+    };
+  }
+  const bytes = await readCapped(request, maxBytes);
+  if (bytes === null) {
+    return { ok: false, response: refuse(413, "Body is too large") };
+  }
+  try {
+    const form = await new Response(bytes, {
+      headers: { "content-type": request.headers.get("content-type")! },
+    }).formData();
+    return { ok: true, form };
+  } catch {
+    return {
+      ok: false,
+      response: invalid([
+        { path: [], message: "Body must be valid form data" },
+      ]),
+    };
+  }
 }
 
 /** Reads a JSON body of at most `maxBytes`, or the answer that refuses it. */
@@ -63,22 +119,20 @@ export async function readJson(
 ): Promise<{ ok: true; body: unknown } | Refused> {
   // A JSON content type can't be sent cross-site without a CORS preflight,
   // so other sites can't post through a visitor's browser.
-  const type = request.headers.get("content-type") ?? "";
-  if (type.split(";")[0].trim().toLowerCase() !== "application/json") {
+  if (mediaTypeOf(request) !== "application/json") {
     return {
       ok: false,
       response: refuse(415, "Content-Type must be application/json"),
     };
   }
 
-  const length = Number(request.headers.get("content-length"));
-  const text = length > maxBytes ? null : await readText(request, maxBytes);
-  if (text === null) {
+  const bytes = await readCapped(request, maxBytes);
+  if (bytes === null) {
     return { ok: false, response: refuse(413, "Body is too large") };
   }
 
   try {
-    return { ok: true, body: JSON.parse(text) };
+    return { ok: true, body: JSON.parse(new TextDecoder().decode(bytes)) };
   } catch {
     return {
       ok: false,

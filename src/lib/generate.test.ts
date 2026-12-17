@@ -14,7 +14,14 @@ import type { RequestSummary } from "./requests/summary";
 const summary: RequestSummary = {
   total: 3,
   byStatus: { open: 2, in_progress: 0, done: 1 },
-  byTeam: { operations: 0, engineering: 0, finance: 1, people: 0, it: 2 },
+  byTeam: {
+    operations: 0,
+    engineering: 0,
+    finance: 1,
+    people: 0,
+    it: 2,
+    support: 0,
+  },
   byPriority: { low: 1, normal: 0, high: 1, urgent: 1 },
   latest: [
     {

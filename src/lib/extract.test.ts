@@ -48,6 +48,17 @@ function scripted(...replies: string[]) {
   });
 }
 
+/** A model that thinks until the token limit and answers nothing. */
+function silent() {
+  return new MockLanguageModelV4({
+    doGenerate: async () => ({
+      ...reply(""),
+      content: [{ type: "reasoning", text: "" }],
+      finishReason: { unified: "length", raw: undefined },
+    }),
+  });
+}
+
 const invoice = {
   vendor: "Acme Plumbing",
   number: "INV-4411",
@@ -142,6 +153,12 @@ describe("extract", () => {
       extract(source, Invoice, model, { attempts: 1 }),
     ).rejects.toThrow(
       /after 1 attempt: The answer was cut off at 4000 tokens\./,
+    );
+  });
+
+  it("throws BadAnswerError when the model gives no answer, such as one cut off while thinking", async () => {
+    await expect(extract(source, Invoice, silent())).rejects.toThrow(
+      new BadAnswerError("The model gave no answer."),
     );
   });
 
@@ -327,6 +344,18 @@ describe("classify", () => {
       classify(email, scripted('{"result":"memo"}')),
     ).rejects.toThrow(BadAnswerError);
     expect(spent).toEqual([{ inputTokens: 100, outputTokens: 20 }]);
+  });
+
+  it("lets the model think before it answers", async () => {
+    const model = scripted('{"result":"letter"}');
+    await classify(email, model);
+    expect(model.doGenerateCalls[0].maxOutputTokens).toBe(1_000);
+  });
+
+  it("throws BadAnswerError when the model gives no answer, such as one cut off while thinking", async () => {
+    await expect(classify(email, silent())).rejects.toThrow(
+      new BadAnswerError("The model gave no answer."),
+    );
   });
 
   it("describes each kind by its schema", () => {

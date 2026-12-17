@@ -4,6 +4,7 @@ import {
   CircleDashed,
   CircleDot,
   Code,
+  Headset,
   Monitor,
   SignalHigh,
   SignalLow,
@@ -26,6 +27,7 @@ export const teamDisplay: Record<Team, Display> = {
   finance: { label: "Finance", icon: Wallet },
   people: { label: "People", icon: Users },
   it: { label: "IT", icon: Monitor },
+  support: { label: "Support", icon: Headset },
 };
 
 /** Colours run from calm to alarming: green, yellow, orange, red. */

@@ -7,6 +7,7 @@ export const teams = [
   "finance",
   "people",
   "it",
+  "support",
 ] as const;
 
 export const priorities = ["low", "normal", "high", "urgent"] as const;

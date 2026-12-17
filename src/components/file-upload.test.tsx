@@ -3,17 +3,13 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { RecordingUpload } from "@/components/recording-upload";
-import { maxRecordingBytes } from "@/lib/recording-size";
-import type { AttachRecordingState } from "@/lib/requests/actions";
+import { FileText } from "lucide-react";
+
+import { FileUpload } from "@/components/file-upload";
+import { maxUploadBytes, type UploadState } from "@/lib/upload";
 
 const action =
-  vi.fn<
-    (
-      previous: AttachRecordingState,
-      formData: FormData,
-    ) => Promise<AttachRecordingState>
-  >();
+  vi.fn<(previous: UploadState, formData: FormData) => Promise<UploadState>>();
 let root: Root;
 let host: HTMLElement;
 
@@ -21,7 +17,19 @@ beforeEach(() => {
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
-  act(() => root.render(<RecordingUpload action={action} />));
+  act(() =>
+    root.render(
+      <FileUpload
+        action={action}
+        name="document"
+        accept=".pdf,image/png,image/jpeg,image/webp"
+        align="start"
+        label="File it from a document"
+        pending="Reading the document…"
+        icon={<FileText aria-hidden />}
+      />,
+    ),
+  );
   // happy-dom's requestSubmit() names the form itself as the submitter,
   // which its own FormData then refuses; a browser names none.
   const form = host.querySelector("form")!;
@@ -48,8 +56,8 @@ async function settle() {
 /** Chooses a file of `size` bytes in the hidden picker. */
 async function choose(size: number) {
   const input = host.querySelector<HTMLInputElement>('input[type="file"]')!;
-  const file = new File([new Uint8Array(size)], "walk.mp4", {
-    type: "video/mp4",
+  const file = new File([new Uint8Array(size)], "invoice.pdf", {
+    type: "application/pdf",
   });
   const picked = new DataTransfer();
   picked.items.add(file);
@@ -62,18 +70,18 @@ async function choose(size: number) {
 
 const message = () => host.querySelector("[aria-live]")!.textContent;
 
-describe("RecordingUpload", () => {
-  it("opens the picker for videos from the Attach a recording button", () => {
+describe("FileUpload", () => {
+  it("opens the picker for the accepted types from its button", () => {
     const input = host.querySelector<HTMLInputElement>('input[type="file"]')!;
     const click = vi.spyOn(input, "click").mockImplementation(() => {});
 
     const button = host.querySelector("button")!;
-    expect(button.textContent).toBe("Attach a recording");
+    expect(button.textContent).toBe("File it from a document");
     expect(button.type).toBe("button");
     act(() => button.click());
 
     expect(click).toHaveBeenCalledOnce();
-    expect(input.accept).toBe("video/*");
+    expect(input.accept).toBe(".pdf,image/png,image/jpeg,image/webp");
   });
 
   it("submits the chosen file straight away", async () => {
@@ -82,27 +90,25 @@ describe("RecordingUpload", () => {
     await choose(1000);
 
     expect(action).toHaveBeenCalledOnce();
-    const sent = action.mock.calls[0][1].get("recording") as File;
+    const sent = action.mock.calls[0][1].get("document") as File;
     expect(sent.size).toBe(1000);
     expect(message()).toBe("");
   });
 
   it("refuses a file over 4 MB without sending it", async () => {
-    await choose(maxRecordingBytes + 1);
+    await choose(maxUploadBytes + 1);
 
     expect(action).not.toHaveBeenCalled();
-    expect(message()).toBe(
-      "That recording is over 4 MB. Attach a shorter one.",
-    );
+    expect(message()).toBe("That file is over 4 MB. Choose a smaller one.");
   });
 
   it("shows why the server refused it", async () => {
     action.mockResolvedValueOnce({
-      error: "WorkBot couldn't read this file as a video.",
+      error: "WorkBot couldn't read this document.",
     });
 
     await choose(1000);
 
-    expect(message()).toBe("WorkBot couldn't read this file as a video.");
+    expect(message()).toBe("WorkBot couldn't read this document.");
   });
 });
