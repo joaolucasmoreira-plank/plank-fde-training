@@ -1,5 +1,6 @@
 import Link from "next/link";
 
+import { HealthCheck } from "@/components/health-check";
 import { buttonVariants } from "@/components/ui/button";
 import { config } from "@/lib/config";
 
@@ -31,17 +32,7 @@ export default function Home() {
           >
             Settings
           </Link>
-          {/* An API route, not a page: a plain <a> so Next.js doesn't prefetch it. */}
-          <a
-            href="/api/health"
-            className={buttonVariants({
-              size: "lg",
-              variant: "outline",
-              className: "px-4",
-            })}
-          >
-            Health check
-          </a>
+          <HealthCheck />
         </div>
       </main>
     </div>
