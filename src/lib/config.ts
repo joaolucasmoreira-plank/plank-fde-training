@@ -119,6 +119,21 @@ function readCohereApiKey(): string | undefined {
   return value;
 }
 
+// INNGEST_EVENT_KEY and INNGEST_SIGNING_KEY connect src/inngest/client.ts to
+// Inngest Cloud on Vercel. Off Vercel the client runs against the local dev
+// server (`pnpm inngest`), which needs neither. A signing key that doesn't
+// start with "signkey-" is a pasting mistake, so it fails here.
+function readInngest(): { eventKey?: string; signingKey?: string } {
+  const eventKey = process.env.INNGEST_EVENT_KEY || undefined;
+  const signingKey = process.env.INNGEST_SIGNING_KEY || undefined;
+  if (signingKey !== undefined && !signingKey.startsWith("signkey-")) {
+    throw new Error(
+      'Invalid INNGEST_SIGNING_KEY. Expected a key that starts with "signkey-".',
+    );
+  }
+  return { eventKey, signingKey };
+}
+
 export type ChatModel = (typeof anthropicModels)[number]["id"];
 
 // CHAT_MODEL picks the Claude model the web chat (/api/chat) runs. Unset, it
@@ -222,6 +237,7 @@ export const config = {
   braveSearchApiKey: readBraveSearchApiKey(),
   voyageApiKey: readVoyageApiKey(),
   cohereApiKey: readCohereApiKey(),
+  inngest: readInngest(),
   chatModel: readChatModel(),
   chatContextBudget: readChatContextBudget(),
   neonAuth: readNeonAuth(),

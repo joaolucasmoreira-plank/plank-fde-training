@@ -2,6 +2,8 @@
 
 Rules for every route under `src/app/api/`. Scaffold new routes with `/api-route <name> [methods]`, which writes the files below.
 
+The one exception is `/api/inngest`: Inngest's SDK writes its handler (`serve` from `inngest/next`), so it has no `types.ts`, no sign-in and no rate limit. The engine calls it, never a person: on Vercel the SDK checks each call's signature with `INNGEST_SIGNING_KEY`, a sync included (`enableUnauthedSync: false`), and refuses every call without the key; off Vercel it runs in development mode for the local dev server. Its test checks only what the app serves and that unsigned calls are refused.
+
 ## A route is a folder with three files
 
 `src/app/api/<name>/`, with `<name>` in kebab-case:

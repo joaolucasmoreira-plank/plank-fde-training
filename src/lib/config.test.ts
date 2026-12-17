@@ -279,3 +279,31 @@ describe.each([
     },
   );
 });
+
+describe("config.inngest", () => {
+  it("leaves both keys unset when they're empty", async () => {
+    vi.stubEnv("INNGEST_EVENT_KEY", "");
+    vi.stubEnv("INNGEST_SIGNING_KEY", "");
+
+    expect((await loadConfig()).inngest).toEqual({
+      eventKey: undefined,
+      signingKey: undefined,
+    });
+  });
+
+  it("reads both keys", async () => {
+    vi.stubEnv("INNGEST_EVENT_KEY", "event-key");
+    vi.stubEnv("INNGEST_SIGNING_KEY", "signkey-prod-abc123");
+
+    expect((await loadConfig()).inngest).toEqual({
+      eventKey: "event-key",
+      signingKey: "signkey-prod-abc123",
+    });
+  });
+
+  it("refuses a signing key that isn't one", async () => {
+    vi.stubEnv("INNGEST_SIGNING_KEY", "event-key");
+
+    await expect(loadConfig()).rejects.toThrow("Invalid INNGEST_SIGNING_KEY");
+  });
+});
