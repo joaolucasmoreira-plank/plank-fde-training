@@ -8,6 +8,7 @@ import { z } from "zod";
 
 import { kinds, schemas, type Kind } from "../src/lib/document-model.ts";
 import {
+  BadAnswerError,
   classify,
   extract,
   type Source,
@@ -43,14 +44,20 @@ export function same(expected: unknown, actual: unknown): boolean {
       return false;
     }
     // Each expected item takes its own actual one, so a repeated item
-    // can't match the same answer twice.
-    const left = [...actual];
-    return expected.every((item) => {
-      const index = left.findIndex((candidate) => same(item, candidate));
-      if (index === -1) return false;
-      left.splice(index, 1);
-      return true;
-    });
+    // can't match the same answer twice. An item may take one an earlier
+    // item holds when that one can move to another (a one-to-one matching),
+    // so the order of the model's list never changes the result.
+    const holder: (number | undefined)[] = actual.map(() => undefined);
+    const place = (item: number, seen: Set<number>): boolean =>
+      actual.some((candidate, index) => {
+        if (seen.has(index) || !same(expected[item], candidate)) return false;
+        seen.add(index);
+        const other = holder[index];
+        if (other !== undefined && !place(other, seen)) return false;
+        holder[index] = item;
+        return true;
+      });
+    return expected.every((_, item) => place(item, new Set()));
   }
   if (typeof expected === "object") {
     if (typeof actual !== "object" || Array.isArray(actual)) return false;
@@ -197,6 +204,7 @@ export async function runEval({
     try {
       told = await classify(source, model, { spent });
     } catch (error) {
+      if (!(error instanceof BadAnswerError)) throw error;
       why = `Kind: ${message(error)}`;
     }
     const checks = Object.entries(fields);
@@ -216,6 +224,7 @@ export async function runEval({
         wrong: [why, wrong.join(", ")].filter(Boolean).join("; "),
       };
     } catch (error) {
+      if (!(error instanceof BadAnswerError)) throw error;
       score = {
         name,
         expected: kind,

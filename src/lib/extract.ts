@@ -146,6 +146,11 @@ export type ExtractOptions = {
   spent?: Usage[];
 };
 
+/** The model answered, but not with what was asked: a record that never fit the schema, or a kind that isn't one of `kinds`. Any other error, such as an API failure, is not this. */
+export class BadAnswerError extends Error {
+  name = "BadAnswerError";
+}
+
 /** Why an answer didn't fit: that it was cut off, Zod's issues for a value that failed the schema, the parser's message for JSON that didn't parse. */
 function reasonOf(error: NoObjectGeneratedError): string {
   // An answer cut off mid-JSON also fails to parse, so the length comes first.
@@ -250,7 +255,7 @@ export async function extract<S extends z.ZodObject>(
       });
       const reason = reasonOf(error);
       if (attempt >= attempts) {
-        throw new Error(
+        throw new BadAnswerError(
           `The model's answer didn't match the schema after ${attempts} ${attempts === 1 ? "attempt" : "attempts"}: ${reason}`,
         );
       }
@@ -296,6 +301,8 @@ export async function classify(
       inputTokens: error.usage?.inputTokens ?? 0,
       outputTokens: error.usage?.outputTokens ?? 0,
     });
-    throw new Error(`The model didn't answer one of ${kinds.join(", ")}.`);
+    throw new BadAnswerError(
+      `The model didn't answer one of ${kinds.join(", ")}.`,
+    );
   }
 }

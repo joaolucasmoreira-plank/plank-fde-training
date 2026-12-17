@@ -42,6 +42,15 @@ describe("same", () => {
     expect(same([], [])).toBe(true);
   });
 
+  it("matches a list whatever the order when one item holds another", () => {
+    const expected = ["Alex", "Alex Smith"];
+    expect(same(expected, ["Alex Smith", "Alex Jones"])).toBe(true);
+    expect(same(expected, ["Alex Jones", "Alex Smith"])).toBe(true);
+    expect(same(expected, ["Alex Smith Jr.", "Alex Jones"])).toBe(true);
+    expect(same(expected, ["Alex Jones", "Alex Smith Jr."])).toBe(true);
+    expect(same(expected, ["Alex Jones", "Sam Smith"])).toBe(false);
+  });
+
   it("matches an object on the keys the expected one names", () => {
     expect(
       same(
@@ -204,6 +213,25 @@ describe("runEval", () => {
     expect(lines[2]).toBe(
       "| email-1 | none (expected email) | 3/4 | Kind: The model didn't answer one of invoice, email, letter, job.; intent |",
     );
+  });
+
+  it("stops the run on an error that isn't a bad answer, such as an API failure", async () => {
+    const lines: string[] = [];
+    const failing = new MockLanguageModelV4({
+      modelId: "claude-haiku-5-5",
+      doGenerate: async () => {
+        throw new Error("401 invalid x-api-key");
+      },
+    });
+    await expect(
+      runEval({
+        labels,
+        render: async () => ({ kind: "text", text: "From: Dana" }),
+        model: failing,
+        print: (line) => lines.push(line),
+      }),
+    ).rejects.toThrow("401 invalid x-api-key");
+    expect(lines).toHaveLength(2);
   });
 
   it("prints a header, a row per document and the total", async () => {

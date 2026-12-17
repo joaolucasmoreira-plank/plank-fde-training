@@ -7,6 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { Invoice, kinds, schemas } from "./document-model";
 import {
+  BadAnswerError,
   classify,
   classifyInstructions,
   content,
@@ -114,6 +115,9 @@ describe("extract", () => {
     await expect(extract(source, Invoice, model, { spent })).rejects.toThrow(
       /didn't match the schema after 3 attempts: [\s\S]*expected number/,
     );
+    await expect(
+      extract(source, Invoice, scripted(stringTotal)),
+    ).rejects.toThrow(BadAnswerError);
     expect(model.doGenerateCalls).toHaveLength(3);
     expect(spent).toHaveLength(3);
   });
@@ -319,6 +323,9 @@ describe("classify", () => {
     await expect(
       classify(email, scripted('{"result":"memo"}'), { spent }),
     ).rejects.toThrow(/didn't answer one of invoice, email, letter, job/);
+    await expect(
+      classify(email, scripted('{"result":"memo"}')),
+    ).rejects.toThrow(BadAnswerError);
     expect(spent).toEqual([{ inputTokens: 100, outputTokens: 20 }]);
   });
 
