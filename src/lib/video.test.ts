@@ -86,7 +86,11 @@ describe("extractFrames", () => {
       { stdio: ["ignore", openSync(file, "w"), "inherit"] },
     );
 
-    expect(await duration(file)).toBe(0.9);
+    // The last frame starts at 0.9 s and ends at 1 s; ffmpeg builds differ
+    // on which they report.
+    const length = await duration(file);
+    expect(length).toBeGreaterThanOrEqual(0.9);
+    expect(length).toBeLessThanOrEqual(1);
   });
 
   it("scales a 1,600-pixel-wide recording to 1,024 and leaves a narrow one as it is", async () => {
