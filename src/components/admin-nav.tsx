@@ -9,6 +9,7 @@ import { buttonVariants } from "@/components/ui/button";
 /** The admin sections, in the order the side navigation lists them. */
 export const adminSections = [
   { href: "/admin/overview", label: "Overview" },
+  { href: "/admin/inbox", label: "Inbox" },
   { href: "/admin/settings", label: "Settings" },
   { href: "/admin/assistant", label: "Assistant" },
 ] as const;

@@ -25,13 +25,13 @@ describe("GET /api/inngest", () => {
 
     expect(response.status).toBe(200);
     const body = await response.json();
-    // A function with an onFailure handler is served as 2: the handler runs
-    // as its own function.
-    const handlers = functions.filter((fn) => fn["onFailureFn"]).length;
-    expect(body).toMatchObject({
-      mode: "dev",
-      function_count: functions.length + handlers,
-    });
+    // document-approval, its onFailure handler, which runs as its own
+    // function, and reminders.
+    expect(functions.map((fn) => fn.id())).toEqual([
+      "document-approval",
+      "reminders",
+    ]);
+    expect(body).toMatchObject({ mode: "dev", function_count: 3 });
   });
 });
 

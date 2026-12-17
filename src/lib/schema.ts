@@ -199,6 +199,9 @@ export const schema: readonly string[] = [
   )`,
   `create index if not exists notifications_recipient_created_at_idx
     on notifications (recipient, created_at, seq)`,
+  // The outbox on the inbox page reads the newest messages first.
+  `create index if not exists notifications_created_at_idx
+    on notifications (created_at desc, seq desc)`,
   // A message's key, such as "<item id>:filed", so a retried step that
   // writes it again adds nothing. Postgres lets any number of rows have none.
   `alter table notifications add column if not exists key text

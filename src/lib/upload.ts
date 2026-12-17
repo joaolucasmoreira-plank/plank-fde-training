@@ -8,3 +8,6 @@ export const maxUploadBytes = 4 * 1024 * 1024;
 
 /** What an upload's action answers: nothing, or why the file wasn't taken. */
 export type UploadState = { error?: string };
+
+/** The most files the inbox takes in one upload, at most 4 MB in all. */
+export const maxInboxFiles = 10;

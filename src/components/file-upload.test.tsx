@@ -53,14 +53,17 @@ async function settle() {
   });
 }
 
-/** Chooses a file of `size` bytes in the hidden picker. */
-async function choose(size: number) {
+/** Chooses files of these sizes in the hidden picker. */
+async function choose(...sizes: number[]) {
   const input = host.querySelector<HTMLInputElement>('input[type="file"]')!;
-  const file = new File([new Uint8Array(size)], "invoice.pdf", {
-    type: "application/pdf",
-  });
   const picked = new DataTransfer();
-  picked.items.add(file);
+  sizes.forEach((size, i) =>
+    picked.items.add(
+      new File([new Uint8Array(size)], `invoice-${i}.pdf`, {
+        type: "application/pdf",
+      }),
+    ),
+  );
   input.files = picked.files;
   await act(async () => {
     input.dispatchEvent(new Event("change", { bubbles: true }));
@@ -110,5 +113,50 @@ describe("FileUpload", () => {
     await choose(1000);
 
     expect(message()).toBe("WorkBot couldn't read this document.");
+  });
+});
+
+describe("FileUpload with multiple", () => {
+  beforeEach(() => {
+    act(() =>
+      root.render(
+        <FileUpload
+          action={action}
+          name="documents"
+          accept=".pdf"
+          multiple={3}
+          label="Upload documents"
+          pending="Uploading…"
+          icon={<FileText aria-hidden />}
+        />,
+      ),
+    );
+  });
+
+  it("lets the picker take several files and submits them together", async () => {
+    action.mockResolvedValueOnce({});
+    expect(
+      host.querySelector<HTMLInputElement>('input[type="file"]')!.multiple,
+    ).toBe(true);
+
+    await choose(1000, 2000, 3000);
+
+    expect(action).toHaveBeenCalledOnce();
+    const sent = action.mock.calls[0][1].getAll("documents") as File[];
+    expect(sent.map((file) => file.size)).toEqual([1000, 2000, 3000]);
+  });
+
+  it("refuses more files than it takes without sending them", async () => {
+    await choose(1, 1, 1, 1);
+
+    expect(action).not.toHaveBeenCalled();
+    expect(message()).toBe("Choose at most 3 files at a time.");
+  });
+
+  it("refuses files that come to over 4 MB together without sending them", async () => {
+    await choose(maxUploadBytes / 2, maxUploadBytes / 2 + 1);
+
+    expect(action).not.toHaveBeenCalled();
+    expect(message()).toBe("These files come to over 4 MB. Choose fewer.");
   });
 });

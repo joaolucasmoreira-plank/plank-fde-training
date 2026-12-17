@@ -4,6 +4,7 @@ import { query } from "@/lib/db";
 import { createRequest, deleteRequest } from "@/lib/requests/store";
 
 import {
+  discard,
   fileOf,
   getItem,
   listInbox,
@@ -135,6 +136,7 @@ describe("reading the inbox", () => {
       second.id,
       first.id,
     ]);
+    expect((await listInbox(1)).map((item) => item.id)).toEqual([second.id]);
   });
 
   it("finds the items waiting for a reviewer since before a time, oldest first", async () => {
@@ -163,5 +165,21 @@ describe("reading the inbox", () => {
       "older.pdf",
       "old.pdf",
     ]);
+    expect((await waitingSince(cutoff, 1)).map((item) => item.name)).toEqual([
+      "older.pdf",
+    ]);
+  });
+});
+
+describe("discard", () => {
+  it("deletes the items with these ids and leaves the rest", async () => {
+    const kept = await upload("kept.pdf");
+    const gone = await upload("gone.pdf");
+    const alsoGone = await upload("also-gone.pdf");
+
+    await discard([gone.id, alsoGone.id]);
+    await discard([]);
+
+    expect((await listInbox()).map((item) => item.id)).toEqual([kept.id]);
   });
 });

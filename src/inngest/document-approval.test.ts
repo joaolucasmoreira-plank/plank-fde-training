@@ -220,7 +220,7 @@ describe("document-approval", () => {
     for (const note of notes) {
       expect(note).toMatchObject({
         message: expect.stringContaining("total"),
-        link: `/inbox/${itemId}`,
+        link: "/admin/inbox",
       });
     }
   });
@@ -482,7 +482,7 @@ describe("document-approval", () => {
     await notify(
       "ada@example.com",
       "Already asked.",
-      `/inbox/${itemId}`,
+      "/admin/inbox",
       `${itemId}:review:ada@example.com`,
     );
 

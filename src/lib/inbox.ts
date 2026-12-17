@@ -142,22 +142,33 @@ export async function updateItem(
   return InboxItem.parse(row);
 }
 
-/** Every item, newest first. */
-export async function listInbox(): Promise<InboxItem[]> {
+/** The newest items, newest first, at most `limit`. */
+export async function listInbox(limit = 100): Promise<InboxItem[]> {
   const rows = await query(
-    `select ${columns} from inbox order by created_at desc, seq desc`,
+    `select ${columns} from inbox order by created_at desc, seq desc limit $1`,
+    [limit],
   );
   return rows.map((row) => InboxItem.parse(row));
 }
 
-/** The items that have been waiting for a reviewer since before `cutoff`, oldest first. */
-export async function waitingSince(cutoff: Date): Promise<InboxItem[]> {
+/** The items that have been waiting for a reviewer since before `cutoff`, oldest first, at most `limit`. */
+export async function waitingSince(
+  cutoff: Date,
+  limit = 100,
+): Promise<InboxItem[]> {
   const status: InboxStatus = "awaiting_review";
   const rows = await query(
     `select ${columns} from inbox
      where status = $1 and updated_at < $2
-     order by updated_at, seq`,
-    [status, cutoff.toISOString()],
+     order by updated_at, seq
+     limit $3`,
+    [status, cutoff.toISOString(), limit],
   );
   return rows.map((row) => InboxItem.parse(row));
+}
+
+/** Deletes these items, files and all: an upload the engine never heard of. */
+export async function discard(ids: string[]): Promise<void> {
+  if (ids.length === 0) return;
+  await query(`delete from inbox where id = any($1::uuid[])`, [ids]);
 }

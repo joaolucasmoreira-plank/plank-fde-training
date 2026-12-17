@@ -1,0 +1,128 @@
+import { InngestTestEngine } from "@inngest/test";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import { query } from "@/lib/db";
+import { receive, updateItem } from "@/lib/inbox";
+import { listNotifications } from "@/lib/notify";
+import { createRequest, updateRequestStatus } from "@/lib/requests/store";
+
+import { reminders } from "./reminders";
+
+// Every step runs for real against the embedded database, on rows backdated
+// with SQL.
+
+vi.mock("@/lib/config", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/config")>();
+  return {
+    config: {
+      ...actual.config,
+      adminEmails: ["ada@example.com", "grace@example.com"],
+    },
+  };
+});
+
+beforeEach(async () => {
+  await query("truncate requests, inbox, notifications cascade");
+});
+
+/** An inbox item waiting for a review since `hours` ago. */
+async function waiting(name: string, hours: number) {
+  const item = await receive({
+    name,
+    uploader: "ana@example.com",
+    mediaType: "application/pdf",
+    data: new TextEncoder().encode("%PDF-1.7"),
+  });
+  await updateItem(item.id, { status: "awaiting_review" });
+  await query(
+    `update inbox set updated_at = now() - make_interval(hours => $2) where id = $1`,
+    [item.id, hours],
+  );
+  return item;
+}
+
+/** A request created `days` ago. */
+async function request(title: string, days: number) {
+  const created = await createRequest({
+    title,
+    details: "It needs doing.",
+    team: "it",
+    priority: "normal",
+  });
+  await query(
+    `update requests set created_at = now() - make_interval(days => $2) where id = $1`,
+    [created.id, days],
+  );
+  return created;
+}
+
+const run = () =>
+  new InngestTestEngine({
+    function: reminders,
+    events: [{ name: "reminders/requested", data: {} }],
+  }).execute();
+
+describe("reminders", () => {
+  it("reminds the admins of old reviews and checks in on old open requests", async () => {
+    const old = await waiting("old.pdf", 25);
+    await waiting("fresh.pdf", 2);
+    const stale = await request("Replace the office printer", 8);
+    const done = await request("Order chairs", 8);
+    await updateRequestStatus(done.id, "done");
+    await request("Fix the VPN", 2);
+
+    const { result, error, ctx } = await run();
+
+    expect(error).toBeUndefined();
+    expect(result).toEqual({ reminded: 1, checkedIn: 1 });
+    const steps = new Set(vi.mocked(ctx.step.run).mock.calls.map(([id]) => id));
+    expect([...steps]).toEqual([
+      "find-waiting",
+      `remind-${old.id}`,
+      "find-stale",
+      `check-in-${stale.id}`,
+    ]);
+
+    const notes = await listNotifications();
+    expect(notes).toEqual([
+      expect.objectContaining({
+        recipient: "ada@example.com",
+        message: expect.stringContaining('"old.pdf"'),
+        link: "/admin/inbox",
+      }),
+      expect.objectContaining({
+        recipient: "grace@example.com",
+        message: expect.stringContaining('"old.pdf"'),
+        link: "/admin/inbox",
+      }),
+      expect.objectContaining({
+        recipient: "team:it",
+        message: expect.stringContaining('"Replace the office printer"'),
+        link: `/requests/${stale.id}`,
+      }),
+    ]);
+  });
+
+  it("adds nothing when it runs again the same day", async () => {
+    await waiting("old.pdf", 25);
+    await request("Replace the office printer", 8);
+
+    await run();
+    const first = await listNotifications();
+    const { result } = await run();
+
+    expect(result).toEqual({ reminded: 1, checkedIn: 1 });
+    expect(first).toHaveLength(3);
+    expect(await listNotifications()).toEqual(first);
+  });
+
+  it("does nothing when nothing is late", async () => {
+    await waiting("fresh.pdf", 2);
+    await request("Fix the VPN", 2);
+
+    const { result } = await run();
+
+    expect(result).toEqual({ reminded: 0, checkedIn: 0 });
+    expect(await listNotifications()).toEqual([]);
+  });
+});

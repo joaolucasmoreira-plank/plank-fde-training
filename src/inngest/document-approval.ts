@@ -91,7 +91,7 @@ export const documentApproval = inngest.createFunction(
         await notify(
           item.uploader,
           `WorkBot couldn't file "${item.name}": ${item.error}`,
-          `/inbox/${itemId}`,
+          "/admin/inbox",
           `${itemId}:rejected`,
         );
       });
@@ -128,7 +128,7 @@ export const documentApproval = inngest.createFunction(
           await notify(
             reviewer,
             `"${item.name}" needs a review. Check ${read.review.join(", ")}.`,
-            `/inbox/${itemId}`,
+            "/admin/inbox",
             `${itemId}:review:${reviewer}`,
           );
         }
@@ -149,7 +149,7 @@ export const documentApproval = inngest.createFunction(
             answer === null
               ? `"${item.name}" wasn't reviewed within 3 days, so it wasn't filed.`
               : `A reviewer rejected "${item.name}", so it wasn't filed.`,
-            `/inbox/${itemId}`,
+            "/admin/inbox",
             `${itemId}:${status}`,
           );
         });
