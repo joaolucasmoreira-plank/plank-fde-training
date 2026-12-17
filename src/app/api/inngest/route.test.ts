@@ -17,6 +17,7 @@ afterEach(() => {
 
 describe("GET /api/inngest", () => {
   it("describes the app in development mode, with every function it serves", async () => {
+    vi.stubEnv("VERCEL_ENV", "");
     const { GET } = await loadRoute();
     const { functions } = await import("@/inngest/functions");
 
