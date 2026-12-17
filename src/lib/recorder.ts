@@ -100,6 +100,25 @@ export function microphone(): Listener | null {
     }, tickMs);
   }
 
+  /** Closes the microphone and the audio context; nothing records after. */
+  function close() {
+    closed = true;
+    wanted = false;
+    end(false);
+    for (const track of stream?.getTracks() ?? []) track.stop();
+    void context?.close();
+    stream = null;
+    context = null;
+    analyser = null;
+  }
+
+  /** The microphone failed: close everything, then let the call ask for typing. */
+  function fail(blocked: () => void) {
+    if (closed) return;
+    close();
+    blocked();
+  }
+
   function end(keep: boolean) {
     clearInterval(timer);
     if (!recording) return;
@@ -128,14 +147,16 @@ export function microphone(): Listener | null {
               return;
             }
             stream = opened;
+            // Unplugged, or permission revoked, mid-call.
+            for (const track of opened.getTracks()) {
+              track.addEventListener("ended", () => fail(blocked));
+            }
             analyser = audio.createAnalyser();
             analyser.fftSize = 2048;
             audio.createMediaStreamSource(opened).connect(analyser);
             if (wanted) record();
           },
-          () => {
-            if (!closed) blocked();
-          },
+          () => fail(blocked),
         );
     },
     listen() {
@@ -146,15 +167,6 @@ export function microphone(): Listener | null {
       wanted = false;
       end(false);
     },
-    stop() {
-      closed = true;
-      wanted = false;
-      end(false);
-      for (const track of stream?.getTracks() ?? []) track.stop();
-      void context?.close();
-      stream = null;
-      context = null;
-      analyser = null;
-    },
+    stop: close,
   };
 }

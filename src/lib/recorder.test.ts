@@ -1,9 +1,10 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   endOfUtterance,
   endSilenceMs,
   maxUtteranceMs,
+  microphone,
   speechLevel,
 } from "./recorder";
 
@@ -42,5 +43,82 @@ describe("endOfUtterance", () => {
 
     expect(judge(quiet, maxUtteranceMs - 100)).toBe("record");
     expect(judge(quiet, maxUtteranceMs)).toBe("drop");
+  });
+});
+
+describe("microphone", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  /** Stubs the browser's audio APIs; `getUserMedia` answers with `answer`. */
+  function fakeBrowser(answer: Promise<MediaStream>) {
+    const contexts: { close: ReturnType<typeof vi.fn> }[] = [];
+    class FakeAudioContext {
+      close = vi.fn(async () => {});
+      resume = vi.fn(async () => {});
+      constructor() {
+        contexts.push(this);
+      }
+      createAnalyser() {
+        return { fftSize: 0, getFloatTimeDomainData() {} };
+      }
+      createMediaStreamSource() {
+        return { connect() {} };
+      }
+    }
+    vi.stubGlobal("AudioContext", FakeAudioContext);
+    vi.stubGlobal("MediaRecorder", class {});
+    vi.stubGlobal("navigator", {
+      mediaDevices: { getUserMedia: () => answer },
+    });
+    return contexts;
+  }
+
+  function fakeTrack() {
+    const track = new EventTarget() as EventTarget & { stop: () => void };
+    track.stop = vi.fn();
+    return track;
+  }
+
+  it("closes the audio context when the microphone is refused", async () => {
+    const contexts = fakeBrowser(Promise.reject(new Error("denied")));
+    const blocked = vi.fn();
+
+    microphone()!.start(() => {}, blocked);
+    await vi.waitFor(() => expect(blocked).toHaveBeenCalledOnce());
+
+    expect(contexts[0].close).toHaveBeenCalledOnce();
+  });
+
+  it("closes everything and reports blocked when the microphone goes away mid-call", async () => {
+    const track = fakeTrack();
+    const stream = { getTracks: () => [track] } as unknown as MediaStream;
+    const contexts = fakeBrowser(Promise.resolve(stream));
+    const blocked = vi.fn();
+
+    microphone()!.start(() => {}, blocked);
+    await Promise.resolve();
+    await Promise.resolve();
+    track.dispatchEvent(new Event("ended"));
+
+    expect(blocked).toHaveBeenCalledOnce();
+    expect(track.stop).toHaveBeenCalledOnce();
+    expect(contexts[0].close).toHaveBeenCalledOnce();
+  });
+
+  it("doesn't report blocked after the call hung up", async () => {
+    let refuse: (error: Error) => void = () => {};
+    const contexts = fakeBrowser(
+      new Promise<MediaStream>((_, reject) => (refuse = reject)),
+    );
+    const blocked = vi.fn();
+
+    const ears = microphone()!;
+    ears.start(() => {}, blocked);
+    ears.stop();
+    refuse(new Error("denied"));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(blocked).not.toHaveBeenCalled();
+    expect(contexts[0].close).toHaveBeenCalledOnce();
   });
 });
