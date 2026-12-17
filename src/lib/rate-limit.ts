@@ -45,6 +45,13 @@ export const recordingLimit: RateLimit = {
   windowSeconds: 10 * 60,
 };
 
+/** Clips the voice line transcribes, each a call to Cohere: a call takes a few. */
+export const transcriptionLimit: RateLimit = {
+  name: "transcribe",
+  limit: 30,
+  windowSeconds: 10 * 60,
+};
+
 export type RateLimitResult = {
   allowed: boolean;
   /** Seconds until the current window ends and the count starts again. */

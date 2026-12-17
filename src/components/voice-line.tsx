@@ -11,11 +11,13 @@ import {
   type FormEvent,
 } from "react";
 
+import type { PostTranscribeResponse } from "@/app/api/transcribe/types";
 import type { PostVoiceResponse } from "@/app/api/voice/types";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardFooter } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { microphone, type Listener } from "@/lib/recorder";
 import {
   idle,
   maxTurnLength,
@@ -24,79 +26,8 @@ import {
   type VoiceState,
 } from "@/lib/voice-model";
 
-/** Hears the caller: `on` gets the latest words and whether they're final. */
-export type Listener = {
-  start(
-    on: (text: string, final: boolean) => void,
-    /** The browser refused the microphone, or has no speech service. */
-    blocked: () => void,
-  ): void;
-  stop(): void;
-};
-
 /** Says WorkBot's lines: `speak` resolves when the line ends or is cut off. */
 export type Speaker = { speak(text: string): Promise<void>; stop(): void };
-
-/** The part of the Web Speech API's recognizer the listener uses. */
-type Recognition = {
-  continuous: boolean;
-  interimResults: boolean;
-  onresult:
-    | ((event: {
-        resultIndex: number;
-        results: SpeechRecognitionResultList;
-      }) => void)
-    | null;
-  onerror: ((event: { error: string }) => void) | null;
-  onend: (() => void) | null;
-  start(): void;
-  abort(): void;
-};
-type RecognitionWindow = {
-  SpeechRecognition?: new () => Recognition;
-  webkitSpeechRecognition?: new () => Recognition;
-};
-
-/** The browser's speech recognizer as a Listener, or null without one. */
-export function webSpeechListener(): Listener | null {
-  const speech = window as RecognitionWindow;
-  const Recognizer = speech.SpeechRecognition ?? speech.webkitSpeechRecognition;
-  if (!Recognizer) return null;
-  let current: Recognition | null = null;
-  return {
-    start(on, blocked) {
-      const recognition = new Recognizer();
-      recognition.continuous = true;
-      recognition.interimResults = true;
-      // One event can finish a sentence and start the next: pass on every
-      // result from the first that changed, so no finished words are lost.
-      recognition.onresult = ({ resultIndex, results }) => {
-        for (let i = resultIndex; i < results.length; i++) {
-          on(results[i][0].transcript, results[i].isFinal);
-        }
-      };
-      // A pause or a stop is part of a call; any other error, such as a
-      // refused or missing microphone, would fail again on every restart.
-      recognition.onerror = ({ error }) => {
-        if (error === "no-speech" || error === "aborted") return;
-        current = null;
-        blocked();
-      };
-      // The recognizer stops after a pause, even in continuous mode: start it
-      // again until the call stops.
-      recognition.onend = () => {
-        if (current === recognition) recognition.start();
-      };
-      current = recognition;
-      recognition.start();
-    },
-    stop() {
-      const recognition = current;
-      current = null;
-      recognition?.abort();
-    },
-  };
-}
 
 /** The browser's speech synthesizer as a Speaker, or null without one. */
 export function webSpeechSpeaker(): Speaker | null {
@@ -128,6 +59,27 @@ export function webSpeechSpeaker(): Speaker | null {
 /** What WorkBot says when its turn fails: the call ends after it. */
 export const sorry =
   "Sorry, I couldn't file that just now. Please try again in a few minutes.";
+
+/** What the caller said in `audio`, from `POST /api/transcribe`, or null when it failed. */
+async function transcribe(
+  audio: Blob,
+  signal: AbortSignal,
+): Promise<string | null> {
+  const form = new FormData();
+  form.append("audio", audio, "clip");
+  try {
+    const response = await fetch("/api/transcribe", {
+      method: "POST",
+      body: form,
+      signal,
+    });
+    if (!response.ok) return null;
+    return ((await response.json()) as PostTranscribeResponse).text;
+  } catch (error) {
+    if (signal.aborted) throw error;
+    return null;
+  }
+}
 
 type Answer = PostVoiceResponse & { ends: boolean };
 
@@ -163,50 +115,89 @@ const status: Record<VoiceState, string> = {
 const bars = [10, 18, 28, 16, 24, 32, 20, 12, 26, 18, 30, 14];
 
 /**
- * A call with WorkBot: it listens through the microphone and speaks its lines
- * where the browser can, and takes typed words everywhere. The call's rules
- * live in `next` from `@/lib/voice-model`; this component only feeds it.
+ * A call with WorkBot: it records the caller through the microphone, has each
+ * utterance transcribed, and speaks its lines where the browser can; it takes
+ * typed words everywhere. The call's rules live in `next` from
+ * `@/lib/voice-model`; this component only feeds it.
  */
-export function VoiceLine() {
+export function VoiceLine({ canHear }: { canHear: boolean }) {
   const [voice, dispatch] = useReducer(next, idle);
   const [filed, setFiled] = useState<PostVoiceResponse["request"]>(null);
   const [mic, setMic] = useState<"on" | "off" | "blocked">("off");
+  const [transcribing, setTranscribing] = useState(false);
+  const [misheard, setMisheard] = useState(false);
   const [typed, setTyped] = useState("");
   const listener = useRef<Listener | null>(null);
+  const transcription = useRef<AbortController | null>(null);
   const speaker = useRef<Speaker | null>(null);
   // Set when WorkBot's line is the last of the call: the filing or the sorry.
   const ending = useRef(false);
 
-  function hear(text: string, final: boolean) {
+  function hear(text: string) {
     // Words over WorkBot's last line end the call: the request is filed, or
     // the turn failed, so there's nothing left to answer.
     if (ending.current) return end();
-    dispatch({ type: "heard", text: text.slice(0, maxTurnLength), final });
+    setMisheard(false);
+    dispatch({
+      type: "heard",
+      text: text.slice(0, maxTurnLength),
+      final: true,
+    });
   }
 
   function begin() {
     ending.current = false;
     setFiled(null);
+    setMisheard(false);
     dispatch({ type: "start" });
+  }
+
+  /** Drops the utterance being transcribed: the call ended, or moved on. */
+  function dropTranscription() {
+    transcription.current?.abort();
+    transcription.current = null;
+    setTranscribing(false);
   }
 
   function end() {
     ending.current = false;
     listener.current?.stop();
     listener.current = null;
+    dropTranscription();
     setMic("off");
     dispatch({ type: "stop" });
   }
   // Effects end the call too, without running again when `end` is remade.
   const endCall = useEffectEvent(end);
 
+  /** Has one utterance transcribed, then takes what it says as a turn. */
+  function heardClip(audio: Blob) {
+    const controller = new AbortController();
+    transcription.current = controller;
+    setTranscribing(true);
+    setMisheard(false);
+    transcribe(audio, controller.signal).then(
+      (text) => {
+        // Dropped meanwhile: the caller typed or hung up.
+        if (transcription.current !== controller) return;
+        transcription.current = null;
+        setTranscribing(false);
+        if (text === null) return setMisheard(true);
+        // Nothing made out, such as a cough: listen again, adding no turn.
+        if (text) hear(text);
+      },
+      // Aborted: the caller hung up while it was transcribed.
+      () => {},
+    );
+  }
+
   function call() {
     begin();
-    const ears = webSpeechListener();
+    const ears = canHear ? microphone() : null;
     if (!ears) return setMic("blocked");
     listener.current = ears;
     setMic("on");
-    ears.start(hear, () => {
+    ears.start(heardClip, () => {
       listener.current = null;
       setMic("blocked");
     });
@@ -218,12 +209,21 @@ export function VoiceLine() {
     // last line: keep the words in the field for later.
     if (!typed.trim() || voice.state === "thinking" || ending.current) return;
     if (voice.state === "idle") begin();
-    hear(typed, true);
+    dropTranscription();
+    hear(typed);
     setTyped("");
   }
 
   // The microphone goes off with the page.
   useEffect(() => () => endCall(), []);
+
+  // Records only while WorkBot listens and nothing is being transcribed, so
+  // it never hears its own lines.
+  useEffect(() => {
+    const ears = listener.current;
+    if (voice.state === "listening" && !transcribing) ears?.listen();
+    else ears?.pause();
+  }, [voice.state, transcribing, mic]);
 
   useEffect(() => {
     if (voice.state !== "thinking") return;
@@ -266,9 +266,20 @@ export function VoiceLine() {
           {status[voice.state]}
         </Badge>
         {live ? (
-          <Button variant="destructive" onClick={end}>
-            Hang up
-          </Button>
+          <div className="flex gap-2">
+            {voice.state === "speaking" && (
+              // Its line ends early, and the call listens again.
+              <Button
+                variant="outline"
+                onClick={() => dispatch({ type: "spoken" })}
+              >
+                Interrupt
+              </Button>
+            )}
+            <Button variant="destructive" onClick={end}>
+              Hang up
+            </Button>
+          </div>
         ) : (
           <Button onClick={call}>Start the call</Button>
         )}
@@ -276,7 +287,9 @@ export function VoiceLine() {
 
       <div
         aria-hidden
-        data-moving={voice.state === "listening" && mic === "on"}
+        data-moving={
+          voice.state === "listening" && mic === "on" && !transcribing
+        }
         className="group flex h-10 items-center justify-center gap-1"
       >
         {bars.map((height, index) => (
@@ -295,6 +308,12 @@ export function VoiceLine() {
         </p>
       )}
 
+      {misheard && (
+        <p className="text-sm text-muted-foreground">
+          Couldn&apos;t make that out. Say it again, or type it.
+        </p>
+      )}
+
       <ol className="flex flex-col gap-3" aria-label="Transcript">
         {voice.turns.map((turn, index) => (
           <li
@@ -309,9 +328,9 @@ export function VoiceLine() {
             {turn.text}
           </li>
         ))}
-        {voice.interim && (
+        {transcribing && (
           <li className="ml-auto max-w-[85%] rounded-lg bg-muted/50 px-3 py-2 text-sm leading-6 text-muted-foreground italic">
-            {voice.interim}
+            Transcribing…
           </li>
         )}
       </ol>

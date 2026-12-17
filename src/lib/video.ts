@@ -63,10 +63,13 @@ export function clock(seconds: number): string {
 export const ffmpeg: string = bundledFfmpeg ?? "ffmpeg";
 
 /** Runs ffmpeg to the end, giving its stdout and stderr, or throws its error. */
-function run(args: string[]): Promise<{ out: Buffer; err: string }> {
+export function runFfmpeg(
+  args: string[],
+): Promise<{ out: Buffer; err: string }> {
   return new Promise((resolve, reject) => {
-    // The binary ships with the request page through next.config.ts's
-    // outputFileTracingIncludes, so the build needn't trace this call.
+    // The binary ships with the request page and /api/transcribe through
+    // next.config.ts's outputFileTracingIncludes, so the build needn't trace
+    // this call.
     const child = spawn(/*turbopackIgnore: true*/ ffmpeg, args, {
       stdio: ["ignore", "pipe", "pipe"],
     });
@@ -150,7 +153,7 @@ export async function extractFrames(
   { every = defaultEvery, limit = maxFrames } = {},
 ): Promise<Frame[]> {
   await mustBeFile(file);
-  const { out: stream } = await run([
+  const { out: stream } = await runFfmpeg([
     "-nostdin",
     "-v",
     "error",
@@ -182,7 +185,7 @@ export async function extractFrames(
  */
 export async function duration(file: string): Promise<number | null> {
   await mustBeFile(file);
-  const { err } = await run([
+  const { err } = await runFfmpeg([
     "-nostdin",
     "-hide_banner",
     ...localOnly,

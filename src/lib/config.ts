@@ -110,6 +110,15 @@ function readVoyageApiKey(): string | undefined {
   return value;
 }
 
+// COHERE_API_KEY lets src/lib/transcribe.ts turn the voice line's recordings
+// into text with Cohere Transcribe. Unset, the voice line takes typed words
+// only. Its format isn't checked: Cohere's keys have none.
+function readCohereApiKey(): string | undefined {
+  const value = process.env.COHERE_API_KEY;
+  if (value === undefined || value === "") return undefined;
+  return value;
+}
+
 export type ChatModel = (typeof anthropicModels)[number]["id"];
 
 // CHAT_MODEL picks the Claude model the web chat (/api/chat) runs. Unset, it
@@ -212,6 +221,7 @@ export const config = {
   anthropicApiKey: readAnthropicApiKey(),
   braveSearchApiKey: readBraveSearchApiKey(),
   voyageApiKey: readVoyageApiKey(),
+  cohereApiKey: readCohereApiKey(),
   chatModel: readChatModel(),
   chatContextBudget: readChatContextBudget(),
   neonAuth: readNeonAuth(),
