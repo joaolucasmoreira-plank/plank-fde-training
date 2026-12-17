@@ -91,9 +91,9 @@ export function formatTimeline(timeline: Span[]): string {
     .join("\n");
 }
 
-/** The run's tokens and dollars, each call priced on its own. */
-export function formatCost(calls: Usage[]): string {
-  const model = findModel(videoModel);
+/** The run's tokens and dollars on `modelId`, each call priced on its own. */
+export function formatCost(calls: Usage[], modelId = videoModel): string {
+  const model = findModel(modelId);
   let inputTokens = 0;
   let outputTokens = 0;
   let cost = 0;
@@ -102,5 +102,5 @@ export function formatCost(calls: Usage[]): string {
     outputTokens += call.outputTokens;
     if (model !== undefined) cost += requestCost(model, call);
   }
-  return `${inputTokens.toLocaleString("en-US")} tokens in and ${outputTokens.toLocaleString("en-US")} out, ${model === undefined ? "cost unknown" : `$${cost.toFixed(4)}`} on ${videoModel}.`;
+  return `${inputTokens.toLocaleString("en-US")} tokens in and ${outputTokens.toLocaleString("en-US")} out, ${model === undefined ? "cost unknown" : `$${cost.toFixed(4)}`} on ${modelId}.`;
 }

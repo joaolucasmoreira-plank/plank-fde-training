@@ -1,0 +1,283 @@
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+
+import { MockLanguageModelV4 } from "ai/test";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import { Invoice } from "./document-model";
+import {
+  content,
+  extract,
+  fromPath,
+  maxFileBytes,
+  maxTextChars,
+  type Usage,
+} from "./extract";
+
+type Generate = Awaited<ReturnType<MockLanguageModelV4["doGenerate"]>>;
+
+/** One model reply with `text` as its answer. */
+function reply(text: string): Generate {
+  return {
+    content: [{ type: "text", text }],
+    finishReason: { unified: "stop", raw: undefined },
+    usage: {
+      inputTokens: {
+        total: 100,
+        noCache: 100,
+        cacheRead: undefined,
+        cacheWrite: undefined,
+      },
+      outputTokens: { total: 20, text: 20, reasoning: undefined },
+    },
+    warnings: [],
+  };
+}
+
+/** A model that answers from a script, one reply per call, repeating the last one. */
+function scripted(...replies: string[]) {
+  let next = 0;
+  return new MockLanguageModelV4({
+    modelId: "claude-haiku-5-5",
+    doGenerate: async () =>
+      reply(replies[Math.min(next++, replies.length - 1)]),
+  });
+}
+
+const invoice = {
+  vendor: "Acme Plumbing",
+  number: "INV-4411",
+  issueDate: "2026-09-01",
+  dueDate: "2026-10-01",
+  currency: "USD",
+  lines: [],
+  subtotal: 1000,
+  tax: 250,
+  total: 1250,
+  terms: "Net 30",
+};
+
+const scores = (score: number, ...fields: string[]) =>
+  fields.map((field) => ({ field, score }));
+
+const good = JSON.stringify({
+  data: invoice,
+  confidence: [
+    ...scores(0.95, "vendor", "number", "issueDate", "currency", "lines"),
+    ...scores(0.9, "subtotal", "tax", "total", "terms"),
+    ...scores(0.5, "dueDate"),
+  ],
+});
+
+const stringTotal = JSON.stringify({
+  data: { ...invoice, total: "1,250.00" },
+  confidence: [],
+});
+
+const source = {
+  kind: "text",
+  text: "Invoice INV-4411 from Acme Plumbing",
+} as const;
+
+describe("extract", () => {
+  it("sends an answer that doesn't fit back with the reason, and takes the corrected one", async () => {
+    const model = scripted(stringTotal, good);
+    const spent: Usage[] = [];
+    const result = await extract(source, Invoice, model, { spent });
+
+    expect(model.doGenerateCalls).toHaveLength(2);
+    const prompt = model.doGenerateCalls[1].prompt;
+    const [assistant, user] = prompt.slice(-2);
+    expect(assistant).toEqual({
+      role: "assistant",
+      content: [{ type: "text", text: stringTotal }],
+      providerOptions: undefined,
+    });
+    expect(user.role).toBe("user");
+    const said = (user.content as Array<{ type: string; text: string }>)[0]
+      .text;
+    expect(said).toMatch(/^That did not match the schema: /);
+    expect(said).toContain("total");
+    expect(said).toContain("expected number");
+
+    expect(result.data).toEqual(invoice);
+    expect(result.attempts).toBe(2);
+    expect(spent).toHaveLength(2);
+  });
+
+  it("throws with the last reason after 3 misses", async () => {
+    const model = scripted(stringTotal);
+    const spent: Usage[] = [];
+    await expect(extract(source, Invoice, model, { spent })).rejects.toThrow(
+      /didn't match the schema after 3 attempts: [\s\S]*expected number/,
+    );
+    expect(model.doGenerateCalls).toHaveLength(3);
+    expect(spent).toHaveLength(3);
+  });
+
+  it("sends back an answer that isn't JSON with the parser's message", async () => {
+    const model = scripted("not json", good);
+    await extract(source, Invoice, model);
+    const prompt = model.doGenerateCalls[1].prompt;
+    const user = prompt[prompt.length - 1];
+    const said = (user.content as Array<{ text: string }>)[0].text;
+    expect(said).toMatch(/^That did not match the schema: .*JSON/);
+  });
+
+  it("says an answer cut off at the token limit was cut off, not that its JSON broke", async () => {
+    const model = new MockLanguageModelV4({
+      doGenerate: async () => ({
+        ...reply('{"data": {"vendor": "Acme'),
+        finishReason: { unified: "length", raw: undefined },
+      }),
+    });
+    await expect(
+      extract(source, Invoice, model, { attempts: 1 }),
+    ).rejects.toThrow(
+      /after 1 attempt: The answer was cut off at 4000 tokens\./,
+    );
+  });
+
+  it("keys confidence by field and lists the fields under the threshold", async () => {
+    const result = await extract(source, Invoice, scripted(good));
+    expect(result.confidence).toMatchObject({
+      vendor: 0.95,
+      total: 0.9,
+      dueDate: 0.5,
+    });
+    expect(Object.keys(result.confidence)).toEqual(Object.keys(invoice));
+    expect(result.review).toEqual(["dueDate"]);
+    expect(result.attempts).toBe(1);
+
+    const strict = await extract(source, Invoice, scripted(good), {
+      threshold: 0.92,
+    });
+    expect(strict.review).toEqual([
+      "dueDate",
+      "subtotal",
+      "tax",
+      "total",
+      "terms",
+    ]);
+  });
+
+  it("scores 0 a field the model gave no confidence for, so it's checked", async () => {
+    const partial = JSON.stringify({
+      data: invoice,
+      confidence: scores(1, "vendor"),
+    });
+    const result = await extract(source, Invoice, scripted(partial));
+    expect(result.confidence.vendor).toBe(1);
+    expect(result.confidence.total).toBe(0);
+    expect(result.review).not.toContain("vendor");
+    expect(result.review).toContain("total");
+  });
+});
+
+describe("content", () => {
+  it("sends a page's text as a text part", async () => {
+    const parts = await content(
+      { kind: "url", url: "https://example.com/invoice" },
+      {
+        fetch: async () =>
+          new Response(
+            "<html><body><h1>Invoice INV-4411</h1><script>x()</script><p>Total $1,250</p></body></html>",
+            { headers: { "content-type": "text/html" } },
+          ),
+      },
+    );
+    expect(parts).toHaveLength(1);
+    expect(parts[0].type).toBe("text");
+    const text = (parts[0] as { text: string }).text;
+    expect(text).toContain("Invoice INV-4411");
+    expect(text).toContain("Total $1,250");
+    expect(text).not.toContain("<");
+    expect(text).not.toContain("x()");
+  });
+
+  it("sends a PDF's bytes as a file part", async () => {
+    const data = new TextEncoder().encode("%PDF-1.7");
+    const model = scripted(good);
+    await extract(
+      { kind: "file", data, mediaType: "application/pdf" },
+      Invoice,
+      model,
+    );
+    const user = model.doGenerateCalls[0].prompt.find(
+      (message) => message.role === "user",
+    );
+    expect(user?.content).toEqual([
+      expect.objectContaining({
+        type: "file",
+        mediaType: "application/pdf",
+        data: { type: "data", data },
+      }),
+    ]);
+  });
+
+  it(`cuts text at ${maxTextChars} characters, and says so`, async () => {
+    const parts = await content({
+      kind: "text",
+      text: "a".repeat(maxTextChars + 10),
+    });
+    const text = (parts[0] as { text: string }).text;
+    expect(text.startsWith("a".repeat(maxTextChars) + "\n")).toBe(true);
+    expect(text).toContain("cut short");
+  });
+});
+
+describe("fromPath", () => {
+  let dir: string;
+  const write = async (name: string, data: string | Uint8Array) => {
+    const file = path.join(dir, name);
+    await writeFile(file, data);
+    return file;
+  };
+
+  beforeAll(async () => {
+    dir = await mkdtemp(path.join(tmpdir(), "extract-"));
+  });
+  afterAll(() => rm(dir, { recursive: true, force: true }));
+
+  it.each([
+    ["doc.pdf", "application/pdf"],
+    ["scan.png", "image/png"],
+    ["scan.jpg", "image/jpeg"],
+    ["scan.JPEG", "image/jpeg"],
+    ["scan.webp", "image/webp"],
+  ])("reads %s as a %s file", async (name, mediaType) => {
+    const file = await write(name, new Uint8Array([1, 2, 3]));
+    expect(await fromPath(file)).toEqual({
+      kind: "file",
+      data: Buffer.from([1, 2, 3]),
+      mediaType,
+    });
+  });
+
+  it("reads .html as the page's text", async () => {
+    const file = await write(
+      "page.html",
+      "<p>Dear team,</p><style>p{}</style><p>Thanks</p>",
+    );
+    const source = await fromPath(file);
+    expect(source.kind).toBe("text");
+    const text = (source as { text: string }).text;
+    expect(text).toContain("Dear team,");
+    expect(text).not.toContain("<p>");
+    expect(text).not.toContain("p{}");
+  });
+
+  it("reads anything else as text", async () => {
+    const file = await write("email.txt", "Subject: <broken chairs>");
+    expect(await fromPath(file)).toEqual({
+      kind: "text",
+      text: "Subject: <broken chairs>",
+    });
+  });
+
+  it(`refuses a file over ${maxFileBytes / 1024 / 1024} MB`, async () => {
+    const file = await write("big.pdf", new Uint8Array(maxFileBytes + 1));
+    await expect(fromPath(file)).rejects.toThrow(/over the 10 MB limit/);
+  });
+});
