@@ -165,6 +165,13 @@ describe("schemas", () => {
     });
   });
 
+  it("takes an invoice line that doesn't say what was sold", () => {
+    const line = { description: null, quantity: 1, unitPrice: 50, amount: 50 };
+    expect(
+      schemas.invoice.safeParse({ ...samples.invoice, lines: [line] }).success,
+    ).toBe(true);
+  });
+
   it("calls an email that went wrong a complaint, even when it asks for a fix", () => {
     const intent = (z.toJSONSchema(Email) as JsonSchema).properties!.intent;
     expect(intent.description).toContain("something went wrong");

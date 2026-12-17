@@ -139,6 +139,22 @@ describe("extract", () => {
     );
   });
 
+  it("sends back an answer that scores one field twice", async () => {
+    const twice = JSON.stringify({
+      data: invoice,
+      confidence: [...scores(0.3, "total"), ...scores(0.95, "total")],
+    });
+    const model = scripted(twice, good);
+    const result = await extract(source, Invoice, model);
+    expect(model.doGenerateCalls).toHaveLength(2);
+    const prompt = model.doGenerateCalls[1].prompt;
+    const said = (
+      prompt[prompt.length - 1].content as Array<{ text: string }>
+    )[0].text;
+    expect(said).toContain("one confidence entry");
+    expect(result.attempts).toBe(2);
+  });
+
   it("keys confidence by field and lists the fields under the threshold", async () => {
     const result = await extract(source, Invoice, scripted(good));
     expect(result.confidence).toMatchObject({

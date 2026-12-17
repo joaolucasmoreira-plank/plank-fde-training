@@ -60,7 +60,7 @@ export const Invoice = z
     lines: z
       .array(
         z.object({
-          description: z.string().describe("What was sold or done."),
+          description: text("What was sold or done."),
           quantity: z
             .number()
             .nullable()
