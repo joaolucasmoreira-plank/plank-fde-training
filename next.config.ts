@@ -32,6 +32,8 @@ const nextConfig: NextConfig = {
     "/knowledge/**": ["./content/knowledge/**/*.md"],
     // Attaching a recording runs ffmpeg, which tracing can't see.
     "/requests/*": ["./node_modules/ffmpeg-static/ffmpeg"],
+    // So does transcribing a voice line clip.
+    "/api/transcribe": ["./node_modules/ffmpeg-static/ffmpeg"],
   },
   turbopack: {
     rules: {

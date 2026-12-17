@@ -28,7 +28,7 @@ describe("/voice", () => {
 
     expect(requireUser).toHaveBeenLastCalledWith("/voice");
     expect(markup).toContain("Voice line</h1>");
-    expect(markup).toContain("You can talk over it.");
+    expect(markup).toContain("Interrupt cuts it off.");
     expect(markup).toContain("data-voice-line");
   });
 

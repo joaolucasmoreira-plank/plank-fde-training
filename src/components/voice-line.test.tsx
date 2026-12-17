@@ -4,6 +4,35 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { sorry, VoiceLine } from "@/components/voice-line";
+import type { Listener } from "@/lib/recorder";
+
+// The microphone is a fake each test drives; src/lib/recorder.test.ts tests
+// when an utterance ends.
+const microphone = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/recorder", () => ({ microphone }));
+
+/** A stand-in for the browser's microphone; the test says what it records. */
+function fakeMicrophone() {
+  let onClip: (audio: Blob) => void = () => {};
+  let onBlocked = () => {};
+  return {
+    start: vi.fn<Listener["start"]>((clip, blocked) => {
+      onClip = clip;
+      onBlocked = blocked;
+    }),
+    listen: vi.fn(),
+    pause: vi.fn(),
+    stop: vi.fn(),
+    /** One utterance ends, recorded as `audio`. */
+    clip(audio = new Blob(["sound"], { type: "audio/webm" })) {
+      act(() => onClip(audio));
+    },
+    block() {
+      act(() => onBlocked());
+    },
+  };
+}
+let ears: ReturnType<typeof fakeMicrophone>;
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean;
@@ -28,10 +57,13 @@ let host: HTMLElement;
 
 beforeEach(() => {
   vi.stubGlobal("fetch", fetch);
+  ears = fakeMicrophone();
+  microphone.mockReset();
+  microphone.mockReturnValue(ears);
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
-  act(() => root.render(<VoiceLine />));
+  act(() => root.render(<VoiceLine canHear />));
 });
 
 afterEach(() => {
@@ -167,38 +199,32 @@ describe("VoiceLine, typed", () => {
     expect(fetch).toHaveBeenCalledOnce();
   });
 
-  it("says the browser can't listen when it has no speech recognizer", async () => {
+  it("says the browser can't listen when it has no microphone", async () => {
+    microphone.mockReturnValue(null);
     await act(async () => button("Start the call").click());
 
     expect(status()).toBe("Listening");
     expect(host.textContent).toContain("type what happened instead");
   });
+
+  it("doesn't open the microphone when there's no transcriber", async () => {
+    act(() => root.render(<VoiceLine canHear={false} />));
+    await act(async () => button("Start the call").click());
+
+    expect(microphone).not.toHaveBeenCalled();
+    expect(host.textContent).toContain("type what happened instead");
+    reply(200, { say: question, request: null });
+    await say("The badge printer is out of labels.");
+    await settle();
+    expect(transcript().at(-1)).toBe(question);
+  });
 });
 
-/** A stand-in for the browser's recognizer; the test says what it hears. */
-class FakeRecognition {
-  static last: FakeRecognition;
-  continuous = false;
-  interimResults = false;
-  onresult:
-    ((event: { resultIndex: number; results: unknown }) => void) | null = null;
-  onerror: ((event: { error: string }) => void) | null = null;
-  onend: (() => void) | null = null;
-  start = vi.fn();
-  abort = vi.fn();
-  constructor() {
-    FakeRecognition.last = this;
-  }
-  hear(transcript: string, isFinal: boolean) {
-    this.hearAll([[transcript, isFinal]]);
-  }
-  /** One event with several results, as when a sentence ends and the next starts. */
-  hearAll(changed: [string, boolean][]) {
-    const results = changed.map(([transcript, isFinal]) =>
-      Object.assign([{ transcript }], { isFinal }),
-    );
-    act(() => this.onresult?.({ resultIndex: 0, results }));
-  }
+/** A reply to /api/transcribe the test resolves itself. */
+function heldTranscript() {
+  let resolve!: (response: Response) => void;
+  fetch.mockReturnValueOnce(new Promise((done) => (resolve = done)));
+  return (text: string) => act(async () => resolve(Response.json({ text })));
 }
 
 describe("VoiceLine, spoken", () => {
@@ -207,7 +233,6 @@ describe("VoiceLine, spoken", () => {
   let utterance: { onend?: () => void; onerror?: () => void };
 
   beforeEach(() => {
-    vi.stubGlobal("SpeechRecognition", FakeRecognition);
     vi.stubGlobal("speechSynthesis", { speak, cancel });
     vi.stubGlobal(
       "SpeechSynthesisUtterance",
@@ -224,115 +249,173 @@ describe("VoiceLine, spoken", () => {
     cancel.mockReset();
   });
 
-  it("listens with a moving waveform, speaks WorkBot's line, and stops when cut off", async () => {
+  /** Starts the call and says `text`, transcribed as it was said; `then` is WorkBot's answer. */
+  async function speakUp(text: string, then?: [number, unknown]) {
+    await act(async () => button("Start the call").click());
+    reply(200, { text });
+    if (then) reply(...then);
+    ears.clip();
+    await settle();
+  }
+
+  it("records while listening, shows it's transcribing, then takes the transcript as a turn", async () => {
     await act(async () => button("Start the call").click());
 
-    const recognition = FakeRecognition.last;
-    expect(recognition.start).toHaveBeenCalled();
-    expect(recognition.continuous).toBe(true);
-    expect(recognition.interimResults).toBe(true);
+    expect(ears.start).toHaveBeenCalledOnce();
+    expect(ears.listen).toHaveBeenCalled();
     expect(status()).toBe("Listening");
     expect(host.querySelector('[data-moving="true"]')).not.toBeNull();
 
-    recognition.hear("The badge printer", false);
-    expect(transcript()).toEqual(["The badge printer"]);
+    const transcribed = heldTranscript();
+    const audio = new Blob(["sound"], { type: "audio/webm" });
+    ears.clip(audio);
 
-    reply(200, { say: question, request: null });
-    recognition.hear("The badge printer is out of labels.", true);
-    await settle();
-
-    expect(status()).toBe("Speaking");
-    expect(speak).toHaveBeenCalledWith(
-      expect.objectContaining({ text: question }),
-    );
+    const [url, init] = fetch.mock.lastCall!;
+    expect(url).toBe("/api/transcribe");
+    expect(init?.method).toBe("POST");
+    expect((init?.body as FormData).get("audio")).toBeInstanceOf(Blob);
+    expect(transcript()).toEqual(["Transcribing…"]);
+    expect(ears.pause).toHaveBeenCalled();
     expect(host.querySelector('[data-moving="true"]')).toBeNull();
 
-    // The caller cuts in: the line is cancelled, and cancelling fires `error`,
-    // which mustn't move the call on a second time.
-    recognition.hear("Yes", false);
-    expect(cancel).toHaveBeenCalled();
-    expect(status()).toBe("Listening");
-    await act(async () => utterance.onerror?.());
-    expect(status()).toBe("Listening");
-    expect(transcript().at(-1)).toBe("Yes");
-  });
-
-  it("listens again when the recognizer stops after a pause, until the call ends", async () => {
-    await act(async () => button("Start the call").click());
-    const recognition = FakeRecognition.last;
-
-    act(() => recognition.onend?.());
-    expect(recognition.start).toHaveBeenCalledTimes(2);
-
-    await act(async () => button("Hang up").click());
-    expect(recognition.abort).toHaveBeenCalled();
-    act(() => recognition.onend?.());
-    expect(recognition.start).toHaveBeenCalledTimes(2);
-    expect(status()).toBe("Not in a call");
-  });
-
-  it("moves on when the line ends", async () => {
-    await act(async () => button("Start the call").click());
     reply(200, { say: question, request: null });
-    FakeRecognition.last.hear("The badge printer is out of labels.", true);
+    await transcribed("The badge printer is out of labels.");
     await settle();
-
-    await act(async () => utterance.onend?.());
-
-    expect(status()).toBe("Listening");
-  });
-
-  it("stops listening on an error a restart can't fix, but not on a pause", async () => {
-    await act(async () => button("Start the call").click());
-    const recognition = FakeRecognition.last;
-
-    act(() => recognition.onerror?.({ error: "no-speech" }));
-    act(() => recognition.onend?.());
-    expect(recognition.start).toHaveBeenCalledTimes(2);
-    expect(host.textContent).not.toContain("type what happened instead");
-
-    act(() => recognition.onerror?.({ error: "audio-capture" }));
-    act(() => recognition.onend?.());
-    expect(recognition.start).toHaveBeenCalledTimes(2);
-    expect(host.textContent).toContain("type what happened instead");
-    expect(host.querySelector('[data-moving="true"]')).toBeNull();
-  });
-
-  it("ends the call, sending nothing, when the caller talks over the filing line", async () => {
-    await act(async () => button("Start the call").click());
-    reply(201, { say: filing, request });
-    FakeRecognition.last.hear("The badge printer is out of labels.", true);
-    await settle();
-    expect(status()).toBe("Speaking");
-
-    FakeRecognition.last.hear("Thanks, bye.", true);
-    await settle();
-
-    expect(fetch).toHaveBeenCalledOnce();
-    expect(cancel).toHaveBeenCalled();
-    expect(status()).toBe("Not in a call");
-    expect(host.textContent).toContain("Filed with the operations team");
-  });
-
-  it("keeps a finished sentence when the next one starts in the same event", async () => {
-    await act(async () => button("Start the call").click());
-    fetch.mockReturnValueOnce(new Promise(() => {}));
-
-    FakeRecognition.last.hearAll([
-      ["The badge printer is out of labels.", true],
-      ["And", false],
-    ]);
 
     expect(sent()).toEqual([
       { speaker: "caller", text: "The badge printer is out of labels." },
     ]);
+    expect(status()).toBe("Speaking");
+    expect(speak).toHaveBeenCalledWith(
+      expect.objectContaining({ text: question }),
+    );
+    expect(transcript()).toEqual([
+      "The badge printer is out of labels.",
+      question,
+    ]);
+  });
+
+  it("doesn't record while WorkBot thinks or speaks, and records again when its line ends", async () => {
+    await act(async () => button("Start the call").click());
+    reply(200, { text: "The badge printer is out of labels." });
+    reply(200, { say: question, request: null });
+    ears.listen.mockClear();
+    ears.clip();
+    await settle();
+
+    expect(status()).toBe("Speaking");
+    expect(ears.listen).not.toHaveBeenCalled();
+    expect(ears.pause).toHaveBeenCalled();
+
+    await act(async () => utterance.onend?.());
+
+    expect(status()).toBe("Listening");
+    expect(ears.listen).toHaveBeenCalledOnce();
+  });
+
+  it("listens again, adding no turn, when nothing was made out", async () => {
+    await speakUp("");
+
+    expect(transcript()).toEqual([]);
+    expect(status()).toBe("Listening");
+    expect(ears.listen).toHaveBeenCalledTimes(2);
+    expect(fetch).toHaveBeenCalledOnce();
+  });
+
+  it("says it couldn't make it out when transcription fails, and listens again", async () => {
+    await act(async () => button("Start the call").click());
+    reply(503, { error: "The transcriber didn't answer" });
+    ears.clip();
+    await settle();
+
+    expect(host.textContent).toContain("Couldn't make that out");
+    expect(transcript()).toEqual([]);
+    expect(status()).toBe("Listening");
+    expect(ears.listen).toHaveBeenCalledTimes(2);
+
+    reply(200, { text: "The badge printer is out of labels." });
+    fetch.mockReturnValueOnce(new Promise(() => {}));
+    ears.clip();
+    await settle();
+    expect(host.textContent).not.toContain("Couldn't make that out");
+  });
+
+  it("stops WorkBot's line and listens again when the caller presses Interrupt", async () => {
+    await speakUp("The badge printer is out of labels.", [
+      200,
+      { say: question, request: null },
+    ]);
+    expect(status()).toBe("Speaking");
+    ears.listen.mockClear();
+
+    await act(async () => button("Interrupt").click());
+
+    expect(cancel).toHaveBeenCalled();
+    expect(status()).toBe("Listening");
+    expect(ears.listen).toHaveBeenCalledOnce();
+    // Cancelling fires `error`, which mustn't move the call on a second time.
+    await act(async () => utterance.onerror?.());
+    expect(status()).toBe("Listening");
+    expect(() => button("Interrupt")).toThrow();
+  });
+
+  it("ends the call when the caller interrupts the filing line", async () => {
+    await speakUp("The badge printer is out of labels.", [
+      201,
+      { say: filing, request },
+    ]);
+    expect(status()).toBe("Speaking");
+
+    await act(async () => button("Interrupt").click());
+
+    expect(cancel).toHaveBeenCalled();
+    expect(ears.stop).toHaveBeenCalled();
+    expect(status()).toBe("Not in a call");
+    expect(host.textContent).toContain("Filed with the operations team");
+  });
+
+  it("closes the microphone and drops the transcription on hang-up", async () => {
+    await act(async () => button("Start the call").click());
+    const transcribed = heldTranscript();
+    ears.clip();
+    const signal = fetch.mock.lastCall![1]!.signal!;
+
+    await act(async () => button("Hang up").click());
+
+    expect(ears.stop).toHaveBeenCalled();
+    expect(signal.aborted).toBe(true);
+    expect(transcript()).toEqual([]);
+    await transcribed("The badge printer is out of labels.");
+    await settle();
+    expect(transcript()).toEqual([]);
+    expect(status()).toBe("Not in a call");
+  });
+
+  it("drops the clip being transcribed when the caller types instead", async () => {
+    await act(async () => button("Start the call").click());
+    const transcribed = heldTranscript();
+    ears.clip();
+    const signal = fetch.mock.lastCall![1]!.signal!;
+
+    reply(200, { say: question, request: null });
+    await say("The badge printer is out of labels.");
+    await settle();
+    await transcribed("Something else entirely.");
+    await settle();
+
+    expect(signal.aborted).toBe(true);
+    expect(sent()).toEqual([
+      { speaker: "caller", text: "The badge printer is out of labels." },
+    ]);
+    expect(transcript()).not.toContain("Something else entirely.");
+    expect(transcript()).not.toContain("Transcribing…");
   });
 
   it("keeps typed words in the field while WorkBot says its last line", async () => {
-    await act(async () => button("Start the call").click());
-    reply(201, { say: filing, request });
-    FakeRecognition.last.hear("The badge printer is out of labels.", true);
-    await settle();
+    await speakUp("The badge printer is out of labels.", [
+      201,
+      { say: filing, request },
+    ]);
     expect(status()).toBe("Speaking");
 
     const field = fill("And the ink");
@@ -340,14 +423,17 @@ describe("VoiceLine, spoken", () => {
 
     expect(field.value).toBe("And the ink");
     expect(status()).toBe("Speaking");
-    expect(fetch).toHaveBeenCalledOnce();
+    expect(fetch).toHaveBeenCalledTimes(2);
   });
 
   it("sends at most 1,000 characters of what it hears", async () => {
-    await act(async () => button("Start the call").click());
+    fetch.mockReturnValueOnce(
+      Promise.resolve(Response.json({ text: "a".repeat(1200) })),
+    );
     fetch.mockReturnValueOnce(new Promise(() => {}));
-
-    FakeRecognition.last.hear("a".repeat(1200), true);
+    await act(async () => button("Start the call").click());
+    ears.clip();
+    await settle();
 
     expect(sent()[0].text).toHaveLength(1000);
   });
@@ -355,9 +441,10 @@ describe("VoiceLine, spoken", () => {
   it("says the microphone is off when the browser refuses it, and still takes typing", async () => {
     await act(async () => button("Start the call").click());
 
-    act(() => FakeRecognition.last.onerror?.({ error: "not-allowed" }));
+    ears.block();
 
     expect(host.textContent).toContain("type what happened instead");
+    expect(host.querySelector('[data-moving="true"]')).toBeNull();
     reply(200, { say: question, request: null });
     await say("The badge printer is out of labels.");
     await settle();

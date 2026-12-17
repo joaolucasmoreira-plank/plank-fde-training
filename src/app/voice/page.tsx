@@ -3,6 +3,7 @@ import { Suspense } from "react";
 
 import { VoiceLine } from "@/components/voice-line";
 import { requireUser } from "@/lib/auth";
+import { transcriptionAvailable } from "@/lib/transcribe";
 
 export const metadata: Metadata = {
   title: "Voice line",
@@ -13,7 +14,7 @@ export const metadata: Metadata = {
 /** The call, once the person is signed in: each turn costs a model call. */
 async function SignedInVoiceLine() {
   await requireUser("/voice");
-  return <VoiceLine />;
+  return <VoiceLine canHear={transcriptionAvailable()} />;
 }
 
 export default function VoicePage() {
@@ -23,7 +24,7 @@ export default function VoicePage() {
         <h1 className="text-2xl font-semibold tracking-tight">Voice line</h1>
         <p className="text-sm text-muted-foreground">
           Say what happened. WorkBot asks what it needs to know, files the
-          request, and tells you where it went. You can talk over it.
+          request, and tells you where it went. Interrupt cuts it off.
         </p>
       </div>
 
