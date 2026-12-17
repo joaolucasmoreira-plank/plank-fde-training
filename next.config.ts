@@ -22,11 +22,14 @@ const nextConfig: NextConfig = {
   },
   // src/lib/policies.ts reads these files at runtime, e.g. to 404 an unknown
   // /policies/<slug>, so ship them with those routes. The web chat's knowledge
-  // tools (src/lib/knowledge-tools.ts) read the whole knowledge base.
+  // tools (src/lib/knowledge-tools.ts) and the /knowledge pages read the
+  // whole knowledge base.
   outputFileTracingIncludes: {
     "/policies": ["./content/knowledge/policies/*.md"],
     "/policies/*": ["./content/knowledge/policies/*.md"],
     "/api/chat": ["./content/knowledge/**/*.md"],
+    "/knowledge": ["./content/knowledge/**/*.md"],
+    "/knowledge/**": ["./content/knowledge/**/*.md"],
     // Attaching a recording runs ffmpeg, which tracing can't see.
     "/requests/*": ["./node_modules/ffmpeg-static/ffmpeg"],
   },
