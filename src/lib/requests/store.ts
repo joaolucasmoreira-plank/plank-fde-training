@@ -94,6 +94,22 @@ export async function listRequests(): Promise<WorkRequest[]> {
   return rows.map(toRequest);
 }
 
+/** The open requests created before `cutoff`, oldest first, at most `limit`. */
+export async function openSince(
+  cutoff: Date,
+  limit = 100,
+): Promise<WorkRequest[]> {
+  const status: Status = "open";
+  const rows = await query(
+    `select ${columns} from requests
+     where status = $1 and created_at < $2
+     order by created_at, seq
+     limit $3`,
+    [status, cutoff.toISOString(), limit],
+  );
+  return rows.map(toRequest);
+}
+
 /**
  * Deletes the request with this id for good and returns it as it was, or
  * undefined if there is none.

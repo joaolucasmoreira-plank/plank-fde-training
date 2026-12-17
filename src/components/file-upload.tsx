@@ -47,13 +47,15 @@ const idle: UploadState = {};
 /**
  * A button that opens the file picker, and choosing a file submits it to
  * `action` under `name`. A file over 4 MB is refused here, before it is
- * sent, since the server can't take it.
+ * sent, since the server can't take it. With `multiple`, it takes up to that
+ * many files at once, 4 MB in all.
  */
 export function FileUpload({
   action,
   name,
   accept,
   align = "end",
+  multiple,
   ...labels
 }: Labels & {
   action: (previous: UploadState, formData: FormData) => Promise<UploadState>;
@@ -63,18 +65,28 @@ export function FileUpload({
   accept: string;
   /** Which side the button and its message sit on. */
   align?: "start" | "end";
+  /** The most files one upload takes; without it, the picker takes one. */
+  multiple?: number;
 }) {
   const [state, formAction] = useActionState(action, idle);
-  const [tooBig, setTooBig] = useState(false);
+  const [refusal, setRefusal] = useState<string>();
   const form = useRef<HTMLFormElement>(null);
   const input = useRef<HTMLInputElement>(null);
 
   function picked(event: React.ChangeEvent<HTMLInputElement>) {
-    const file = event.target.files?.[0];
-    if (!file) return;
-    const over = file.size > maxUploadBytes;
-    setTooBig(over);
-    if (over) {
+    const files = [...(event.target.files ?? [])];
+    if (files.length === 0) return;
+    const size = files.reduce((total, file) => total + file.size, 0);
+    const reason =
+      multiple && files.length > multiple
+        ? `Choose at most ${multiple} files at a time.`
+        : size <= maxUploadBytes
+          ? undefined
+          : multiple
+            ? "These files come to over 4 MB. Choose fewer."
+            : "That file is over 4 MB. Choose a smaller one.";
+    setRefusal(reason);
+    if (reason) {
       event.target.value = "";
       return;
     }
@@ -95,12 +107,13 @@ export function FileUpload({
         type="file"
         name={name}
         accept={accept}
+        multiple={multiple !== undefined}
         hidden
         onChange={picked}
       />
       <PickButton {...labels} onPick={() => input.current?.click()} />
       <p aria-live="polite" className="text-sm text-destructive empty:hidden">
-        {tooBig ? "That file is over 4 MB. Choose a smaller one." : state.error}
+        {refusal ?? state.error}
       </p>
     </form>
   );

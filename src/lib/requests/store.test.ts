@@ -9,6 +9,7 @@ import {
   deleteRequest,
   getRequest,
   listRequests,
+  openSince,
   updateRequest,
   updateRequestStatus,
 } from "./store";
@@ -169,6 +170,33 @@ describe("listRequests", () => {
     const reloaded = await import("./store");
 
     expect(await reloaded.listRequests()).toEqual([request]);
+  });
+});
+
+describe("openSince", () => {
+  it("finds the requests open since before a time, oldest first, at most `limit`", async () => {
+    const ago = async (title: string, days: number) => {
+      const request = await createRequest({ ...valid, title });
+      await query(
+        `update requests set created_at = now() - make_interval(days => $2) where id = $1`,
+        [request.id, days],
+      );
+      return request;
+    };
+    await ago("Old", 8);
+    await ago("Older", 9);
+    await ago("Fresh", 2);
+    const done = await ago("Done", 10);
+    await updateRequestStatus(done.id, "done");
+
+    const cutoff = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
+    expect((await openSince(cutoff)).map(({ title }) => title)).toEqual([
+      "Older",
+      "Old",
+    ]);
+    expect((await openSince(cutoff, 1)).map(({ title }) => title)).toEqual([
+      "Older",
+    ]);
   });
 });
 

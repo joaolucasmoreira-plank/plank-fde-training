@@ -1,7 +1,7 @@
 import { Badge } from "@/components/ui/badge";
 
 /** "dueDate" as "Due date". */
-function labelOf(field: string): string {
+export function labelOf(field: string): string {
   const words = field.replace(/([A-Z])/g, " $1").toLowerCase();
   return words[0].toUpperCase() + words.slice(1);
 }
@@ -10,7 +10,7 @@ function labelOf(field: string): string {
  * A value on one line: numbers grouped as 1,551.35 at the precision they were
  * read, objects as "Key: value, …".
  */
-function inline(value: unknown): string {
+export function inline(value: unknown): string {
   if (value === null || value === undefined) return "Not given";
   if (typeof value === "number") {
     return value.toLocaleString("en-US", { maximumFractionDigits: 20 });
