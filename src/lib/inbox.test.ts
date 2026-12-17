@@ -139,6 +139,18 @@ describe("reading the inbox", () => {
     expect((await listInbox(1)).map((item) => item.id)).toEqual([second.id]);
   });
 
+  it("keeps every item waiting for a review past the limit", async () => {
+    const waiting = await upload("waiting.pdf");
+    await updateItem(waiting.id, { status: "awaiting_review" });
+    await upload("old.pdf");
+    const newest = await upload("newest.pdf");
+
+    expect((await listInbox(1)).map((item) => item.id)).toEqual([
+      newest.id,
+      waiting.id,
+    ]);
+  });
+
   it("finds the items waiting for a reviewer since before a time, oldest first", async () => {
     const old = await upload("old.pdf");
     const older = await upload("older.pdf");

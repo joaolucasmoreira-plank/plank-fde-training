@@ -4,7 +4,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { query } from "@/lib/db";
 import { receive, updateItem } from "@/lib/inbox";
 import { listNotifications } from "@/lib/notify";
-import { createRequest, updateRequestStatus } from "@/lib/requests/store";
+import {
+  createRequest,
+  updateRequest,
+  updateRequestStatus,
+} from "@/lib/requests/store";
 
 import { reminders } from "./reminders";
 
@@ -114,6 +118,55 @@ describe("reminders", () => {
     expect(result).toEqual({ reminded: 1, checkedIn: 1 });
     expect(first).toHaveLength(3);
     expect(await listNotifications()).toEqual(first);
+  });
+
+  it("skips what has moved on since the run found it, and uses a request's current team", async () => {
+    const decided = await waiting("decided.pdf", 25);
+    const closed = await request("Order chairs", 8);
+    const moved = await request("Replace the office printer", 8);
+    // The lists find-waiting and find-stale saved, before anything changed.
+    const steps = [
+      {
+        id: "find-waiting",
+        handler: () => ({
+          today: "2026-12-17",
+          items: [{ id: decided.id, name: "decided.pdf" }],
+        }),
+      },
+      {
+        id: "find-stale",
+        handler: () => ({
+          today: "2026-12-17",
+          requests: [closed, moved].map(({ id, title, team }) => ({
+            id,
+            title,
+            team,
+            since: "2026-12-09",
+          })),
+        }),
+      },
+    ];
+    await updateItem(decided.id, { status: "stored" });
+    await updateRequestStatus(closed.id, "done");
+    await updateRequest(moved.id, { ...moved, team: "people" });
+
+    const { result, error, ctx } = await new InngestTestEngine({
+      function: reminders,
+      events: [{ name: "reminders/requested", data: {} }],
+      steps,
+    }).execute();
+
+    expect(error).toBeUndefined();
+    const ran = vi.mocked(ctx.step.run).mock.calls.map(([id]) => id);
+    expect(ran).toContain(`remind-${decided.id}`);
+    expect(ran).toContain(`check-in-${closed.id}`);
+    expect(result).toEqual({ reminded: 0, checkedIn: 1 });
+    expect(await listNotifications()).toEqual([
+      expect.objectContaining({
+        recipient: "team:people",
+        link: `/requests/${moved.id}`,
+      }),
+    ]);
   });
 
   it("does nothing when nothing is late", async () => {

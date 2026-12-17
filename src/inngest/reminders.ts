@@ -1,9 +1,9 @@
 import { cron } from "inngest";
 
 import { config } from "@/lib/config";
-import { waitingSince } from "@/lib/inbox";
+import { getItem, waitingSince } from "@/lib/inbox";
 import { notify } from "@/lib/notify";
-import { openSince } from "@/lib/requests/store";
+import { getRequest, openSince } from "@/lib/requests/store";
 
 import { inngest } from "./client";
 import { remindersRequested } from "./events";
@@ -34,8 +34,13 @@ export const reminders = inngest.createFunction(
       };
     });
 
+    let reminded = 0;
     for (const item of waiting.items) {
-      await step.run(`remind-${item.id}`, async () => {
+      const sent = await step.run(`remind-${item.id}`, async () => {
+        // A decision may have come since find-waiting saved its list.
+        if ((await getItem(item.id))?.status !== "awaiting_review") {
+          return false;
+        }
         for (const admin of config.adminEmails) {
           await notify(
             admin,
@@ -44,7 +49,9 @@ export const reminders = inngest.createFunction(
             `${item.id}:remind:${waiting.today}:${admin}`,
           );
         }
+        return true;
       });
+      if (sent) reminded++;
     }
 
     const stale = await step.run("find-stale", async () => {
@@ -61,20 +68,23 @@ export const reminders = inngest.createFunction(
       };
     });
 
-    for (const request of stale.requests) {
-      await step.run(`check-in-${request.id}`, async () => {
+    let checkedIn = 0;
+    for (const { id, since } of stale.requests) {
+      const sent = await step.run(`check-in-${id}`, async () => {
+        // The request may have been closed, deleted or moved since find-stale.
+        const request = await getRequest(id);
+        if (request?.status !== "open") return false;
         await notify(
           `team:${request.team}`,
-          `"${request.title}" has been open since ${request.since}. Is it still needed?`,
-          `/requests/${request.id}`,
-          `${request.id}:check-in:${stale.today}`,
+          `"${request.title}" has been open since ${since}. Is it still needed?`,
+          `/requests/${id}`,
+          `${id}:check-in:${stale.today}`,
         );
+        return true;
       });
+      if (sent) checkedIn++;
     }
 
-    return {
-      reminded: waiting.items.length,
-      checkedIn: stale.requests.length,
-    };
+    return { reminded, checkedIn };
   },
 );

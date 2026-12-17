@@ -75,7 +75,8 @@ describe("Inbox", () => {
     await item("waiting.pdf", {
       status: "awaiting_review",
       kind: "invoice",
-      review: ["total", "due_date"],
+      data: { total: 2592, dueDate: null },
+      review: ["total", "dueDate"],
     });
     await item("filed.pdf", {
       status: "stored",
@@ -90,7 +91,8 @@ describe("Inbox", () => {
     const waiting = row(markup, "waiting.pdf")!;
     expect(waiting).toContain("Invoice");
     expect(waiting).toContain("Needs review");
-    expect(waiting).toContain("total, due_date");
+    expect(waiting).toContain("Total:</span> 2,592");
+    expect(waiting).toContain("Due date:</span> Not given");
     expect(waiting).toContain(">Approve<");
     expect(waiting).toContain(">Reject<");
     const stored = markup

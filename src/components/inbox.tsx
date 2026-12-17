@@ -2,6 +2,7 @@ import { FileText } from "lucide-react";
 import Link from "next/link";
 import { connection } from "next/server";
 
+import { inline, labelOf } from "@/components/document-fields";
 import { FileUpload } from "@/components/file-upload";
 import {
   InboxRefresh,
@@ -19,11 +20,26 @@ import {
 } from "@/components/ui/table";
 import { requireAdmin } from "@/lib/auth";
 import type { Kind } from "@/lib/document-model";
-import { listInbox } from "@/lib/inbox";
+import { listInbox, type InboxItem } from "@/lib/inbox";
 import { uploadDocuments } from "@/lib/inbox-actions";
 import type { InboxStatus } from "@/lib/inbox-options";
 import { latestNotifications } from "@/lib/notify";
 import { maxInboxFiles } from "@/lib/upload";
+
+/** The fields to check, each with the value WorkBot read, so a reviewer can judge it. */
+function ToCheck({ item }: { item: InboxItem }) {
+  if (!item.review?.length) return "—";
+  return (
+    <ul className="space-y-0.5">
+      {item.review.map((field) => (
+        <li key={field} className="break-words">
+          <span className="text-muted-foreground">{labelOf(field)}:</span>{" "}
+          {inline(item.data?.[field])}
+        </li>
+      ))}
+    </ul>
+  );
+}
 
 /** Each status's label and badge colours. */
 export const inboxStatusDisplay: Record<
@@ -161,11 +177,11 @@ export async function Inbox() {
                   <TableCell className="whitespace-normal">
                     {item.status === "awaiting_review" ? (
                       <div className="flex flex-wrap items-start justify-between gap-2">
-                        <span>{item.review?.join(", ")}</span>
+                        <ToCheck item={item} />
                         <ReviewButtons id={item.id} />
                       </div>
                     ) : (
-                      item.review?.join(", ") || "—"
+                      <ToCheck item={item} />
                     )}
                   </TableCell>
                   <TableCell className="text-right text-muted-foreground tabular-nums">

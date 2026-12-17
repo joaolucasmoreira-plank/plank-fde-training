@@ -142,11 +142,18 @@ export async function updateItem(
   return InboxItem.parse(row);
 }
 
-/** The newest items, newest first, at most `limit`. */
+/**
+ * The newest items, at most `limit`, and every item waiting for a review,
+ * however old, so one can't drop off the page that reviews it. Newest first.
+ */
 export async function listInbox(limit = 100): Promise<InboxItem[]> {
+  const status: InboxStatus = "awaiting_review";
   const rows = await query(
-    `select ${columns} from inbox order by created_at desc, seq desc limit $1`,
-    [limit],
+    `select ${columns} from inbox
+     where status = $2
+        or id in (select id from inbox order by created_at desc, seq desc limit $1)
+     order by created_at desc, seq desc`,
+    [limit, status],
   );
   return rows.map((row) => InboxItem.parse(row));
 }
