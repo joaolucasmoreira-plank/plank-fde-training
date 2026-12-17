@@ -1,7 +1,9 @@
 // Extracts a typed record from a document: the record, each field's
 // confidence and the fields to check, then the run's tokens and dollars.
 //
-//   pnpm extract <file or url> --as invoice|email|letter|job
+//   pnpm extract <file or url> [--as invoice|email|letter|job]
+//
+// Without --as, the model tells the kind first, in one more call.
 //
 // Like pnpm video, it loads .env.local with Node's --env-file-if-exists and
 // runs with the react-server condition, so src/lib/config.ts's `server-only`
@@ -9,7 +11,13 @@
 // ANTHROPIC_API_KEY.
 
 import { schemas } from "../src/lib/document-model.ts";
-import { extract, type Usage } from "../src/lib/extract.ts";
+import {
+  classify,
+  content,
+  extract,
+  type Source,
+  type Usage,
+} from "../src/lib/extract.ts";
 import { agentModel } from "../src/lib/investigate.ts";
 import { printable } from "./commands.ts";
 import {
@@ -36,16 +44,22 @@ try {
 const spent: Usage[] = [];
 try {
   const source = await sourceFor(args.target);
-  const result = await extract(
-    source,
-    schemas[args.kind],
-    agentModel(extractModel),
-    { spent },
-  );
+  const model = agentModel(extractModel);
+  // A page is fetched once, as text, so telling its kind and reading it
+  // see the same document.
+  let document: Source = source;
+  if (source.kind === "url") {
+    const [page] = await content(source);
+    if (page.type === "text") document = { kind: "text", text: page.text };
+  }
+  const kind = args.kind ?? (await classify(document, model, { spent }));
+  const result = await extract(document, schemas[kind], model, { spent });
   // The record quotes the document, so control characters print as
   // escapes, never reaching the terminal.
   console.log(
-    printable(formatExtraction(args.kind, result), { keepLines: true }),
+    printable(formatExtraction(kind, result, args.kind === undefined), {
+      keepLines: true,
+    }),
   );
   console.error(`\n${formatCost(spent, extractModel)}`);
 } catch (error) {

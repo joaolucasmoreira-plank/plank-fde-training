@@ -77,7 +77,9 @@ export const Invoice = z
     total: money("The amount to pay, tax included."),
     terms: text('The payment terms as written, such as "Net 30".'),
   })
-  .describe("An invoice: a bill a vendor sends for goods or work.");
+  .describe(
+    "An invoice: a bill a vendor sends for goods or work, or a receipt for one already paid.",
+  );
 
 /** What an email wants, defined so two can't both apply. */
 export const intents = [
@@ -112,7 +114,9 @@ export const Email = z
         "How soon it needs handling. urgent: work or money is stopped now, or a deadline is today. high: something went wrong that blocks the sender, or a deadline within a few days. normal: it needs handling but nothing is blocked. low: no action needed, or whenever is fine.",
       ),
   })
-  .describe("An email.");
+  .describe(
+    "An email: a message with From and To lines or a subject, whatever it asks for, even a payment reminder or a request for leave.",
+  );
 
 export const Letter = z
   .object({
@@ -148,7 +152,9 @@ export const Letter = z
         "Each thing it asks the reader to do, as a short imperative; empty when it asks for nothing.",
       ),
   })
-  .describe("A letter, or a filled-in form.");
+  .describe(
+    "A letter on paper, or a filled-in form such as an application or a registration.",
+  );
 
 export const workplaces = ["onsite", "hybrid", "remote"] as const;
 
@@ -192,7 +198,7 @@ export const JobPosting = z
         "Where the work is done. onsite: at the employer's place every working day. hybrid: some days there and some at home. remote: from anywhere, never required to come in. Null when the posting doesn't say.",
       ),
   })
-  .describe("A job posting.");
+  .describe("A job posting: an advert for an open position.");
 
 /** Every kind of document, by the name `pnpm extract --as` takes. */
 export const schemas = {

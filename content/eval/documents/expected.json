@@ -1,0 +1,220 @@
+{
+  "invoice-1": {
+    "kind": "invoice",
+    "fields": {
+      "vendor": "Harbor Light Electrical",
+      "number": "INV-2026-118",
+      "issueDate": "2026-11-02",
+      "dueDate": "2026-12-02",
+      "currency": "USD",
+      "subtotal": 2400,
+      "tax": 192,
+      "total": 2592,
+      "terms": "Net 30"
+    }
+  },
+  "invoice-2": {
+    "kind": "invoice",
+    "fields": {
+      "vendor": "Atelier Brandt",
+      "number": "AB-0457",
+      "issueDate": "2026-11-10",
+      "dueDate": "2026-11-24",
+      "currency": "EUR",
+      "subtotal": 3500,
+      "tax": 665,
+      "total": 4165
+    }
+  },
+  "invoice-3": {
+    "kind": "invoice",
+    "fields": {
+      "vendor": "Café Aurora",
+      "number": "R-88213",
+      "issueDate": "2026-12-05",
+      "dueDate": null,
+      "currency": "BRL",
+      "lines": [
+        { "description": "Espresso", "amount": 14 },
+        { "description": "Pão de queijo", "amount": 22.5 },
+        { "description": "Chicken sandwich", "amount": 49.9 }
+      ],
+      "total": 86.4
+    }
+  },
+  "invoice-4": {
+    "kind": "invoice",
+    "fields": {
+      "vendor": "Vale Verde Tradução",
+      "number": "2026/0931",
+      "issueDate": "2026-11-20",
+      "dueDate": "2026-12-20",
+      "currency": "BRL",
+      "total": 5000
+    }
+  },
+  "invoice-5": {
+    "kind": "invoice",
+    "fields": {
+      "vendor": "Nordlicht Office Supplies",
+      "number": "5521",
+      "issueDate": "2026-12-01",
+      "currency": "EUR",
+      "lines": [
+        {
+          "description": "office chair",
+          "quantity": 6,
+          "unitPrice": 245,
+          "amount": 1470
+        },
+        {
+          "description": "standing desk",
+          "quantity": 3,
+          "unitPrice": 520,
+          "amount": 1560
+        }
+      ],
+      "total": 3605.7
+    }
+  },
+  "email-1": {
+    "kind": "email",
+    "fields": {
+      "from": "Dana Reyes",
+      "to": ["orders@workbot.example"],
+      "subject": "Order #58213 arrived damaged",
+      "intent": "complaint",
+      "urgency": "high"
+    }
+  },
+  "email-2": {
+    "kind": "email",
+    "fields": {
+      "from": "Priya Shah",
+      "subject": "Office closed from December 24",
+      "intent": "information",
+      "actions": [],
+      "urgency": "low"
+    }
+  },
+  "email-3": {
+    "kind": "email",
+    "fields": {
+      "from": "Marco Bellini",
+      "to": ["billing@workbot.example", "ana.costa@workbot.example"],
+      "subject": "PO numbers on your invoices?",
+      "intent": "question",
+      "urgency": "low"
+    }
+  },
+  "email-4": {
+    "kind": "email",
+    "fields": {
+      "from": "Harbor Light Electrical",
+      "to": ["accounts@workbot.example"],
+      "subject": "Past due: invoice INV-7731",
+      "urgency": "high"
+    }
+  },
+  "email-5": {
+    "kind": "email",
+    "fields": {
+      "from": "Tomás Rivera",
+      "to": ["jordan.lee@workbot.example"],
+      "subject": "Leave request: January 11 to 15",
+      "intent": "request",
+      "urgency": "normal"
+    }
+  },
+  "job-1": {
+    "kind": "job",
+    "fields": {
+      "title": "Barista",
+      "company": "Northwind Café",
+      "location": "Lisbon",
+      "salary": { "min": 9.5, "max": 11, "currency": "EUR", "period": "hour" },
+      "workplace": "onsite"
+    }
+  },
+  "job-2": {
+    "kind": "job",
+    "fields": {
+      "title": "Senior Backend Engineer",
+      "company": "Lumen Labs",
+      "salary": {
+        "min": 70000,
+        "max": 90000,
+        "currency": "EUR",
+        "period": "year"
+      },
+      "workplace": "remote"
+    }
+  },
+  "job-3": {
+    "kind": "job",
+    "fields": {
+      "title": "Product Designer",
+      "company": "Harbor Health",
+      "location": "Boston",
+      "salary": {
+        "min": 110000,
+        "max": 130000,
+        "currency": "USD",
+        "period": "year"
+      },
+      "workplace": "hybrid"
+    }
+  },
+  "job-4": {
+    "kind": "job",
+    "fields": {
+      "title": "Warehouse Associate",
+      "company": "Summit Freight",
+      "location": "Columbus",
+      "salary": { "min": 19, "max": 19, "currency": "USD", "period": "hour" },
+      "workplace": "onsite"
+    }
+  },
+  "job-5": {
+    "kind": "job",
+    "fields": {
+      "title": "Customer Support Specialist",
+      "company": "Brightline Software",
+      "salary": null,
+      "workplace": "remote"
+    }
+  },
+  "letter-1": {
+    "kind": "letter",
+    "fields": {
+      "from": "Hannah Clarke",
+      "to": "Oliver Grant",
+      "date": "2026-12-02",
+      "subject": "Broken heating in Flat 3B"
+    }
+  },
+  "letter-2": {
+    "kind": "letter",
+    "fields": {
+      "from": "Ravi Menon",
+      "subject": "Change of address",
+      "fields": [
+        { "label": "Member name", "value": "Ravi Menon" },
+        { "label": "Library card number", "value": "GL-204871" },
+        { "label": "Old address", "value": "12 Birch Lane" },
+        { "label": "New address", "value": "48 Willow Court" },
+        { "label": "Date of move", "value": "2026-12-01" },
+        { "label": "Signature", "value": "R. Menon" }
+      ]
+    }
+  },
+  "letter-3": {
+    "kind": "letter",
+    "fields": {
+      "from": "Gloria Whitfield",
+      "to": "WorkBot",
+      "date": "2026-12-08",
+      "subject": "Update to your business account signatories"
+    }
+  }
+}

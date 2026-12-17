@@ -14,8 +14,13 @@ describe("parseExtractArgs", () => {
     });
   });
 
+  it("leaves the kind to the model without --as", () => {
+    expect(parseExtractArgs(["email-1.html"])).toEqual({
+      target: "email-1.html",
+    });
+  });
+
   it.each([
-    [["email-1.txt"], /Add --as with the document's kind/],
     [[], /Give the file or URL/],
     [["a.txt", "b.txt", "--as", "email"], /one document/],
     [["a.txt", "--as"], /--as takes a kind/],
@@ -75,5 +80,14 @@ describe("formatExtraction", () => {
     });
     expect(text.startsWith("job\n")).toBe(true);
     expect(text.endsWith("Nothing to check.")).toBe(true);
+  });
+
+  it("says when the model told the kind", () => {
+    const text = formatExtraction(
+      "email",
+      { data: {}, confidence: {}, review: [], attempts: 1 },
+      true,
+    );
+    expect(text.startsWith("email (told by the model)\n")).toBe(true);
   });
 });
