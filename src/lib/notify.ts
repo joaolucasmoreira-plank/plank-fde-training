@@ -30,20 +30,33 @@ const input = z.object({
     .pipe(z.string().min(1).max(1000)),
   // A path in the app, never another site.
   link: z.string().regex(/^\/(?!\/)\S*$/, "A link is a path in the app."),
+  key: z.string().min(1).max(200).optional(),
 });
 
-/** Writes a message for `recipient` to the outbox and returns it. Throws on a bad recipient, message or link. */
+/**
+ * Writes a message for `recipient` to the outbox and returns it. With a `key`,
+ * a message already written under it is returned instead, so a retried step
+ * doesn't send it twice. Throws on a bad recipient, message, link or key.
+ */
 export async function notify(
   recipient: string,
   message: string,
   link: string,
+  key?: string,
 ): Promise<Notification> {
-  const parsed = input.parse({ recipient, message, link });
+  const parsed = input.parse({ recipient, message, link, key });
   const [row] = await query(
-    `insert into notifications (recipient, message, link)
-     values ($1, $2, $3)
-     returning ${columns}`,
-    [parsed.recipient, parsed.message, parsed.link],
+    `with written as (
+       insert into notifications (recipient, message, link, key)
+       values ($1, $2, $3, $4)
+       on conflict (key) do nothing
+       returning ${columns}
+     )
+     select * from written
+     union all
+     select ${columns} from notifications
+     where key = $4 and not exists (select from written)`,
+    [parsed.recipient, parsed.message, parsed.link, parsed.key ?? null],
   );
   return Notification.parse(row);
 }

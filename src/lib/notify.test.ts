@@ -22,6 +22,28 @@ describe("notify", () => {
     expect(await listNotifications("nobody@example.com")).toEqual([]);
   });
 
+  it("writes a message only once under one key, and returns the first", async () => {
+    const first = await notify(
+      "ana@example.com",
+      "Filed.",
+      "/requests/1",
+      "item:filed",
+    );
+    const again = await notify(
+      "ana@example.com",
+      "Filed!",
+      "/requests/1",
+      "item:filed",
+    );
+    await notify("ana@example.com", "Rejected.", "/inbox/1", "item:rejected");
+
+    expect(again).toEqual(first);
+    expect((await listNotifications()).map((n) => n.message)).toEqual([
+      "Filed.",
+      "Rejected.",
+    ]);
+  });
+
   it.each([
     ["a recipient that isn't an email", "ana", "Hi", "/"],
     ["a blank message", "ana@example.com", " \0 ", "/"],

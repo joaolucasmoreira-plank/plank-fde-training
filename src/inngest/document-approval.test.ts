@@ -5,8 +5,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { query } from "@/lib/db";
 import type { Invoice } from "@/lib/document-model";
 import { listDocuments, saveDocument, toRequest } from "@/lib/documents";
-import { getItem, receive } from "@/lib/inbox";
-import { listNotifications } from "@/lib/notify";
+import { getItem, receive, updateItem } from "@/lib/inbox";
+import { listNotifications, notify } from "@/lib/notify";
 import { listRequests } from "@/lib/requests/store";
 
 import { documentApproval, markFailed } from "./document-approval";
@@ -277,6 +277,23 @@ describe("document-approval", () => {
     });
   });
 
+  it("files nothing, without retrying, when a correction names a field the kind doesn't have", async () => {
+    const { error } = await engine({
+      read: {
+        data: invoice,
+        confidence: { ...sure, total: 0.4 },
+        review: ["total"],
+      },
+      review: answer("approve", { totla: 1551.35 }),
+    }).execute();
+
+    expect(error).toMatchObject({ name: "NonRetriableError" });
+    expect(String((error as Error).message)).toContain(
+      "fields the invoice schema doesn't have: totla",
+    );
+    expect(await listRequests()).toEqual([]);
+  });
+
   it.each([
     ["a rejection", answer("reject"), "rejected", "rejected"],
     ["no answer in 3 days", null, "expired", "within 3 days"],
@@ -431,5 +448,50 @@ describe("document-approval", () => {
     expect(result).toEqual({ status: "stored", requestId: request.id });
     expect(await listRequests()).toHaveLength(1);
     expect(trackAs).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    "extracted",
+    "awaiting_review",
+    "stored",
+    "rejected",
+    "failed",
+  ] as const)(
+    "leaves an item at %s alone when another event for it starts a run",
+    async (status) => {
+      await updateItem(itemId, { status });
+      const model = scripted("{}");
+      small.model = model;
+
+      const { result } = await engine({ real: true }).execute();
+
+      expect(result).toEqual({ status: "skipped" });
+      expect(model.doGenerateCalls).toHaveLength(0);
+      expect(await getItem(itemId)).toMatchObject({ status, requestId: null });
+      expect(await listNotifications()).toEqual([]);
+    },
+  );
+
+  it("doesn't notify anyone twice when a step that notified runs again", async () => {
+    await notify(uploader, "Already told.", "/requests/1", `${itemId}:filed`);
+    const doubtful = {
+      data: invoice,
+      confidence: { ...sure, total: 0.4 },
+      review: ["total"],
+    };
+    await notify(
+      "ada@example.com",
+      "Already asked.",
+      `/inbox/${itemId}`,
+      `${itemId}:review:ada@example.com`,
+    );
+
+    await engine({ read: doubtful, review: answer("approve") }).execute();
+
+    expect((await listNotifications()).map((n) => n.message)).toEqual([
+      "Already told.",
+      "Already asked.",
+      expect.stringContaining("needs a review"),
+    ]);
   });
 });

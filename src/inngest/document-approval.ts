@@ -67,8 +67,12 @@ export const documentApproval = inngest.createFunction(
 
     // The kind, or null for a document of none: it's rejected here, with the
     // reason, and not retried, since asking again won't change the answer.
-    const kind: Kind | null = await step.run("classify", async () => {
-      await itemOf(itemId);
+    // An item past received belongs to an earlier run, such as when a second
+    // event for it comes after the 24 hours idempotency covers: this run
+    // leaves it alone.
+    const kind: Kind | null | "taken" = await step.run("classify", async () => {
+      const item = await itemOf(itemId);
+      if (item.status !== "received") return "taken" as const;
       const file = await fileOf(itemId);
       try {
         return fittingKind(await classify(file, chatModel("small")));
@@ -79,6 +83,8 @@ export const documentApproval = inngest.createFunction(
       }
     });
 
+    if (kind === "taken") return { status: "skipped" };
+
     if (kind === null) {
       await step.run("notify", async () => {
         const item = await itemOf(itemId);
@@ -86,6 +92,7 @@ export const documentApproval = inngest.createFunction(
           item.uploader,
           `WorkBot couldn't file "${item.name}": ${item.error}`,
           `/inbox/${itemId}`,
+          `${itemId}:rejected`,
         );
       });
       return { status: "rejected" };
@@ -122,6 +129,7 @@ export const documentApproval = inngest.createFunction(
             reviewer,
             `"${item.name}" needs a review. Check ${read.review.join(", ")}.`,
             `/inbox/${itemId}`,
+            `${itemId}:review:${reviewer}`,
           );
         }
       });
@@ -142,6 +150,7 @@ export const documentApproval = inngest.createFunction(
               ? `"${item.name}" wasn't reviewed within 3 days, so it wasn't filed.`
               : `A reviewer rejected "${item.name}", so it wasn't filed.`,
             `/inbox/${itemId}`,
+            `${itemId}:${status}`,
           );
         });
         return { status };
@@ -157,6 +166,16 @@ export const documentApproval = inngest.createFunction(
       if (existing) {
         const { id, title, team } = existing;
         return { id, title, team };
+      }
+      // A correction can only change a field the kind has: the schema would
+      // drop any other, so a misspelled one would be lost without a word.
+      const unknown = Object.keys(data).filter(
+        (field) => !(field in schemas[kind].shape),
+      );
+      if (unknown.length > 0) {
+        throw new NonRetriableError(
+          `The corrections name fields the ${kind} schema doesn't have: ${unknown.join(", ")}`,
+        );
       }
       const record = DocumentRecord.safeParse({ kind, data });
       if (!record.success) {
@@ -188,9 +207,11 @@ export const documentApproval = inngest.createFunction(
     });
 
     await step.run("attach", async () => {
+      // The record as filed: the corrections, checked by the schema.
+      const record = DocumentRecord.parse({ kind, data });
       await updateItem(itemId, {
         status: "stored",
-        data,
+        data: record.data,
         requestId: filed.id,
         error: null,
       });
@@ -202,6 +223,7 @@ export const documentApproval = inngest.createFunction(
         item.uploader,
         `WorkBot filed "${filed.title}" for ${filed.team}.`,
         `/requests/${filed.id}`,
+        `${itemId}:filed`,
       );
     });
 
