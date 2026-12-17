@@ -4,7 +4,15 @@
 packages:
   - site
 
+# pnpm runs a package's install script only when it's allowed here.
+# inngest-cli's script downloads the Inngest dev server that `pnpm inngest` runs.
 allowBuilds:
   ffmpeg-static: true
+  inngest-cli: true
+  protobufjs: false
   sharp: false
   unrs-resolver: false
+
+permissions:
+  ai:
+    skills: false
