@@ -91,7 +91,10 @@ export function HealthCheck() {
               Whether the server and its database answer right now.
             </DialogDescription>
           </DialogHeader>
-          <HealthResult health={health} />
+          {/* One live region for the whole check, so screen readers announce the result. */}
+          <div role="status">
+            <HealthResult health={health} />
+          </div>
         </DialogContent>
       </Dialog>
     </>
@@ -101,7 +104,7 @@ export function HealthCheck() {
 function HealthResult({ health }: { health: Health }) {
   if ("state" in health) {
     return (
-      <p role="status" className="text-muted-foreground">
+      <p className="text-muted-foreground">
         {health.state === "checking"
           ? "Checking…"
           : "Couldn't check the server. Try again in a moment."}
@@ -110,7 +113,7 @@ function HealthResult({ health }: { health: Health }) {
   }
 
   return (
-    <dl role="status" className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-2">
+    <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-2">
       <dt className="text-muted-foreground">Server</dt>
       <dd>
         <Badge>OK</Badge>

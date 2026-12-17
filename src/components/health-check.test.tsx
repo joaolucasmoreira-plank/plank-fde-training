@@ -91,6 +91,25 @@ describe("HealthCheck", () => {
     },
   );
 
+  it("keeps one status region and updates it when the answer arrives", async () => {
+    let reply!: (response: Response) => void;
+    fetchMock.mockReturnValue(new Promise((resolve) => (reply = resolve)));
+    await open();
+    const status = document.querySelector('[role="dialog"] [role="status"]');
+
+    await act(async () =>
+      reply(Response.json({ status: "ok", database: "ok" })),
+    );
+
+    expect(
+      document.querySelectorAll('[role="dialog"] [role="status"]'),
+    ).toHaveLength(1);
+    expect(document.querySelector('[role="dialog"] [role="status"]')).toBe(
+      status,
+    );
+    expect(status?.textContent).toBe("ServerOKDatabaseOK");
+  });
+
   it("says it's checking while it waits", async () => {
     fetchMock.mockReturnValue(new Promise(() => {}));
 
