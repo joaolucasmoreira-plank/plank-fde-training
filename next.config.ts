@@ -7,10 +7,19 @@ const nextConfig: NextConfig = {
   // PGlite loads its WebAssembly and data files from its own folder at
   // runtime, so load it from node_modules instead of bundling it.
   // Its pgvector extension loads vector.tar.gz from its folder the same way.
+  // ffmpeg-static's binary sits next to its index.js, which finds it by its
+  // own folder, so it too loads from node_modules.
   serverExternalPackages: [
     "@electric-sql/pglite",
     "@electric-sql/pglite-pgvector",
+    "ffmpeg-static",
   ],
+  // A request's page reads recordings of up to 4 MB (src/lib/recording-size.ts)
+  // through a Server Action, which takes 1 MB by default. 5 MB leaves room for
+  // the form's other bytes; Vercel refuses any body over 4.5 MB anyway.
+  experimental: {
+    serverActions: { bodySizeLimit: "5mb" },
+  },
   // src/lib/policies.ts reads these files at runtime, e.g. to 404 an unknown
   // /policies/<slug>, so ship them with those routes. The web chat's knowledge
   // tools (src/lib/knowledge-tools.ts) read the whole knowledge base.
@@ -18,6 +27,8 @@ const nextConfig: NextConfig = {
     "/policies": ["./content/knowledge/policies/*.md"],
     "/policies/*": ["./content/knowledge/policies/*.md"],
     "/api/chat": ["./content/knowledge/**/*.md"],
+    // Attaching a recording runs ffmpeg, which tracing can't see.
+    "/requests/*": ["./node_modules/ffmpeg-static/ffmpeg"],
   },
   turbopack: {
     rules: {

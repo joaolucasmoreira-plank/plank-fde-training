@@ -24,6 +24,8 @@ export type Events = {
   request_deleted: RequestProperties;
   /** An investigation run from the request's page, and what it cost. */
   request_investigated: RequestProperties & { dollars: number };
+  /** A recording read on the request's page, and its length in seconds. */
+  recording_attached: RequestProperties & { seconds: number };
 };
 
 /**

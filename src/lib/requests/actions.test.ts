@@ -1,5 +1,20 @@
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtemp } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+
 import type { User } from "@/lib/auth";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import { query } from "@/lib/db";
 import {
@@ -8,10 +23,20 @@ import {
   type Investigation,
 } from "@/lib/investigate";
 import { costOf } from "@/lib/providers";
-import { takeRateLimit } from "@/lib/rate-limit";
+import { recordingLimit, takeRateLimit } from "@/lib/rate-limit";
+import { listRecordings, saveRecording } from "@/lib/recordings";
 import { latestReport, saveReport } from "@/lib/reports";
+import {
+  askRecording,
+  describeFrames,
+  ffmpeg,
+  summarize,
+  type Frame,
+} from "@/lib/video";
 
 import {
+  askAboutRecording,
+  attachRecording,
   changeStatus,
   deleteRequest,
   editRequest,
@@ -75,6 +100,18 @@ vi.mock("@/lib/reports", async (importOriginal) => {
   return { ...actual, saveReport: vi.fn(actual.saveReport) };
 });
 vi.mock("next/server", () => ({ connection: async () => {} }));
+// ffmpeg runs for real; the model calls give back what each test says.
+vi.mock("@/lib/video", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/video")>()),
+  describeFrames: vi.fn(),
+  summarize: vi.fn(),
+  askRecording: vi.fn(),
+}));
+// The real file system, with each temporary folder made remembered.
+vi.mock("node:fs/promises", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("node:fs/promises")>();
+  return { ...actual, mkdtemp: vi.fn(actual.mkdtemp) };
+});
 
 vi.mock("@/lib/rate-limit", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/rate-limit")>();
@@ -113,6 +150,10 @@ beforeEach(async () => {
   vi.mocked(takeRateLimit).mockClear();
   vi.mocked(investigate).mockReset();
   vi.mocked(saveReport).mockClear();
+  vi.mocked(mkdtemp).mockClear();
+  vi.mocked(describeFrames).mockReset();
+  vi.mocked(summarize).mockReset();
+  vi.mocked(askRecording).mockReset();
 });
 
 describe("signed out", () => {
@@ -798,5 +839,253 @@ describe("investigateRequest", () => {
       "Invalid request id.",
     );
     expect(requireUser).not.toHaveBeenCalled();
+  });
+});
+
+describe("attachRecording", () => {
+  let dir: string;
+  let video: Buffer;
+
+  beforeAll(() => {
+    dir = mkdtempSync(path.join(tmpdir(), "attach-test-"));
+    const file = path.join(dir, "five.mp4");
+    execFileSync(ffmpeg, [
+      "-v",
+      "error",
+      "-f",
+      "lavfi",
+      "-i",
+      "testsrc=duration=5:size=160x90:rate=10",
+      "-pix_fmt",
+      "yuv420p",
+      file,
+    ]);
+    video = readFileSync(file);
+  });
+
+  afterAll(() => rmSync(dir, { recursive: true, force: true }));
+
+  function upload(bytes: Buffer, name = "walk.mp4") {
+    const data = new FormData();
+    data.set("recording", new File([new Uint8Array(bytes)], name));
+    return data;
+  }
+
+  /** The temporary folder the last attach made. */
+  async function lastFolder() {
+    const made = vi.mocked(mkdtemp).mock.results.at(-1);
+    return made ? ((await made.value) as string) : undefined;
+  }
+
+  function scripted() {
+    vi.mocked(describeFrames).mockImplementationOnce(async (frames: Frame[]) =>
+      frames.map((frame) => ({ at: frame.at, text: "Test pattern" })),
+    );
+    vi.mocked(summarize).mockResolvedValueOnce([
+      { from: 0, to: 4, text: "Test pattern" },
+    ]);
+  }
+
+  it("reads the video's frames into a timeline, saves it, tracks the length, refreshes and removes its folder", async () => {
+    const request = await createRequest(valid);
+    scripted();
+
+    expect(await attachRecording(request.id, {}, upload(video))).toEqual({});
+
+    const frames = vi.mocked(describeFrames).mock.calls[0][0];
+    expect(frames.map((frame) => frame.at)).toEqual([0, 2, 4]);
+    const [recording] = await listRecordings(request.id);
+    expect(recording).toMatchObject({
+      name: "walk.mp4",
+      seconds: 5,
+      scenes: [
+        { at: 0, text: "Test pattern" },
+        { at: 2, text: "Test pattern" },
+        { at: 4, text: "Test pattern" },
+      ],
+      summary: [{ from: 0, to: 4, text: "Test pattern" }],
+    });
+    expect(track).toHaveBeenCalledWith("recording_attached", {
+      requestId: request.id,
+      team: "it",
+      priority: "high",
+      status: "open",
+      seconds: 5,
+    });
+    expect(refresh).toHaveBeenCalledOnce();
+    expect(existsSync((await lastFolder())!)).toBe(false);
+  });
+
+  it("says a file that isn't a video can't be read, saves nothing and removes its folder", async () => {
+    const request = await createRequest(valid);
+    vi.spyOn(console, "error").mockImplementation(() => {});
+
+    expect(
+      await attachRecording(
+        request.id,
+        {},
+        upload(Buffer.from("not a video"), "notes.mp4"),
+      ),
+    ).toEqual({ error: "WorkBot couldn't read this file as a video." });
+
+    expect(describeFrames).not.toHaveBeenCalled();
+    expect(await listRecordings(request.id)).toEqual([]);
+    expect(existsSync((await lastFolder())!)).toBe(false);
+    expect(refresh).not.toHaveBeenCalled();
+    vi.mocked(console.error).mockRestore();
+  });
+
+  it("removes its folder and saves nothing when the model fails", async () => {
+    const request = await createRequest(valid);
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.mocked(describeFrames).mockRejectedValueOnce(new Error("overloaded"));
+
+    expect(await attachRecording(request.id, {}, upload(video))).toEqual({
+      error: "WorkBot couldn't read the recording. Try again.",
+    });
+
+    expect(await listRecordings(request.id)).toEqual([]);
+    expect(track).not.toHaveBeenCalled();
+    expect(existsSync((await lastFolder())!)).toBe(false);
+    vi.mocked(console.error).mockRestore();
+  });
+
+  it("refuses an empty or missing file, and one over 4 MB, before any work", async () => {
+    const request = await createRequest(valid);
+
+    expect(await attachRecording(request.id, {}, new FormData())).toEqual({
+      error: "Choose a video to attach.",
+    });
+    expect(
+      await attachRecording(request.id, {}, upload(Buffer.alloc(0))),
+    ).toEqual({ error: "Choose a video to attach." });
+    expect(
+      await attachRecording(
+        request.id,
+        {},
+        upload(Buffer.alloc(4 * 1024 * 1024 + 1)),
+      ),
+    ).toEqual({ error: "That recording is over 4 MB. Attach a shorter one." });
+
+    expect(takeRateLimit).not.toHaveBeenCalled();
+    expect(mkdtemp).not.toHaveBeenCalled();
+  });
+
+  it("counts 5 recordings every 10 minutes", () => {
+    expect(recordingLimit).toMatchObject({ limit: 5, windowSeconds: 600 });
+  });
+
+  it("after 5 recordings, says when to try again before reading", async () => {
+    const request = await createRequest(valid);
+    for (let i = 0; i < 5; i++) {
+      await takeRateLimit(recordingLimit, "ana@example.com");
+    }
+
+    const state = await attachRecording(request.id, {}, upload(video));
+
+    expect(state.error).toMatch(
+      /^You've attached too many recordings\. Try again in \d+ minutes?\.$/,
+    );
+    expect(mkdtemp).not.toHaveBeenCalled();
+  });
+
+  it("says when the request no longer exists", async () => {
+    expect(
+      await attachRecording(crypto.randomUUID(), {}, upload(video)),
+    ).toEqual({ error: "This request no longer exists." });
+    expect(mkdtemp).not.toHaveBeenCalled();
+  });
+
+  it("rejects an id that isn't one, and sends a signed-out visit to sign in", async () => {
+    await expect(attachRecording("1", {}, upload(video))).rejects.toThrow(
+      "Invalid request id.",
+    );
+    const request = await createRequest(valid);
+    signedOut();
+    await expect(
+      attachRecording(request.id, {}, upload(video)),
+    ).rejects.toThrow(`NEXT_REDIRECT /sign-in?next=/requests/${request.id}`);
+    expect(mkdtemp).not.toHaveBeenCalled();
+  });
+});
+
+describe("askAboutRecording", () => {
+  const scenes = [
+    { at: 0, text: "Login page" },
+    { at: 2, text: "Refund form with an error" },
+  ];
+
+  async function recordingId() {
+    const request = await createRequest(valid);
+    const saved = await saveRecording(request.id, {
+      name: "walk.mp4",
+      seconds: 3,
+      scenes,
+      summary: [
+        { from: 0, to: 0, text: "Login page" },
+        { from: 2, to: 2, text: "Refund form with an error" },
+      ],
+    });
+    return saved.id;
+  }
+
+  it("answers from the saved notes, without the video", async () => {
+    const id = await recordingId();
+    vi.mocked(askRecording).mockResolvedValueOnce(
+      "The error shows at 0:02, on the refund form.",
+    );
+
+    expect(
+      await askAboutRecording(
+        id,
+        {},
+        form({ question: " When's the error? " }),
+      ),
+    ).toEqual({
+      question: "When's the error?",
+      answer: "The error shows at 0:02, on the refund form.",
+    });
+    expect(askRecording).toHaveBeenCalledWith(
+      scenes,
+      "When's the error?",
+      { modelId: "small" },
+      [],
+    );
+  });
+
+  it("refuses a blank question or one over 500 characters without a model call", async () => {
+    const id = await recordingId();
+
+    for (const question of ["  ", "x".repeat(501)]) {
+      expect(await askAboutRecording(id, {}, form({ question }))).toEqual({
+        error: "Ask a question of up to 500 characters.",
+      });
+    }
+    expect(askRecording).not.toHaveBeenCalled();
+  });
+
+  it("says when the recording no longer exists, or the model fails", async () => {
+    expect(
+      await askAboutRecording(crypto.randomUUID(), {}, form({ question: "Q" })),
+    ).toEqual({ error: "This recording no longer exists." });
+
+    const id = await recordingId();
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.mocked(askRecording).mockRejectedValueOnce(new Error("overloaded"));
+    expect(await askAboutRecording(id, {}, form({ question: "Q" }))).toEqual({
+      question: "Q",
+      error: "WorkBot couldn't answer. Try again.",
+    });
+    vi.mocked(console.error).mockRestore();
+  });
+
+  it("sends a signed-out visit to sign in without answering", async () => {
+    const id = await recordingId();
+    signedOut();
+
+    await expect(
+      askAboutRecording(id, {}, form({ question: "Q" })),
+    ).rejects.toThrow("NEXT_REDIRECT");
+    expect(askRecording).not.toHaveBeenCalled();
   });
 });

@@ -111,6 +111,22 @@ export const schema: readonly string[] = [
   // become the list they encode, so every report reads as an array.
   `update reports set findings = (findings #>> '{}')::jsonb
     where jsonb_typeof(findings) = 'string'`,
+  // Recordings attached to a request (src/lib/recordings.ts), deleted with
+  // it. The video itself is never stored: `scenes` holds the model's note on
+  // each frame, `summary` the timeline merged from them, and later questions
+  // are answered from the notes alone. `seconds` is the recording's length.
+  `create table if not exists recordings (
+    id uuid primary key default gen_random_uuid(),
+    request_id uuid not null references requests (id) on delete cascade,
+    name text not null,
+    seconds double precision not null check (seconds >= 0),
+    scenes jsonb not null check (jsonb_typeof(scenes) = 'array'),
+    summary jsonb not null check (jsonb_typeof(summary) = 'array'),
+    created_at timestamptz not null default now(),
+    seq bigint generated always as identity
+  )`,
+  `create index if not exists recordings_request_id_created_at_idx
+    on recordings (request_id, created_at, seq)`,
   // What people tell WorkBot about themselves stays out of the database MCP
   // server's reach (mcp/database-role.sql), even though the role's default
   // privileges let it read every new table.

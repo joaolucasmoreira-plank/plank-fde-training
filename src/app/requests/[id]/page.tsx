@@ -4,9 +4,11 @@ import { connection } from "next/server";
 import { Suspense } from "react";
 
 import { RequestDetail } from "@/components/request-detail";
+import { RequestRecordings } from "@/components/request-recordings";
 import { RequestResearch } from "@/components/request-research";
 import { requestProperties, Track } from "@/lib/analytics";
 import { currentUser, requireUser } from "@/lib/auth";
+import { listRecordings } from "@/lib/recordings";
 import { latestReport } from "@/lib/reports";
 import { getRequest } from "@/lib/requests/store";
 
@@ -29,7 +31,7 @@ export async function generateMetadata({
 
 /**
  * Reads the store on every visit, so a new request opens straight away,
- * with its latest research report. An unknown id renders the not-found page.
+ * with its latest research report and its recordings. An unknown id renders the not-found page.
  */
 async function RequestContent({
   params,
@@ -39,15 +41,17 @@ async function RequestContent({
   const { id } = await params;
   await requireUser(`/requests/${encodeURIComponent(id)}`);
   await connection();
-  const [request, report] = await Promise.all([
+  const [request, report, recordings] = await Promise.all([
     getRequest(id),
     latestReport(id),
+    listRecordings(id),
   ]);
   if (!request) notFound();
   return (
     <>
       <RequestDetail request={request} />
       <RequestResearch request={request} report={report} />
+      <RequestRecordings requestId={request.id} recordings={recordings} />
       <Track event="request_viewed" properties={requestProperties(request)} />
     </>
   );
