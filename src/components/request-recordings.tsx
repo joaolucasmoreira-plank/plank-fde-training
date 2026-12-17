@@ -1,11 +1,13 @@
+import { Video } from "lucide-react";
+
+import { FileUpload } from "@/components/file-upload";
 import { RecordingQuestion } from "@/components/recording-question";
-import { RecordingUpload } from "@/components/recording-upload";
 import type { Recording } from "@/lib/recordings";
 import { askAboutRecording, attachRecording } from "@/lib/requests/actions";
 import { clock, readUpTo } from "@/lib/video";
 
 /** A fixed locale and time zone, so the server and every reader see the same time. */
-const readAt = new Intl.DateTimeFormat("en-GB", {
+export const readAt = new Intl.DateTimeFormat("en-GB", {
   day: "numeric",
   month: "short",
   year: "numeric",
@@ -48,7 +50,14 @@ export function RequestRecordings({
             {recordingCount(recordings.length)}
           </p>
         </div>
-        <RecordingUpload action={attachRecording.bind(null, requestId)} />
+        <FileUpload
+          action={attachRecording.bind(null, requestId)}
+          name="recording"
+          accept="video/*"
+          label="Attach a recording"
+          pending="Reading the recording…"
+          icon={Video}
+        />
       </div>
 
       {recordings.map((recording) => {

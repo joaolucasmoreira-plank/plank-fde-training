@@ -1,0 +1,361 @@
+import { MockLanguageModelV4 } from "ai/test";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import { query } from "@/lib/db";
+import { createRequest, listRequests } from "@/lib/requests/store";
+
+import type { Email, Invoice, JobPosting, Letter } from "./document-model";
+import {
+  ingest,
+  listDocuments,
+  saveDocument,
+  toRequest,
+  UnreadablePageError,
+  type DocumentRecord,
+} from "./documents";
+import { BadAnswerError, type Usage } from "./extract";
+
+vi.mock("next/server", () => ({ connection: vi.fn(async () => {}) }));
+
+// The real store runs on the in-memory database; a test can make it fail.
+vi.mock("@/lib/requests/store", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/requests/store")>();
+  return { ...actual, createRequest: vi.fn(actual.createRequest) };
+});
+
+type Generate = Awaited<ReturnType<MockLanguageModelV4["doGenerate"]>>;
+
+/** One model reply with `text` as its answer. */
+function reply(text: string): Generate {
+  return {
+    content: [{ type: "text", text }],
+    finishReason: { unified: "stop", raw: undefined },
+    usage: {
+      inputTokens: {
+        total: 100,
+        noCache: 100,
+        cacheRead: undefined,
+        cacheWrite: undefined,
+      },
+      outputTokens: { total: 20, text: 20, reasoning: undefined },
+    },
+    warnings: [],
+  };
+}
+
+/** A model that answers from a script, one reply per call, repeating the last one. */
+function scripted(...replies: string[]) {
+  let next = 0;
+  return new MockLanguageModelV4({
+    modelId: "claude-haiku-5-5",
+    doGenerate: async () =>
+      reply(replies[Math.min(next++, replies.length - 1)]),
+  });
+}
+
+const invoice: Invoice = {
+  vendor: "Acme Supplies Co.",
+  number: "INV-4471",
+  issueDate: "2026-10-01",
+  dueDate: "2026-10-31",
+  currency: "USD",
+  lines: [
+    {
+      description: "Ergonomic office chair",
+      quantity: 4,
+      unitPrice: 310,
+      amount: 1240,
+    },
+    { description: "Delivery", quantity: null, unitPrice: null, amount: 200 },
+  ],
+  subtotal: 1440,
+  tax: 111.35,
+  total: 1551.35,
+  terms: "net 30",
+};
+
+const email: Email = {
+  from: "Dana Reyes <dana@example.com>",
+  to: ["orders@workbot.example"],
+  subject: "Chairs arrived broken",
+  intent: "complaint",
+  actions: ["Send replacements for the 3 broken chairs"],
+  urgency: "high",
+};
+
+const letter: Letter = {
+  from: "Lisbon City Council",
+  to: "WorkBot Ltd",
+  date: "2026-09-12",
+  subject: null,
+  summary: "The council will close the street outside for repairs in October.",
+  fields: [],
+  requested: ["Move deliveries to the back entrance"],
+};
+
+const job: JobPosting = {
+  title: "Office manager",
+  company: "WorkBot",
+  location: "Lisbon, Portugal",
+  salary: { min: 30000, max: 36000, currency: "EUR", period: "year" },
+  requirements: ["3 years running an office"],
+  responsibilities: [],
+  workplace: "hybrid",
+};
+
+describe("toRequest", () => {
+  it("files an invoice for finance, to pay it, with the due date, the terms and the lines", () => {
+    expect(toRequest({ kind: "invoice", data: invoice })).toEqual({
+      title: "Pay Acme Supplies Co. invoice INV-4471, USD 1,551.35",
+      details:
+        "Due 2026-10-31. Terms: net 30.\n\n- Ergonomic office chair, 4 at 310.00: 1,240.00\n- Delivery: 200.00",
+      team: "finance",
+      priority: "normal",
+    });
+  });
+
+  it("files a complaint for support, as urgent as the email says", () => {
+    expect(toRequest({ kind: "email", data: email })).toEqual({
+      title: "Chairs arrived broken",
+      details:
+        "Complaint from Dana Reyes <dana@example.com>.\n\n- Send replacements for the 3 broken chairs",
+      team: "support",
+      priority: "high",
+    });
+  });
+
+  it("files a question for support, and a request or a notice for operations", () => {
+    const team = (intent: Email["intent"]) =>
+      toRequest({ kind: "email", data: { ...email, intent } }).team;
+    expect(team("question")).toBe("support");
+    expect(team("request")).toBe("operations");
+    expect(team("information")).toBe("operations");
+  });
+
+  it("files a letter for operations at normal priority, titled by who wrote it when it has no subject", () => {
+    expect(toRequest({ kind: "letter", data: letter })).toEqual({
+      title: "Letter from Lisbon City Council",
+      details:
+        "The council will close the street outside for repairs in October.\n\n- Move deliveries to the back entrance",
+      team: "operations",
+      priority: "normal",
+    });
+  });
+
+  it("files a job posting for operations", () => {
+    expect(toRequest({ kind: "job", data: job })).toEqual({
+      title: "Job posting: Office manager at WorkBot",
+      details:
+        "Lisbon, Portugal. Workplace: hybrid. Pay: 30,000.00 to 36,000.00 EUR a year.\n\n- 3 years running an office",
+      team: "operations",
+      priority: "normal",
+    });
+  });
+
+  it("never leaves the title or the details empty", () => {
+    const blank: DocumentRecord = {
+      kind: "invoice",
+      data: {
+        ...invoice,
+        vendor: null,
+        number: null,
+        total: null,
+        dueDate: null,
+        terms: null,
+        lines: [],
+      },
+    };
+    expect(toRequest(blank)).toMatchObject({
+      title: "Pay invoice",
+      details: "Filed from an invoice WorkBot read.",
+    });
+    expect(
+      toRequest({ kind: "email", data: { ...email, subject: "  " } }).title,
+    ).toBe("Filed from an email");
+  });
+
+  it("cuts a long title to 120 characters and long details to 2,000", () => {
+    const filed = toRequest({
+      kind: "email",
+      data: {
+        ...email,
+        subject: "Broken ".repeat(40),
+        actions: Array.from({ length: 200 }, (_, i) => `Fix chair ${i}`),
+      },
+    });
+    expect(filed.title.length).toBeLessThanOrEqual(120);
+    expect(filed.title.endsWith("…")).toBe(true);
+    expect(filed.details.length).toBeLessThanOrEqual(2000);
+    expect(filed.details.endsWith("…")).toBe(true);
+  });
+});
+
+const scores = (score: number, ...fields: string[]) =>
+  fields.map((field) => ({ field, score }));
+
+/** The model's answer to extract: the invoice, sure of every field but the due date. */
+const read = JSON.stringify({
+  data: invoice,
+  confidence: [
+    ...scores(0.95, "vendor", "number", "issueDate", "currency", "lines"),
+    ...scores(0.9, "subtotal", "tax", "total", "terms"),
+    ...scores(0.5, "dueDate"),
+  ],
+});
+
+beforeEach(async () => {
+  await query("truncate requests cascade");
+});
+
+describe("ingest", () => {
+  it("tells the kind, reads the record, files the request and saves the document with it", async () => {
+    const spent: Usage[] = [];
+    const model = scripted('{"result":"invoice"}', read);
+
+    const { request, document } = await ingest(
+      { kind: "text", text: "Invoice INV-4471 from Acme Supplies Co." },
+      "acme-INV-4471.pdf",
+      model,
+      { spent },
+    );
+
+    expect(model.doGenerateCalls).toHaveLength(2);
+    expect(spent).toHaveLength(2);
+    expect(request).toMatchObject({
+      title: "Pay Acme Supplies Co. invoice INV-4471, USD 1,551.35",
+      team: "finance",
+      priority: "normal",
+      status: "open",
+    });
+    expect(document).toMatchObject({
+      requestId: request.id,
+      kind: "invoice",
+      name: "acme-INV-4471.pdf",
+      data: invoice,
+      review: ["dueDate"],
+    });
+    expect(document.confidence).toMatchObject({ vendor: 0.95, dueDate: 0.5 });
+    expect(await listDocuments(request.id)).toEqual([document]);
+  });
+
+  it("files nothing when the model can't read the document", async () => {
+    const model = scripted('{"result":"invoice"}', '{"data":{}}');
+
+    await expect(
+      ingest({ kind: "text", text: "Smudged" }, "scan.png", model),
+    ).rejects.toThrow(BadAnswerError);
+
+    expect(await listRequests()).toEqual([]);
+  });
+
+  it("files nothing when the model doesn't answer a kind", async () => {
+    await expect(
+      ingest(
+        { kind: "text", text: "Hello" },
+        "memo.txt",
+        scripted('{"result":"memo"}'),
+      ),
+    ).rejects.toThrow(BadAnswerError);
+
+    expect(await listRequests()).toEqual([]);
+  });
+
+  it("fetches a page once, so both calls read the same text", async () => {
+    const fetch = vi.fn(
+      async () =>
+        new Response("<p>Invoice INV-4471 from Acme Supplies Co.</p>", {
+          headers: { "Content-Type": "text/html" },
+        }),
+    );
+    const model = scripted('{"result":"invoice"}', read);
+
+    await ingest(
+      { kind: "url", url: "https://example.com/inv" },
+      "inv",
+      model,
+      {
+        web: { fetch },
+      },
+    );
+
+    expect(fetch).toHaveBeenCalledOnce();
+    const prompts = model.doGenerateCalls.map((call) =>
+      JSON.stringify(call.prompt),
+    );
+    for (const prompt of prompts) expect(prompt).toContain("INV-4471");
+  });
+
+  it("throws UnreadablePageError for a page that can't be read, before any model runs", async () => {
+    const fetch = vi.fn(async () => new Response("Gone", { status: 404 }));
+    const model = scripted('{"result":"invoice"}', read);
+
+    await expect(
+      ingest({ kind: "url", url: "https://example.com/inv" }, "inv", model, {
+        web: { fetch },
+      }),
+    ).rejects.toThrow(UnreadablePageError);
+
+    expect(model.doGenerateCalls).toHaveLength(0);
+    expect(await listRequests()).toEqual([]);
+  });
+
+  it("deletes the request again when the document can't be saved", async () => {
+    vi.mocked(createRequest).mockImplementationOnce(async (input) => {
+      const actual = await vi.importActual<
+        typeof import("@/lib/requests/store")
+      >("@/lib/requests/store");
+      const request = await actual.createRequest(input);
+      // The documents table refuses the next row.
+      await query("alter table documents add constraint no_rows check (false)");
+      return request;
+    });
+
+    try {
+      await expect(
+        ingest(
+          { kind: "text", text: "Invoice" },
+          "a.pdf",
+          scripted('{"result":"invoice"}', read),
+        ),
+      ).rejects.toThrow();
+    } finally {
+      await query("alter table documents drop constraint no_rows");
+    }
+
+    expect(await listRequests()).toEqual([]);
+  });
+});
+
+describe("saveDocument", () => {
+  it("refuses a record that doesn't fit its kind, saving nothing", async () => {
+    const { id } = await createRequest({ title: "Pay", details: "Pay it." });
+
+    await expect(
+      saveDocument(id, {
+        kind: "email",
+        data: invoice as unknown as Email,
+        name: "x.pdf",
+        confidence: {},
+        review: [],
+      }),
+    ).rejects.toThrow();
+
+    expect(await listDocuments(id)).toEqual([]);
+  });
+
+  it("is deleted with its request", async () => {
+    const { request } = await ingest(
+      { kind: "text", text: "Invoice" },
+      "a.pdf",
+      scripted('{"result":"invoice"}', read),
+    );
+
+    await query("delete from requests where id = $1", [request.id]);
+
+    expect(await query("select id from documents")).toEqual([]);
+  });
+
+  it("lists nothing for an id that isn't one", async () => {
+    expect(await listDocuments("not-an-id")).toEqual([]);
+  });
+});

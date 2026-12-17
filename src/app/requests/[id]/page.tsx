@@ -4,10 +4,12 @@ import { connection } from "next/server";
 import { Suspense } from "react";
 
 import { RequestDetail } from "@/components/request-detail";
+import { RequestDocuments } from "@/components/request-documents";
 import { RequestRecordings } from "@/components/request-recordings";
 import { RequestResearch } from "@/components/request-research";
 import { requestProperties, Track } from "@/lib/analytics";
 import { currentUser, requireUser } from "@/lib/auth";
+import { listDocuments } from "@/lib/documents";
 import { listRecordings } from "@/lib/recordings";
 import { latestReport } from "@/lib/reports";
 import { getRequest } from "@/lib/requests/store";
@@ -31,7 +33,8 @@ export async function generateMetadata({
 
 /**
  * Reads the store on every visit, so a new request opens straight away,
- * with its latest research report and its recordings. An unknown id renders the not-found page.
+ * with the documents it was filed from, its latest research report and its
+ * recordings. An unknown id renders the not-found page.
  */
 async function RequestContent({
   params,
@@ -41,8 +44,9 @@ async function RequestContent({
   const { id } = await params;
   await requireUser(`/requests/${encodeURIComponent(id)}`);
   await connection();
-  const [request, report, recordings] = await Promise.all([
+  const [request, documents, report, recordings] = await Promise.all([
     getRequest(id),
+    listDocuments(id),
     latestReport(id),
     listRecordings(id),
   ]);
@@ -50,6 +54,7 @@ async function RequestContent({
   return (
     <>
       <RequestDetail request={request} />
+      <RequestDocuments documents={documents} />
       <RequestResearch request={request} report={report} />
       <RequestRecordings requestId={request.id} recordings={recordings} />
       <Track event="request_viewed" properties={requestProperties(request)} />

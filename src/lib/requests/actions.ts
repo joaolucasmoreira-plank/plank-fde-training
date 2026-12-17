@@ -12,6 +12,8 @@ import { requestProperties, track } from "@/lib/analytics";
 import { requireUser } from "@/lib/auth";
 import { chatModel } from "@/lib/chat";
 import { databaseUnavailable, reasonOf } from "@/lib/db";
+import { ingest } from "@/lib/documents";
+import { BadAnswerError, mediaTypes, type MediaType } from "@/lib/extract";
 import { investigate, pageInvestigationTime } from "@/lib/investigate";
 import {
   investigationLimit,
@@ -22,7 +24,7 @@ import {
 } from "@/lib/rate-limit";
 import { costOf } from "@/lib/providers";
 import { getRecording, saveRecording } from "@/lib/recordings";
-import { maxRecordingBytes } from "@/lib/recording-size";
+import { maxUploadBytes, type UploadState } from "@/lib/upload";
 import { investigationQuestion, saveReport } from "@/lib/reports";
 import {
   askRecording,
@@ -309,10 +311,8 @@ export async function investigateRequest(
   return {};
 }
 
-export type AttachRecordingState = {
-  /** Why the last recording wasn't attached. */
-  error?: string;
-};
+/** Why the last recording wasn't attached, if it wasn't. */
+export type AttachRecordingState = UploadState;
 
 /**
  * Reads a video uploaded from a request's page and saves what it shows: a
@@ -335,7 +335,7 @@ export async function attachRecording(
   if (!(file instanceof File) || file.size === 0) {
     return { error: "Choose a video to attach." };
   }
-  if (file.size > maxRecordingBytes) {
+  if (file.size > maxUploadBytes) {
     return { error: "That recording is over 4 MB. Attach a shorter one." };
   }
 
@@ -392,6 +392,65 @@ export async function attachRecording(
   }
   refresh();
   return {};
+}
+
+/** Why the last document filed no request, if it didn't. */
+export type SubmitDocumentState = UploadState;
+
+/**
+ * Files a request from a document uploaded on the new-request page, under
+ * `document`: a PDF or an image of at most 4 MB. WorkBot tells its kind,
+ * reads it and files the request, then opens it. Counts against the limit
+ * shared with the form and POST /api/requests, once the file is valid.
+ */
+export async function submitDocument(
+  _previous: SubmitDocumentState,
+  formData: FormData,
+): Promise<SubmitDocumentState> {
+  const user = await requireUser("/requests/new");
+
+  const file = formData.get("document");
+  if (!(file instanceof File) || file.size === 0) {
+    return { error: "Choose a document to file." };
+  }
+  if (!(mediaTypes as readonly string[]).includes(file.type)) {
+    return { error: "Choose a PDF, or a PNG, JPEG or WebP image." };
+  }
+  if (file.size > maxUploadBytes) {
+    return { error: "That file is over 4 MB. Choose a smaller one." };
+  }
+
+  let id: string;
+  try {
+    const limit = await takeRateLimit(requestCreationLimit, user.email);
+    if (!limit.allowed) {
+      return {
+        error: `You've filed too many requests. Try again in ${minutesToWait(limit.retryAfter)}.`,
+      };
+    }
+    const { request } = await ingest(
+      {
+        kind: "file",
+        data: new Uint8Array(await file.arrayBuffer()),
+        mediaType: file.type as MediaType,
+      },
+      file.name,
+      chatModel("small"),
+    );
+    await track("request_submitted", {
+      ...requestProperties(request),
+      channel: "document",
+    });
+    id = request.id;
+  } catch (error) {
+    if (error instanceof BadAnswerError) {
+      console.error("WorkBot couldn't read a document:", error.message);
+      return { error: "WorkBot couldn't read this document. Try another." };
+    }
+    console.error("Filing a request from a document failed:", reasonOf(error));
+    return { error: "WorkBot couldn't file this document. Try again." };
+  }
+  redirect(`/requests/${id}`);
 }
 
 export type AskRecordingState = {

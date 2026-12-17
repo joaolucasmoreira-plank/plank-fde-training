@@ -19,7 +19,14 @@ describe("requestSummary", () => {
     expect(await requestSummary()).toEqual({
       total: 0,
       byStatus: { open: 0, in_progress: 0, done: 0 },
-      byTeam: { operations: 0, engineering: 0, finance: 0, people: 0, it: 0 },
+      byTeam: {
+        operations: 0,
+        engineering: 0,
+        finance: 0,
+        people: 0,
+        it: 0,
+        support: 0,
+      },
       byPriority: { low: 0, normal: 0, high: 0, urgent: 0 },
       latest: [],
     });
@@ -43,6 +50,7 @@ describe("requestSummary", () => {
       finance: 1,
       people: 0,
       it: 2,
+      support: 0,
     });
     expect(summary.byPriority).toEqual({
       low: 1,

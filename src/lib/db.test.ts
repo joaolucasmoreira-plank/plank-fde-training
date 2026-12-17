@@ -52,6 +52,24 @@ describe("query", () => {
     for (const statement of schema) await query(statement);
   });
 
+  it("lets a database made before the support team take it", async () => {
+    await query("truncate requests cascade");
+    await query(`alter table requests drop constraint requests_team_check`);
+    await query(`alter table requests add constraint requests_team_check
+      check (team in ('operations', 'engineering', 'finance', 'people', 'it'))`);
+    const insert = () =>
+      query(
+        `insert into requests (title, details, team, priority)
+         values ('Broken chairs', 'Three arrived broken.', 'support', 'high')`,
+      );
+    await expect(insert()).rejects.toThrow();
+
+    for (const statement of schema) await query(statement);
+
+    await insert();
+    await query("truncate requests cascade");
+  });
+
   it("keeps one database across module reloads", async () => {
     await query("create temporary table reload_check (n int)");
 

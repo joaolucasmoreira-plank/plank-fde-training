@@ -17,6 +17,8 @@ import {
 } from "vitest";
 
 import { query } from "@/lib/db";
+import { ingest } from "@/lib/documents";
+import { BadAnswerError } from "@/lib/extract";
 import {
   investigate,
   pageInvestigationTime,
@@ -41,6 +43,7 @@ import {
   deleteRequest,
   editRequest,
   investigateRequest,
+  submitDocument,
   submitRequest,
 } from "./actions";
 import type { Status } from "./model";
@@ -113,6 +116,9 @@ vi.mock("node:fs/promises", async (importOriginal) => {
   return { ...actual, mkdtemp: vi.fn(actual.mkdtemp) };
 });
 
+// No model reads a document: each test says what ingest gives back.
+vi.mock("@/lib/documents", () => ({ ingest: vi.fn() }));
+
 vi.mock("@/lib/rate-limit", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/rate-limit")>();
   return { ...actual, takeRateLimit: vi.fn(actual.takeRateLimit) };
@@ -154,6 +160,7 @@ beforeEach(async () => {
   vi.mocked(describeFrames).mockReset();
   vi.mocked(summarize).mockReset();
   vi.mocked(askRecording).mockReset();
+  vi.mocked(ingest).mockReset();
 });
 
 describe("signed out", () => {
@@ -1087,5 +1094,104 @@ describe("askAboutRecording", () => {
       askAboutRecording(id, {}, form({ question: "Q" })),
     ).rejects.toThrow("NEXT_REDIRECT");
     expect(askRecording).not.toHaveBeenCalled();
+  });
+});
+
+describe("submitDocument", () => {
+  /** A form with `data` uploaded under `document` as a file of this type. */
+  function document(data: BlobPart, type = "application/pdf") {
+    const sent = new FormData();
+    sent.set("document", new File([data], "acme-INV-4471.pdf", { type }));
+    return sent;
+  }
+
+  /** What ingest gives back when it files the request for real. */
+  async function filed() {
+    const request = await createRequest({
+      title: "Pay Acme Supplies Co. invoice INV-4471, USD 1,551.35",
+      details: "Due 2026-10-31.",
+      team: "finance",
+    });
+    vi.mocked(ingest).mockResolvedValueOnce({
+      request,
+      document: {} as Awaited<ReturnType<typeof ingest>>["document"],
+    });
+    return request;
+  }
+
+  it("reads the file on the small model, tracks the filing and opens the request", async () => {
+    const request = await filed();
+
+    await expect(submitDocument({}, document("%PDF-1.7"))).rejects.toThrow(
+      `NEXT_REDIRECT /requests/${request.id}`,
+    );
+
+    const [source, name, model] = vi.mocked(ingest).mock.calls[0];
+    expect(source).toMatchObject({
+      kind: "file",
+      mediaType: "application/pdf",
+    });
+    expect(
+      new TextDecoder().decode((source as { data: Uint8Array }).data),
+    ).toBe("%PDF-1.7");
+    expect(name).toBe("acme-INV-4471.pdf");
+    expect(model).toEqual({ modelId: "small" });
+    expect(track).toHaveBeenCalledWith(
+      "request_submitted",
+      expect.objectContaining({ team: "finance", channel: "document" }),
+    );
+    expect(takeRateLimit).toHaveBeenCalledOnce();
+  });
+
+  it("refuses a missing file, another type, and one over 4 MB, before any work", async () => {
+    expect(await submitDocument({}, new FormData())).toEqual({
+      error: "Choose a document to file.",
+    });
+    expect(await submitDocument({}, document("<html>", "text/html"))).toEqual({
+      error: "Choose a PDF, or a PNG, JPEG or WebP image.",
+    });
+    expect(
+      await submitDocument({}, document(new Uint8Array(4 * 1024 * 1024 + 1))),
+    ).toEqual({ error: "That file is over 4 MB. Choose a smaller one." });
+
+    expect(takeRateLimit).not.toHaveBeenCalled();
+    expect(ingest).not.toHaveBeenCalled();
+  });
+
+  it("shares the limit with the form, so after 10 filings it says when to try again", async () => {
+    for (let i = 0; i < 10; i++) {
+      await expect(submitRequest({}, form(valid))).rejects.toThrow(
+        "NEXT_REDIRECT",
+      );
+    }
+
+    const state = await submitDocument({}, document("%PDF-1.7"));
+
+    expect(state.error).toMatch(
+      /^You've filed too many requests\. Try again in \d+ minutes?\.$/,
+    );
+    expect(ingest).not.toHaveBeenCalled();
+  });
+
+  it("says when WorkBot can't read the document, or can't file it", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.mocked(ingest).mockRejectedValueOnce(new BadAnswerError("No kind."));
+    expect(await submitDocument({}, document("%PDF-1.7"))).toEqual({
+      error: "WorkBot couldn't read this document. Try another.",
+    });
+    vi.mocked(ingest).mockRejectedValueOnce(new Error("overloaded"));
+    expect(await submitDocument({}, document("%PDF-1.7"))).toEqual({
+      error: "WorkBot couldn't file this document. Try again.",
+    });
+    expect(track).not.toHaveBeenCalled();
+    vi.mocked(console.error).mockRestore();
+  });
+
+  it("sends a signed-out visit to sign in before reading anything", async () => {
+    signedOut();
+    await expect(submitDocument({}, document("%PDF-1.7"))).rejects.toThrow(
+      "NEXT_REDIRECT /sign-in?next=/requests/new",
+    );
+    expect(ingest).not.toHaveBeenCalled();
   });
 });

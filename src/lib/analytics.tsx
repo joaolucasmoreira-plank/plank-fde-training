@@ -30,10 +30,11 @@ export type Events = {
 
 /**
  * Where a request was filed from: the request form, a generated page (through
- * `POST /api/requests`), a message triaged by `POST /api/intake`, or a call on
- * the voice line (`POST /api/voice`).
+ * `POST /api/requests`), a message triaged by `POST /api/intake`, a call on
+ * the voice line (`POST /api/voice`), or a document WorkBot read (the
+ * new-request page's upload or `POST /api/documents`).
  */
-export type Channel = "form" | "page" | "api" | "voice";
+export type Channel = "form" | "page" | "api" | "voice" | "document";
 
 /**
  * What every event about one request carries, so each funnel step can be
