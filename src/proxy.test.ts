@@ -95,6 +95,8 @@ describe("proxy", () => {
       ["/admin", "/admin"],
       ["/admin/settings", "/admin/settings"],
       ["/settings", "/settings"],
+      ["/knowledge", "/knowledge"],
+      ["/knowledge/it/laptop-setup", "/knowledge/it/laptop-setup"],
     ])("sends %s to sign in first, then back", (path, next) => {
       const response = visit(path);
 

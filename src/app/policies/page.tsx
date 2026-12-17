@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 
-import { PoliciesTable } from "@/components/policies-table";
+import { DocumentsTable } from "@/components/documents-table";
 import { listPolicies } from "@/lib/policies";
 
 export const metadata: Metadata = {
@@ -17,7 +17,13 @@ export default function PoliciesPage() {
           The rules the company runs on, each owned by a team.
         </p>
       </div>
-      <PoliciesTable policies={listPolicies()} />
+      <DocumentsTable
+        heading="Policy"
+        documents={listPolicies().map((policy) => ({
+          ...policy,
+          href: `/policies/${policy.slug}`,
+        }))}
+      />
     </main>
   );
 }

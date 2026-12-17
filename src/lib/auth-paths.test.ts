@@ -14,6 +14,8 @@ describe("isGuardedPath", () => {
     "/admin/settings",
     "/settings",
     "/voice",
+    "/knowledge",
+    "/knowledge/faq/refunds",
   ])("guards %s", (path) => {
     expect(isGuardedPath(path)).toBe(true);
   });
@@ -28,6 +30,7 @@ describe("isGuardedPath", () => {
     "/api/generate",
     "/api/chat",
     "/administer",
+    "/knowledgeable",
     "/settingsx",
     "/voicex",
     "/api/requests",

@@ -53,6 +53,7 @@ describe("AccountNav", () => {
       "/requests",
       "/voice",
       "/policies",
+      "/knowledge",
       "/dashboards",
       "/settings",
     ]) {
@@ -81,8 +82,12 @@ describe("AccountNav", () => {
     expect(markup.indexOf('href="/voice"')).toBeLessThan(
       markup.indexOf('href="/policies"'),
     );
-    expect(markup).toMatch(/href="\/dashboards"[^>]*>Dashboards</);
+    expect(markup).toMatch(/href="\/knowledge"[^>]*>Knowledge base</);
     expect(markup.indexOf('href="/policies"')).toBeLessThan(
+      markup.indexOf('href="/knowledge"'),
+    );
+    expect(markup).toMatch(/href="\/dashboards"[^>]*>Dashboards</);
+    expect(markup.indexOf('href="/knowledge"')).toBeLessThan(
       markup.indexOf('href="/dashboards"'),
     );
     expect(markup).toMatch(/href="\/settings"[^>]*>Settings</);

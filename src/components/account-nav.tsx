@@ -17,7 +17,7 @@ const menuItem = cn(
 /**
  * The header's links, which depend on who's signed in: only Sign in for a
  * visitor; for a signed-in person, a menu under their name with Chat,
- * Requests, Voice, Policies, Dashboards, Admin for admins, Settings and Sign out.
+ * Requests, Voice, Policies, Knowledge base, Dashboards, Admin for admins, Settings and Sign out.
  */
 export async function AccountNav() {
   const user = await currentUser();
@@ -44,6 +44,9 @@ export async function AccountNav() {
       </Link>
       <Link href="/policies" className={menuItem}>
         Policies
+      </Link>
+      <Link href="/knowledge" className={menuItem}>
+        Knowledge base
       </Link>
       <Link href="/dashboards" className={menuItem}>
         Dashboards
