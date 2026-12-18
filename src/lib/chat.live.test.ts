@@ -60,7 +60,11 @@ it("answers after the note changes, whether the earlier reply ended or was stopp
   const states = await reply([puzzle], "The person is called Ana.");
   const whole = states.at(-1)!;
   const stopped = states.findLast(
-    (state) => has(state, "reasoning") && !has(state, "text"),
+    (state) =>
+      !has(state, "text") &&
+      state.parts.some(
+        (part) => part.type === "reasoning" && part.state === "streaming",
+      ),
   )!;
   expect(has(whole, "reasoning")).toBe(true);
   expect(has(whole, "text")).toBe(true);
