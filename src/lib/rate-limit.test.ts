@@ -78,12 +78,12 @@ describe("takeRateLimit", () => {
 });
 
 describe("the limits", () => {
-  it("allow 10 requests and 30 chat replies per 10 minutes", () => {
+  it("allow 10 requests per 10 minutes and 20 chat replies per 5", () => {
     expect(requestCreationLimit).toMatchObject({
       limit: 10,
       windowSeconds: 600,
     });
-    expect(chatReplyLimit).toMatchObject({ limit: 30, windowSeconds: 600 });
+    expect(chatReplyLimit).toMatchObject({ limit: 20, windowSeconds: 300 });
   });
 });
 

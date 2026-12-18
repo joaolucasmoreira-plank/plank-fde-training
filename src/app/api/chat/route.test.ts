@@ -467,16 +467,16 @@ describe("/api/chat", () => {
   );
 
   describe("rate limit", () => {
-    /** Uses up Ana's 30 replies, as earlier requests would have. */
+    /** Uses up Ana's 20 replies, as earlier requests would have. */
     async function useUpReplies() {
-      for (let i = 0; i < 30; i++) {
+      for (let i = 0; i < 20; i++) {
         expect((await takeRateLimit(chatReplyLimit, ana.email)).allowed).toBe(
           true,
         );
       }
     }
 
-    it("POST answers 429 after 30 replies in 10 minutes, never calling the model", async () => {
+    it("POST answers 429 after 20 replies in 5 minutes, never calling the model", async () => {
       await useUpReplies();
 
       const response = await post(valid);
@@ -485,7 +485,7 @@ describe("/api/chat", () => {
       expect(response.headers.get("cache-control")).toBe("no-store");
       const retryAfter = Number(response.headers.get("retry-after"));
       expect(retryAfter).toBeGreaterThanOrEqual(1);
-      expect(retryAfter).toBeLessThanOrEqual(600);
+      expect(retryAfter).toBeLessThanOrEqual(300);
       expect(TooManyChatResponse.parse(await response.json())).toEqual({
         error: "Too many requests",
       });
@@ -503,7 +503,7 @@ describe("/api/chat", () => {
     });
 
     it("doesn't count a request it refuses as invalid", async () => {
-      for (let i = 0; i < 30; i++) await post({ ...valid, id: undefined });
+      for (let i = 0; i < 20; i++) await post({ ...valid, id: undefined });
 
       expect((await post(valid)).status).toBe(200);
     });
@@ -884,7 +884,7 @@ describe("/api/chat", () => {
       settings.chatContextBudget = 1_000;
       const small = summaryModel();
       anthropic.small = small;
-      for (let i = 0; i < 30; i++) {
+      for (let i = 0; i < 20; i++) {
         await takeRateLimit(chatReplyLimit, ana.email);
       }
 

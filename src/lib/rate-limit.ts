@@ -17,11 +17,11 @@ export const requestCreationLimit: RateLimit = {
   windowSeconds: 10 * 60,
 };
 
-/** Chat replies, each of which costs money. */
+/** Chat replies and voice turns together, each of which costs money. */
 export const chatReplyLimit: RateLimit = {
   name: "chat",
-  limit: 30,
-  windowSeconds: 10 * 60,
+  limit: 20,
+  windowSeconds: 5 * 60,
 };
 
 /** Generated interfaces, each a model call that costs money. */

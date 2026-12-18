@@ -16,6 +16,124 @@ Days verify in order.
 
 Keep commits small and messages honest. They are what the check reads.
 
+## Deploy
+
+WorkBot runs on Vercel, with its data in Neon Postgres and its workflows on
+Inngest Cloud. Merging to `main` deploys to production, and every pull request
+gets a preview, which is the staging environment.
+
+### Set it up once
+
+1. **Vercel:** import the repository as a project, with its root folder as the
+   root directory. `site/` is a separate app, and can be a second project.
+2. **Postgres:** connect Neon from the Vercel Marketplace, and have it create a
+   database branch for each preview. It sets `DATABASE_URL`. Any other Postgres
+   needs the pgvector extension and a user who may create it: WorkBot runs
+   `create extension` and creates its own tables on first use.
+3. **Sign-in:** turn on Neon Auth and copy its settings as `.env.example`
+   says. Without it, nobody can sign in.
+4. **Inngest:** install Inngest's Vercel integration for the project. It sets
+   `INNGEST_EVENT_KEY` and `INNGEST_SIGNING_KEY`, and syncs the functions on
+   every deployment. Previews sit behind Vercel's sign-in, so also turn on
+   Protection Bypass for Automation in Vercel, and paste its secret into the
+   integration's "Deployment protection key".
+5. **Variables:** set the rest in the Vercel project's settings, for Production
+   and Preview. `.env.example` lists them all: the names without a `#` must be
+   set, and the others are optional. A change applies from the next deployment.
+6. **Knowledge base:** index it from this machine, against the production
+   database. Paste its URL at the silent prompt, which keeps it out of the
+   shell's history:
+
+   ```
+   read -rs DATABASE_URL && export DATABASE_URL
+   pnpm knowledge:index
+   unset DATABASE_URL
+   ```
+
+   With `VOYAGE_API_KEY` set in `.env.local`, search compares meanings; without
+   it, words. Run it again whenever `content/knowledge` changes: a deployment
+   doesn't update documents already in the index.
+
+### Release
+
+1. Run `/pre-deploy` in Claude Code. It checks the types, the tests, stray
+   `console.log` calls, and that each required variable is set on this machine,
+   including those the app runs without here, such as the Inngest keys.
+   It can't see Vercel's variables: check those in the project's settings.
+2. Open a pull request, wait for CI, and try the change on its preview.
+3. Merge it. When the deployment is ready, sign in, and check in Inngest's
+   Production environment that the app synced and lists its functions.
+
+To undo a release, use Instant Rollback in Vercel. It doesn't undo changes to
+the database.
+
+### Preview and production
+
+Both are one Vercel project, and some things are shared:
+
+|                                    | Preview (staging)                                                          | Production                 |
+| ---------------------------------- | -------------------------------------------------------------------------- | -------------------------- |
+| Database                           | A Neon branch for each preview, copied from production's when it's created | The main Neon branch       |
+| Inngest                            | A branch environment for each Git branch, with its own signing key         | The Production environment |
+| `ANTHROPIC_API_KEY`                | Shared                                                                     | Shared                     |
+| `POSTHOG_KEY`                      | Shared                                                                     | Shared                     |
+| `VOYAGE_API_KEY`, `COHERE_API_KEY` | The same keys                                                              | The same keys              |
+| Who may sign in                    | Its own `AUTH_ALLOWED_EMAILS` and `ADMIN_EMAILS`                           | Its own                    |
+
+- **One Anthropic bill:** previews spend on the same key, and against the same
+  limits. Each database counts only its own calls, so production's spend alert
+  doesn't include what previews spent since they were created.
+- **One set of analytics:** both send events to the same PostHog project. Filter
+  by the `environment` property to tell them apart.
+- **Copied data:** a preview starts with everything production holds, people's
+  data included. Keep previews behind Vercel's sign-in, and delete their
+  database branches when you're done.
+- **Trusted branches only:** a preview runs its branch's code with these keys
+  and that data. Give write access only to people you trust with both, and keep
+  Vercel's Git Fork Protection on, so a fork's pull request needs approval.
+
+### Alerts
+
+Every hour, the `watch` function checks the model calls and writes to the
+operations team's outbox, at the bottom of `/admin/inbox`, when:
+
+- more than 10% of the last hour's calls failed, out of at least 10. It says so
+  at most once an hour.
+- the last 24 hours cost more than `ALERT_DAILY_DOLLARS`, $5 by default. It says
+  so at most once a day, in UTC. The 24 hours roll, so one expensive evening
+  can raise an alert on two days.
+
+Nothing emails these alerts yet, so someone has to look, and the outbox shows
+only its 50 newest messages. To run the check now,
+open `watch` in the Inngest dashboard and press Invoke. A preview's database
+starts with production's calls, so a preview can repeat production's alerts.
+
+### Personal data
+
+In Postgres:
+
+| Data                                                                                                                    | Tables                                           | Kept                                                           |
+| ----------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------ | -------------------------------------------------------------- |
+| Accounts: names, emails and sessions                                                                                    | Neon Auth's own                                  | Until deleted in Neon                                          |
+| Requests, with their investigations, recordings' notes and documents' fields, which may name anyone                     | `requests`, `reports`, `recordings`, `documents` | Until the request is deleted                                   |
+| Notes the assistant saved                                                                                               | `notes`                                          | Not deleted                                                    |
+| What WorkBot remembers about each person, by email                                                                      | `memories`, `memory_resets`                      | Until they forget it at `/settings`; the date they asked stays |
+| Uploaded documents, whole, with the fields read from them and the uploader's email, even after their request is deleted | `inbox`                                          | Not deleted                                                    |
+| Messages to people, by email, which may quote a request's title or a file's name                                        | `notifications`                                  | Not deleted                                                    |
+| Who made each model call, by email, and its cost, never what was asked or answered                                      | `traces`                                         | Not deleted                                                    |
+| How often each person used a limited feature, by email                                                                  | `rate_limits`                                    | Until their next use                                           |
+
+Outside Postgres:
+
+- **Inngest** keeps each run's data for its own retention period, which includes
+  documents' names and the fields read from them.
+- **Anthropic** gets what the models read: messages, memories, requests,
+  documents and video frames. **Cohere** gets the voice line's recordings, and
+  **Voyage** the knowledge base and what people search it for. An investigation
+  may also search and read public sites for what the request says.
+- **PostHog** gets a random visitor id and each request's id, team, priority and
+  status, never its text or an email.
+
 ## Structure
 
 Yours to decide. From Week 6 the course moves WorkBot into a config-first
