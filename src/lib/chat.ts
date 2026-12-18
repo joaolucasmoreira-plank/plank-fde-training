@@ -25,7 +25,7 @@ import { config } from "./config.ts";
 import type { Exchange } from "./memory.ts";
 import { anthropicModels } from "./models.ts";
 import { maxRounds } from "./providers.ts";
-import { systemPrompt, systemVersion } from "./system-prompt.ts";
+import type { Prompt } from "./prompts.ts";
 import type { Tool } from "./tool.ts";
 import {
   customerTools,
@@ -284,7 +284,9 @@ export type ReplyOptions = {
   tools: ToolSet;
   /** Defaults to the configured Claude model. */
   model?: LanguageModel;
-  /** Added after the system prompt, such as what WorkBot remembers about the person. */
+  /** The version of the system prompt this person gets. */
+  system: Prompt;
+  /** Sent after the system prompt, such as what WorkBot remembers about the person. */
   note?: string;
   /**
    * Called with the last question and the reply once the reply has finished
@@ -302,6 +304,7 @@ export async function streamReply({
   messages,
   tools,
   model = chatModel(),
+  system,
   note,
   onReply,
   abortSignal,
@@ -317,10 +320,22 @@ export async function streamReply({
   // under, and Anthropic refuses it under any others. The note changes them
   // partway through a chat, so send the answers and tool results without it.
   const history = pruneMessages({ messages: converted, reasoning: "all" });
-  const result = withTrace({ name: "chat", prompt: systemVersion }, () =>
+  const result = withTrace({ name: "chat", prompt: system.id }, () =>
     streamText({
       model,
-      instructions: note ? `${systemPrompt}\n\n${note}` : systemPrompt,
+      instructions: [
+        {
+          role: "system",
+          content: system.text,
+          // Caches the tools and this prompt, which come first and are the
+          // same on every call. The note changes, so it goes after.
+          providerOptions: {
+            anthropic: { cacheControl: { type: "ephemeral" } },
+          },
+        },
+        // Anthropic refuses an empty text block.
+        ...(note ? [{ role: "system" as const, content: note }] : []),
+      ],
       messages: history,
       tools,
       stopWhen: isStepCount(maxRounds),

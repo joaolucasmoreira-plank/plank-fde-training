@@ -13,7 +13,9 @@ import { compact, contextNote } from "@/lib/context";
 import { databaseUnavailable, reasonOf } from "@/lib/db";
 import { invalid, readJson } from "@/lib/json-body";
 import { learnFrom, memoryNote, recall, type Exchange } from "@/lib/memory";
+import { promptOf } from "@/lib/prompts";
 import { chatReplyLimit, takeRateLimit } from "@/lib/rate-limit";
+import { systemName, systemPrompt } from "@/lib/system-prompt";
 import { customerTools } from "@/lib/tools";
 
 import {
@@ -38,30 +40,6 @@ const noStore = { "Cache-Control": "no-store" };
  * database driver need.
  */
 export const maxDuration = 60;
-
-/** Counts this reply against the person's limit, or the answer refusing it. */
-async function refusedByLimit(email: string): Promise<Response | undefined> {
-  let result;
-  try {
-    result = await takeRateLimit(chatReplyLimit, email);
-  } catch (error) {
-    // A reply costs money, so without a count there's no reply.
-    if (!databaseUnavailable(error)) throw error;
-    console.error("The chat API couldn't reach the database:", reasonOf(error));
-    return Response.json(
-      { error: "The database didn't answer" } satisfies UnavailableChatResponse,
-      { status: 503, headers: noStore },
-    );
-  }
-  if (result.allowed) return undefined;
-  return Response.json(
-    { error: "Too many requests" } satisfies TooManyChatResponse,
-    {
-      status: 429,
-      headers: { ...noStore, "Retry-After": String(result.retryAfter) },
-    },
-  );
-}
 
 export async function POST(request: Request) {
   // Each reply costs money, so only signed-in people get one.
@@ -103,8 +81,31 @@ export async function POST(request: Request) {
   const recalled = recall(user.email);
 
   // Counted only once the conversation is valid, just before the model runs.
-  const refused = await refusedByLimit(user.email);
-  if (refused) return refused;
+  let limit, system;
+  try {
+    [limit, system] = await Promise.all([
+      takeRateLimit(chatReplyLimit, user.email),
+      promptOf(systemName, user.email, systemPrompt),
+    ]);
+  } catch (error) {
+    // A reply costs money, so without a count there's no reply. Nor without
+    // the saved prompt: the code's could undo a rollback.
+    if (!databaseUnavailable(error)) throw error;
+    console.error("The chat API couldn't reach the database:", reasonOf(error));
+    return Response.json(
+      { error: "The database didn't answer" } satisfies UnavailableChatResponse,
+      { status: 503, headers: noStore },
+    );
+  }
+  if (!limit.allowed) {
+    return Response.json(
+      { error: "Too many requests" } satisfies TooManyChatResponse,
+      {
+        status: 429,
+        headers: { ...noStore, "Retry-After": String(limit.retryAfter) },
+      },
+    );
+  }
 
   // Past the budget, the middle of the conversation is summed up by the small
   // model; within it, nothing is called. It runs alongside the memory read,
@@ -137,6 +138,7 @@ export async function POST(request: Request) {
     streamReply({
       messages: fitted.messages,
       tools,
+      system,
       note: [memoryNote(known), fitted.summary && contextNote(fitted.summary)]
         .filter(Boolean)
         .join("\n\n"),
