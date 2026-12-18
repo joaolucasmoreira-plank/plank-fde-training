@@ -162,7 +162,8 @@ export type EvalOptions = {
 };
 
 /** A table cell: one line, with its pipes escaped. */
-const cell = (text: string) => text.replace(/\s+/g, " ").replace(/\|/g, "\\|");
+export const cell = (text: string) =>
+  text.replace(/\s+/g, " ").replace(/\|/g, "\\|");
 
 export const tableHeader = [
   "| Document | Kind | Fields right | Wrong |",
