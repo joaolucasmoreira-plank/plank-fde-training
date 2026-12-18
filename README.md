@@ -140,7 +140,8 @@ Outside Postgres:
 together: what runs, where the state is, which model does what, and why.
 
 [`docs/design/brief-b.md`](docs/design/brief-b.md) designs a contract analyzer for
-a law firm from the same parts. It's a design only: nothing in it is built.
+a law firm from the same parts, with its build plan, costs and pitch. It's a design
+only: nothing in it is built.
 
 ## Your profile
 
