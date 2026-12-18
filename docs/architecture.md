@@ -1,6 +1,6 @@
 # WorkBot's architecture
 
-WorkBot takes a company's work requests from people, documents and calls, and answers questions about its policies. This document is for the engineer who changes it next: what runs, where the state is, which model does what, and why. [`AGENTS.md`](../AGENTS.md) holds the detailed map and the rules for working in the code.
+WorkBot takes a company's work requests from people, documents and calls, and answers questions about its policies. This document is for the engineer who changes it next. [`AGENTS.md`](../AGENTS.md) holds the detailed map and the code's rules.
 
 ## System
 
@@ -64,7 +64,7 @@ An agent here is a model that chooses its next step, or a chain of model calls t
 
 Each pattern has the fewest moving parts its task allows. A chat question needs an unknown number of lookups, so one loop is enough. An investigation reads many pages, so specialists read them and the analyst sees only the findings. A web page with no API can only be seen, one screenshot at a time. The research chain's steps never change, so code orders them. A customer reply needs a second reader, so an editor may send it back twice, and code, not the prompt, refuses a reply without citations or approval.
 
-Everything else is a **single model call** with a schema, because it has no choice of tools: intake, document classification and extraction, each voice turn, recordings, conversation summaries and memory. All run on Haiku. Generated dashboards use `CHAT_MODEL`.
+Everything else is **fixed model calls** that choose no tools, on Haiku. Intake, document classification, extraction and memory take one call each, with a schema. A voice turn takes up to two, a recording one per 8 frames plus one to merge them, and a conversation summary is one call for plain text. Generated dashboards use `CHAT_MODEL`.
 
 **Prices** per million tokens, from `src/lib/models.ts`:
 
@@ -92,7 +92,7 @@ Tokens read from the prompt cache cost a tenth of the input price on Haiku and a
 4. The model gets the prompt, the memories and summary as a note, then the messages. It calls tools as needed, and the reply streams back.
 5. After the reply, Haiku picks at most 3 new facts about the person and saves them to `memories`, ready for the next message.
 
-So a message's memory has two sources: lasting facts from Postgres, and the conversation itself, which the browser sends each time.
+So a message's memory has two sources: facts from Postgres, and the conversation the browser sends each time.
 
 ### A document
 
@@ -120,7 +120,7 @@ A document sent through the new-request page or `POST /api/documents` skips the 
 ## Tradeoffs
 
 - **Haiku by default**, over Sonnet everywhere. Price: weaker answers on hard questions; Sonnet costs 20 times as much.
-- **Our own agent loop**, over a framework. Price: we maintain it; in return it stops on dollars and time.
+- **Our own agent loop**, over a framework. Price: we maintain it; it stops on dollars and time.
 - **Postgres for vectors and rate limits**, over a vector store and Redis. Price: one outage stops everything, and each limited call costs a query.
 - **Conversations in the browser**, over a server table. Price: they don't follow a person to another device, and support can't read them.
 - **A person reviews doubtful inbox documents**, over filing everything. Price: up to 3 days' delay.
@@ -132,9 +132,9 @@ A document sent through the new-request page or `POST /api/documents` skips the 
 **What exists**
 
 - **Limits.** Per person: 20 chat and voice turns every 5 minutes; every 10 minutes, 10 new requests, 20 generated dashboards, 30 voice clips, 5 investigations and 5 recordings. Agents also stop on steps, and some on dollars and time.
-- **Retries.** The app's model calls retry twice, and intake and voice once. Extraction gets 3 tries to fit its schema. Each workflow step retries 3 times, then the item is marked `failed`.
+- **Retries.** The app's model calls retry twice, and intake and voice once. Extraction gets 3 tries to fit its schema. Each workflow step retries 3 times; then a document not yet stored, rejected or expired is marked `failed`.
 - **Guards.** Every page and route that reads or changes requests checks sign-in. `read_url` opens only public addresses, and in the chat only links from the conversation. Keys on messages and one run per item stop duplicates.
-- **Alerts.** Each hour, operations gets a message if over 10% of at least 10 model calls failed, or if a day's spend passed $5 (`ALERT_DAILY_DOLLARS`).
+- **Alerts.** An hourly check messages operations if over 10% of the hour's calls failed, out of at least 10, or if 24 hours' spend passed $5 (`ALERT_DAILY_DOLLARS`): at most one failure alert an hour and one spend alert a day.
 
 **When a service is down**
 
@@ -150,6 +150,6 @@ A document sent through the new-request page or `POST /api/documents` skips the 
 **What's missing**, each a proposed backlog item:
 
 - **Model fallback chain:** try a second model or provider when the first fails.
-- **Circuit breaker:** stop calling a failing service for a while, instead of making each person wait for the retries.
+- **Circuit breaker:** stop calling a failing service for a while.
 - **Response cache:** answer a repeated question without paying again. Only the prompt and tool definitions are cached today.
 - **Server-side transcripts:** keep conversations across devices, and let a bad answer be looked into.
