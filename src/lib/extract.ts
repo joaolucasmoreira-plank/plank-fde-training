@@ -26,6 +26,7 @@ import {
 import { z } from "zod";
 
 import { kinds, schemas, type Kind } from "./document-model.ts";
+import { withTrace } from "./tracing.ts";
 import { fetchPage, htmlToText, type WebOptions } from "./web.ts";
 
 /** The files that go to the model whole, as a PDF or an image. */
@@ -231,14 +232,18 @@ export async function extract<S extends z.ZodObject>(
   ];
   for (let attempt = 1; ; attempt++) {
     try {
-      const result = await generateText({
-        model,
-        instructions: extractInstructions,
-        messages,
-        output: Output.object({ schema: answer }),
-        maxOutputTokens: maxAnswerTokens,
-        abortSignal: AbortSignal.timeout(modelTimeoutMs),
-      });
+      const result = await withTrace(
+        { name: "extract", prompt: "workbot/extract@1" },
+        () =>
+          generateText({
+            model,
+            instructions: extractInstructions,
+            messages,
+            output: Output.object({ schema: answer }),
+            maxOutputTokens: maxAnswerTokens,
+            abortSignal: AbortSignal.timeout(modelTimeoutMs),
+          }),
+      );
       spent.push({
         inputTokens: result.usage.inputTokens ?? 0,
         outputTokens: result.usage.outputTokens ?? 0,
@@ -311,14 +316,19 @@ export async function classify(
   { web = {}, spent = [] }: Pick<ExtractOptions, "web" | "spent"> = {},
 ): Promise<Classification> {
   try {
-    const result = await generateText({
-      model,
-      instructions: classifyInstructions,
-      messages: [{ role: "user", content: await content(source, web) }],
-      output: Output.object({ schema: classification }),
-      maxOutputTokens: maxKindTokens,
-      abortSignal: AbortSignal.timeout(modelTimeoutMs),
-    });
+    const document = await content(source, web);
+    const result = await withTrace(
+      { name: "classify", prompt: "workbot/classify@1" },
+      () =>
+        generateText({
+          model,
+          instructions: classifyInstructions,
+          messages: [{ role: "user", content: document }],
+          output: Output.object({ schema: classification }),
+          maxOutputTokens: maxKindTokens,
+          abortSignal: AbortSignal.timeout(modelTimeoutMs),
+        }),
+    );
     spent.push({
       inputTokens: result.usage.inputTokens ?? 0,
       outputTokens: result.usage.outputTokens ?? 0,

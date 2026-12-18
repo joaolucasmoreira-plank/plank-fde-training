@@ -17,6 +17,7 @@ import {
   type WorkRequest,
 } from "./requests/model.ts";
 import { createRequest } from "./requests/store.ts";
+import { withTrace } from "./tracing.ts";
 
 /** The shortest and longest message intake takes, in characters. */
 export const minMessageLength = 10;
@@ -89,19 +90,23 @@ export async function triage(
   abortSignal?: AbortSignal,
 ): Promise<Triage> {
   const timeout = AbortSignal.timeout(triageTimeoutMs);
-  const { output } = await generateText({
-    model,
-    instructions: triageInstructions,
-    prompt: message,
-    output: Output.object({ schema: Triage }),
-    maxOutputTokens,
-    // One retry, not the SDK's two: each call is paid, and the rate limit
-    // counts one.
-    maxRetries: 1,
-    abortSignal: abortSignal
-      ? AbortSignal.any([abortSignal, timeout])
-      : timeout,
-  });
+  const { output } = await withTrace(
+    { name: "intake", prompt: "workbot/intake@1" },
+    () =>
+      generateText({
+        model,
+        instructions: triageInstructions,
+        prompt: message,
+        output: Output.object({ schema: Triage }),
+        maxOutputTokens,
+        // One retry, not the SDK's two: each call is paid, and the rate limit
+        // counts one.
+        maxRetries: 1,
+        abortSignal: abortSignal
+          ? AbortSignal.any([abortSignal, timeout])
+          : timeout,
+      }),
+  );
   return output;
 }
 

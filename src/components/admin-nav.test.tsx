@@ -18,10 +18,12 @@ describe("AdminNav", () => {
 
     expect(markup).toMatch(/href="\/admin\/overview"[^>]*>Overview</);
     expect(markup).toMatch(/href="\/admin\/inbox"[^>]*>Inbox</);
+    expect(markup).toMatch(/href="\/admin\/traces"[^>]*>Traces</);
     expect(markup).toMatch(/href="\/admin\/settings"[^>]*>Settings</);
     expect(markup).toMatch(/href="\/admin\/assistant"[^>]*>Assistant</);
     expect(markup.indexOf("Overview")).toBeLessThan(markup.indexOf("Inbox"));
-    expect(markup.indexOf("Inbox")).toBeLessThan(markup.indexOf("Settings"));
+    expect(markup.indexOf("Inbox")).toBeLessThan(markup.indexOf("Traces"));
+    expect(markup.indexOf("Traces")).toBeLessThan(markup.indexOf("Settings"));
     expect(markup.indexOf("Settings")).toBeLessThan(
       markup.indexOf("Assistant"),
     );

@@ -11,7 +11,8 @@ import type {
   Usage,
 } from "./providers.ts";
 import { requestCost } from "./models.ts";
-import { systemPrompt } from "./system-prompt.ts";
+import { systemPrompt, systemVersion } from "./system-prompt.ts";
+import { withTrace } from "./tracing.ts";
 import type { Tool, ToolCall } from "./tool.ts";
 
 /**
@@ -109,36 +110,43 @@ export class Session {
 
     let ended: Reply;
     try {
-      ended = await provider.stream(
+      ended = await withTrace(
         {
-          messages: [...this.messages, question],
-          model: model.id,
-          system: this.system,
-          maxTokens: this.maxTokens,
-          // Only the options this provider takes, so a start-up --effort
-          // isn't sent to a provider switched to later.
-          ...(provider.options.includes("effort")
-            ? { effort: this.effort }
-            : {}),
-          ...(provider.options.includes("temperature")
-            ? { temperature: this.temperature }
-            : {}),
-          ...(this.tools.length === 0 ? {} : { tools: this.tools }),
+          name: "chat",
+          prompt: this.system === systemPrompt ? systemVersion : "custom",
         },
-        {
-          text: (piece) => {
-            if (afterTool && reply !== "") reply += "\n\n";
-            afterTool = false;
-            reply += piece;
-            events.text(piece);
-          },
-          tool: (call) => {
-            afterTool = true;
-            called.push(call.name);
-            events.tool?.(call);
-          },
-          usage: (used) => spent.push(used),
-        },
+        () =>
+          provider.stream(
+            {
+              messages: [...this.messages, question],
+              model: model.id,
+              system: this.system,
+              maxTokens: this.maxTokens,
+              // Only the options this provider takes, so a start-up --effort
+              // isn't sent to a provider switched to later.
+              ...(provider.options.includes("effort")
+                ? { effort: this.effort }
+                : {}),
+              ...(provider.options.includes("temperature")
+                ? { temperature: this.temperature }
+                : {}),
+              ...(this.tools.length === 0 ? {} : { tools: this.tools }),
+            },
+            {
+              text: (piece) => {
+                if (afterTool && reply !== "") reply += "\n\n";
+                afterTool = false;
+                reply += piece;
+                events.text(piece);
+              },
+              tool: (call) => {
+                afterTool = true;
+                called.push(call.name);
+                events.tool?.(call);
+              },
+              usage: (used) => spent.push(used),
+            },
+          ),
       );
     } catch (error) {
       // The turn failed, but the requests before the failure were paid for.

@@ -9,6 +9,7 @@ import { z } from "zod";
 import { config } from "./config.ts";
 import { loadPolicies, type Policy } from "./policies.ts";
 import type { Message, Model, Provider, Stop, Usage } from "./providers.ts";
+import { withTrace } from "./tracing.ts";
 import { readPage, searchWeb } from "./web.ts";
 
 /** The most policies, and the most searches, a plan may name. */
@@ -16,6 +17,7 @@ export const maxPlanned = 3;
 
 /** The most tokens each kind of request may use. */
 export const researchMaxTokens = { plan: 1_000, notes: 2_000, answer: 4_000 };
+type ResearchStep = keyof typeof researchMaxTokens;
 
 /** What the chain reports as it runs. */
 export type ResearchEvents = {
@@ -91,19 +93,24 @@ export async function research(
     model: Model,
     system: string,
     messages: Message[],
-    maxTokens: number,
+    step: ResearchStep,
     onText?: (delta: string) => void,
   ): Promise<{ text: string; stop: Stop }> {
     let text = "";
-    const { stop } = await provider.stream(
-      { model: model.id, system, messages, maxTokens },
-      {
-        text: (delta) => {
-          text += delta;
-          onText?.(delta);
-        },
-        usage: (usage) => on.spend(model, usage),
-      },
+    const maxTokens = researchMaxTokens[step];
+    const { stop } = await withTrace(
+      { name: `research-${step}`, prompt: `workbot/research-${step}@1` },
+      () =>
+        provider.stream(
+          { model: model.id, system, messages, maxTokens },
+          {
+            text: (delta) => {
+              text += delta;
+              onText?.(delta);
+            },
+            usage: (usage) => on.spend(model, usage),
+          },
+        ),
     );
     return { text, stop };
   }
@@ -149,7 +156,7 @@ export async function research(
         large,
         notesSystem,
         [{ role: "user", content: notesPrompt(question, source) }],
-        researchMaxTokens.notes,
+        "notes",
       ),
     ),
   );
@@ -183,7 +190,7 @@ export async function research(
     large,
     answerSystem,
     [{ role: "user", content: answerPrompt(question, cited) }],
-    researchMaxTokens.answer,
+    "answer",
     write,
   );
   // A reply cut off before any text gets no list, so it doesn't pass for an
@@ -198,7 +205,7 @@ type Ask = (
   model: Model,
   system: string,
   messages: Message[],
-  maxTokens: number,
+  step: ResearchStep,
 ) => Promise<{ text: string; stop: Stop }>;
 
 // Asks the small model for a plan, and once more, saying what was wrong, if
@@ -215,12 +222,7 @@ async function makePlan(
   ];
   let problem = "";
   for (let attempt = 1; attempt <= 2; attempt++) {
-    const { text } = await ask(
-      model,
-      planSystem,
-      messages,
-      researchMaxTokens.plan,
-    );
+    const { text } = await ask(model, planSystem, messages, "plan");
     let empty = false;
     try {
       const plan = parsePlan(text, policies);

@@ -198,6 +198,8 @@ export function replyOutcome(text: string): {
 export type ReplyUsage = {
   model: string;
   inputTokens: number;
+  /** The part of the input read from the cache. */
+  cacheReadTokens: number;
   outputTokens: number;
   dollars: number;
 }[];
@@ -213,6 +215,7 @@ export function replyUsage(modelUsage: Record<string, ModelUsage>): ReplyUsage {
       used.inputTokens +
       used.cacheCreationInputTokens +
       used.cacheReadInputTokens,
+    cacheReadTokens: used.cacheReadInputTokens,
     outputTokens: used.outputTokens,
     dollars: used.costUSD,
   }));

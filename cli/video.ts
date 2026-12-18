@@ -10,6 +10,7 @@
 // (ffmpeg-static), and looks at frames on claude-haiku-5-5 with ANTHROPIC_API_KEY.
 
 import { agentModel } from "../src/lib/investigate.ts";
+import { withTrace } from "../src/lib/tracing.ts";
 import { printable } from "./commands.ts";
 import {
   askRecording,
@@ -42,6 +43,7 @@ try {
 // Each model call joins as it answers, so a run that fails still says what
 // it spent.
 const spent: Usage[] = [];
+const terminal = { tenant: "terminal" };
 try {
   const model = agentModel(videoModel);
   const [frames, seconds] = await Promise.all([
@@ -53,17 +55,24 @@ try {
   console.error(
     `Describing them in ${batches} ${batches === 1 ? "call" : "calls"}…`,
   );
-  const scenes = await describeFrames(frames, model, spent);
-  const timeline = await summarize(scenes, model, spent);
+  const scenes = await withTrace(terminal, () =>
+    describeFrames(frames, model, spent),
+  );
+  const timeline = await withTrace(terminal, () =>
+    summarize(scenes, model, spent),
+  );
   // The model's words can quote a frame, so control characters print as
   // escapes, never reaching the terminal.
   console.log(
     `\nTimeline:\n${printable(formatTimeline(timeline), { keepLines: true })}`,
   );
-  if (args.ask !== undefined) {
-    const answer = await askRecording(scenes, args.ask, model, spent);
+  const question = args.ask;
+  if (question !== undefined) {
+    const answer = await withTrace(terminal, () =>
+      askRecording(scenes, question, model, spent),
+    );
     console.log(
-      `\nQ: ${printable(args.ask)}\nA: ${printable(answer, { keepLines: true })}`,
+      `\nQ: ${printable(question)}\nA: ${printable(answer, { keepLines: true })}`,
     );
   }
   console.log(`\n${formatCost(spent)}`);
@@ -76,3 +85,6 @@ try {
   if (spent.length > 0) console.error(formatCost(spent));
   process.exit(1);
 }
+// The traces leave a database connection open, which would keep Node
+// running. A pipe on macOS takes writes asynchronously, so exit once they're out.
+process.stdout.write("", () => process.exit(0));

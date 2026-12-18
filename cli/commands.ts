@@ -35,6 +35,7 @@ import type { Reply, ReplyOptions } from "../src/lib/reply.ts";
 import type { TraceEntry } from "../src/lib/reply-hooks.ts";
 import { Session, type Cost } from "../src/lib/session.ts";
 import type { ToolCall } from "../src/lib/tool.ts";
+import { recordTrace } from "../src/lib/tracing.ts";
 
 /** The providers the chat can use, by the name its flags and commands take. */
 export type Providers = Record<string, Provider>;
@@ -425,8 +426,9 @@ export async function runPipelineReply(
   const reply = await run(question, { onTrace });
   // Each model's tokens as sent, cache reads and writes included, at the
   // dollars the SDK billed: the session's price knows nothing of the cache.
-  for (const { model: id, inputTokens, outputTokens, dollars } of reply.usage) {
-    const model = findModel(id);
+  for (const used of reply.usage) {
+    const { inputTokens, outputTokens, dollars } = used;
+    const model = findModel(used.model);
     if (model !== undefined) {
       session.record(
         model,
@@ -435,6 +437,21 @@ export async function runPipelineReply(
         dollars,
       );
     }
+    // The Agent SDK calls the models itself, and gives each one's totals
+    // with no time.
+    await recordTrace({
+      tenant: "terminal",
+      name: "reply",
+      prompt: "workbot/reply@1",
+      model: used.model,
+      tokens: {
+        input: inputTokens,
+        output: outputTokens,
+        cacheRead: used.cacheReadTokens,
+      },
+      dollars,
+      ms: null,
+    });
   }
   return reply;
 }

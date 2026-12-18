@@ -18,6 +18,7 @@ import {
 } from "ai";
 import type { z } from "zod";
 
+import { withTrace } from "./tracing.ts";
 import {
   decodeEntities,
   fetchPage,
@@ -308,14 +309,18 @@ async function readRecords<T>(
   const timeout = AbortSignal.timeout(modelTimeoutMs);
   let answer;
   try {
-    answer = await generateText({
-      model,
-      instructions: scrapeInstructions,
-      prompt: scrapePrompt(page, limit),
-      output: Output.array({ element }),
-      maxOutputTokens: maxRecordTokens,
-      abortSignal: signal ? AbortSignal.any([signal, timeout]) : timeout,
-    });
+    answer = await withTrace(
+      { name: "scrape", prompt: "workbot/scrape@1" },
+      () =>
+        generateText({
+          model,
+          instructions: scrapeInstructions,
+          prompt: scrapePrompt(page, limit),
+          output: Output.array({ element }),
+          maxOutputTokens: maxRecordTokens,
+          abortSignal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+        }),
+    );
   } catch (error) {
     if (!NoObjectGeneratedError.isInstance(error)) throw error;
     return {

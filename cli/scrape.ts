@@ -11,6 +11,7 @@
 
 import { agentModel } from "../src/lib/investigate.ts";
 import { scrape } from "../src/lib/scrape.ts";
+import { withTrace } from "../src/lib/tracing.ts";
 import {
   formatRecords,
   formatReport,
@@ -30,9 +31,11 @@ try {
   process.exit(1);
 }
 try {
-  const result = await scrape(args.url, Supplier, agentModel(scrapeModel), {
-    pages: args.pages,
-  });
+  const result = await withTrace({ tenant: "terminal" }, () =>
+    scrape(args.url, Supplier, agentModel(scrapeModel), {
+      pages: args.pages,
+    }),
+  );
   console.error(formatReport(result));
   // A pipe on macOS takes writes asynchronously, so exit only once the
   // records are all written, or `> suppliers.json` could get half of them.

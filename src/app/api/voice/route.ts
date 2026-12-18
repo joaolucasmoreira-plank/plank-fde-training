@@ -8,6 +8,7 @@ import {
   requestCreationLimit,
   takeRateLimit,
 } from "@/lib/rate-limit";
+import { withTrace } from "@/lib/tracing";
 import { voiceTurn } from "@/lib/voice";
 
 import {
@@ -78,10 +79,12 @@ export async function POST(request: Request) {
     // request, counted with the form's just before intake runs.
     const limit = await takeRateLimit(chatReplyLimit, user.email);
     if (!limit.allowed) return tooMany(limit.retryAfter);
-    result = await voiceTurn(parsed.data.turns, chatModel("small"), {
-      canFile: () => takeRateLimit(requestCreationLimit, user.email),
-      abortSignal: request.signal,
-    });
+    result = await withTrace({ tenant: user.email }, () =>
+      voiceTurn(parsed.data.turns, chatModel("small"), {
+        canFile: () => takeRateLimit(requestCreationLimit, user.email),
+        abortSignal: request.signal,
+      }),
+    );
   } catch (error) {
     return databaseDown(error);
   }

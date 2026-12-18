@@ -33,6 +33,7 @@ import { anthropicModels, findModel } from "./models.ts";
 import { costOf } from "./providers.ts";
 import { tool, type Tool } from "./tool.ts";
 import { linksIn, readUrl, sameLink, webSearch } from "./tools.ts";
+import { traced, withTrace } from "./tracing.ts";
 import { readPage, type SearchResult, type WebOptions } from "./web.ts";
 
 type Model = Exclude<LanguageModel, string>;
@@ -210,7 +211,7 @@ export type Investigation = {
 
 /** A Claude model through the AI SDK, as the agent loop runs it, with the configured key. */
 export function agentModel(id: string): Model {
-  return createAnthropic({ apiKey: config.anthropicApiKey })(id);
+  return traced(createAnthropic({ apiKey: config.anthropicApiKey })(id));
 }
 
 const none = (): Usage => ({
@@ -387,23 +388,27 @@ export async function investigate(
   // The last thing the analyst wrote: its answer, or the thought before its
   // last tool calls.
   let lastWords: string | undefined;
-  const result = await runAgent({
-    model: models.analyst,
-    system: analystPrompt,
-    task: question,
-    tools: [knowledge, ...(web === undefined ? [] : [web]), writeReport],
-    done: reportTool,
-    limits,
-    spent: () => costs.knowledge.dollars + costs.web.dollars,
-    on: {
-      thought: (text) => {
-        lastWords = text;
-        events("analyst", team.record).thought(text);
-      },
-      tool: events("analyst", team.record).tool,
-      spend: (used) => team.spend("analyst", models.analyst, used),
-    },
-  });
+  const result = await withTrace(
+    { name: "investigate-analyst", prompt: "workbot/investigate-analyst@1" },
+    () =>
+      runAgent({
+        model: models.analyst,
+        system: analystPrompt,
+        task: question,
+        tools: [knowledge, ...(web === undefined ? [] : [web]), writeReport],
+        done: reportTool,
+        limits,
+        spent: () => costs.knowledge.dollars + costs.web.dollars,
+        on: {
+          thought: (text) => {
+            lastWords = text;
+            events("analyst", team.record).thought(text);
+          },
+          tool: events("analyst", team.record).tool,
+          spend: (used) => team.spend("analyst", models.analyst, used),
+        },
+      }),
+  );
   if (result.answer !== undefined && result.answer.trim() !== "") {
     lastWords = result.answer;
     events("analyst", team.record).thought(result.answer);
@@ -514,22 +519,29 @@ function specialist(
         });
       };
       team.running.add(finish);
-      const result = await runAgent({
-        model: team.model,
-        system,
-        task: specialistTask(team.question, request, team.findings),
-        tools: [...tools, save],
-        limits,
-        spent: () => team.outside() - outsideBefore,
-        signal,
-        on: {
-          ...events(agent, team.record),
-          spend: (used) => {
-            calls += 1;
-            team.spend(agent, team.model, used);
-          },
+      const result = await withTrace(
+        {
+          name: `investigate-${agent}`,
+          prompt: `workbot/investigate-${agent}@1`,
         },
-      }).catch((error) => {
+        () =>
+          runAgent({
+            model: team.model,
+            system,
+            task: specialistTask(team.question, request, team.findings),
+            tools: [...tools, save],
+            limits,
+            spent: () => team.outside() - outsideBefore,
+            signal,
+            on: {
+              ...events(agent, team.record),
+              spend: (used) => {
+                calls += 1;
+                team.spend(agent, team.model, used);
+              },
+            },
+          }),
+      ).catch((error) => {
         finish("failed");
         throw error;
       });

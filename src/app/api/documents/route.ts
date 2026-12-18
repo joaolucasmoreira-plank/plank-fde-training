@@ -11,6 +11,7 @@ import {
 } from "@/lib/extract";
 import { invalid, isMultipart, readForm, readJson } from "@/lib/json-body";
 import { requestCreationLimit, takeRateLimit } from "@/lib/rate-limit";
+import { withTrace } from "@/lib/tracing";
 import { maxUploadBytes } from "@/lib/upload";
 
 import {
@@ -135,9 +136,11 @@ export async function POST(request: Request) {
 
   let filed;
   try {
-    filed = await ingest(document.source, document.name, chatModel("small"), {
-      web: { signal: request.signal },
-    });
+    filed = await withTrace({ tenant: "api" }, () =>
+      ingest(document.source, document.name, chatModel("small"), {
+        web: { signal: request.signal },
+      }),
+    );
   } catch (error) {
     if (error instanceof UnreadablePageError) {
       return invalid([{ path: ["url"], message: error.message }]);

@@ -13,6 +13,7 @@
 
 import { voyageEmbedder } from "../src/lib/embeddings.ts";
 import { agentModel } from "../src/lib/investigate.ts";
+import { withTrace } from "../src/lib/tracing.ts";
 import {
   compareRetrieval,
   comparisonModel,
@@ -24,11 +25,13 @@ import {
 
 console.log(`${openingLine}\n`);
 try {
-  const { totals } = await compareRetrieval(retrievalQuestions, {
-    model: agentModel(comparisonModel),
-    embedder: voyageEmbedder(),
-    onPair: (pair, index) => console.log(`${formatPair(pair, index)}\n`),
-  });
+  const { totals } = await withTrace({ tenant: "terminal" }, () =>
+    compareRetrieval(retrievalQuestions, {
+      model: agentModel(comparisonModel),
+      embedder: voyageEmbedder(),
+      onPair: (pair, index) => console.log(`${formatPair(pair, index)}\n`),
+    }),
+  );
   console.log(formatTotals(totals));
 } catch (error) {
   console.error(

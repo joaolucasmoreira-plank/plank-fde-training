@@ -21,6 +21,7 @@ import { chromium } from "playwright-core";
 import type { Kind } from "../src/lib/document-model.ts";
 import type { Source, Usage } from "../src/lib/extract.ts";
 import { agentModel } from "../src/lib/investigate.ts";
+import { withTrace } from "../src/lib/tracing.ts";
 import { printable } from "./commands.ts";
 import { parseExpected, runEval } from "./extraction-eval.ts";
 import { extractModel } from "./extraction.ts";
@@ -29,6 +30,7 @@ import { formatCost } from "./recording.ts";
 const folder = path.join(import.meta.dirname, "../content/eval/documents");
 
 const spent: Usage[] = [];
+let code = 0;
 const chrome = await chromium.launch({ channel: "chrome", headless: true });
 try {
   const documents = (await readdir(folder))
@@ -66,14 +68,16 @@ try {
     }
   };
 
-  await runEval({
-    labels,
-    render,
-    model: agentModel(extractModel),
-    spent,
-    // A row quotes the model's words, so control characters print as escapes.
-    print: (line) => console.log(printable(line)),
-  });
+  await withTrace({ tenant: "terminal" }, () =>
+    runEval({
+      labels,
+      render,
+      model: agentModel(extractModel),
+      spent,
+      // A row quotes the model's words, so control characters print as escapes.
+      print: (line) => console.log(printable(line)),
+    }),
+  );
   console.error(`\n${formatCost(spent, extractModel)}`);
 } catch (error) {
   console.error(
@@ -82,7 +86,10 @@ try {
     }),
   );
   if (spent.length > 0) console.error(formatCost(spent, extractModel));
-  process.exitCode = 1;
+  code = 1;
 } finally {
   await chrome.close();
 }
+// The traces leave a database connection open, which would keep Node
+// running. A pipe on macOS takes writes asynchronously, so exit once they're out.
+process.stdout.write("", () => process.exit(code));

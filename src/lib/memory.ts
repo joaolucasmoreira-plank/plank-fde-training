@@ -7,6 +7,7 @@ import { generateText, Output, type LanguageModel } from "ai";
 import { z } from "zod";
 
 import { query, reasonOf } from "./db.ts";
+import { withTrace } from "./tracing.ts";
 
 /** How a fact is about the person: how they want answers, or who they are. */
 export const memoryKinds = ["preference", "fact"] as const;
@@ -163,16 +164,20 @@ export async function extractMemories(
   exchange: Exchange,
   known: readonly Memory[],
 ): Promise<Memory[]> {
-  const { output } = await generateText({
-    model,
-    instructions: extractionInstructions(known),
-    prompt: JSON.stringify(exchange),
-    output: Output.object({ schema: Extracted }),
-    maxOutputTokens: 512,
-    // It runs in after(), inside the route's maxDuration: give up rather than
-    // be cut off without a log.
-    abortSignal: AbortSignal.timeout(extractionTimeoutMs),
-  });
+  const { output } = await withTrace(
+    { name: "memory", prompt: "workbot/memory@1" },
+    () =>
+      generateText({
+        model,
+        instructions: extractionInstructions(known),
+        prompt: JSON.stringify(exchange),
+        output: Output.object({ schema: Extracted }),
+        maxOutputTokens: 512,
+        // It runs in after(), inside the route's maxDuration: give up rather than
+        // be cut off without a log.
+        abortSignal: AbortSignal.timeout(extractionTimeoutMs),
+      }),
+  );
   return output.memories;
 }
 

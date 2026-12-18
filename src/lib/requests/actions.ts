@@ -29,6 +29,7 @@ import {
 } from "@/lib/rate-limit";
 import { costOf } from "@/lib/providers";
 import { getRecording, saveRecording } from "@/lib/recordings";
+import { withTrace } from "@/lib/tracing";
 import { maxUploadBytes, type UploadState } from "@/lib/upload";
 import { investigationQuestion, saveReport } from "@/lib/reports";
 import {
@@ -280,15 +281,17 @@ export async function investigateRequest(
       track("request_investigated", { ...requestProperties(request), dollars });
     let investigation;
     try {
-      investigation = await investigate(
-        question,
-        { analyst: chatModel(), specialist: chatModel("small") },
-        {
-          limits: { time: pageInvestigationTime },
-          onSpend: (model, usage) => {
-            spent += costOf(model, usage);
+      investigation = await withTrace({ tenant: user.email }, () =>
+        investigate(
+          question,
+          { analyst: chatModel(), specialist: chatModel("small") },
+          {
+            limits: { time: pageInvestigationTime },
+            onSpend: (model, usage) => {
+              spent += costOf(model, usage);
+            },
           },
-        },
+        ),
       );
     } catch (error) {
       if (spent > 0) await spend(spent);
@@ -373,8 +376,13 @@ export async function attachRecording(
     const [frames, length] = read;
 
     const model = chatModel("small");
-    const scenes = await describeFrames(frames, model, []);
-    const summary = await summarize(scenes, model, []);
+    const { scenes, summary } = await withTrace(
+      { tenant: user.email },
+      async () => {
+        const scenes = await describeFrames(frames, model, []);
+        return { scenes, summary: await summarize(scenes, model, []) };
+      },
+    );
     // Some browser recordings don't store their length: the last frame's
     // time is the closest the frames tell.
     const seconds = length ?? frames[frames.length - 1].at;
@@ -433,14 +441,16 @@ export async function submitDocument(
         error: `You've filed too many requests. Try again in ${minutesToWait(limit.retryAfter)}.`,
       };
     }
-    const { request } = await ingest(
-      {
-        kind: "file",
-        data: new Uint8Array(await file.arrayBuffer()),
-        mediaType: file.type as MediaType,
-      },
-      file.name,
-      chatModel("small"),
+    const { request } = await withTrace({ tenant: user.email }, async () =>
+      ingest(
+        {
+          kind: "file",
+          data: new Uint8Array(await file.arrayBuffer()),
+          mediaType: file.type as MediaType,
+        },
+        file.name,
+        chatModel("small"),
+      ),
     );
     await track("request_submitted", {
       ...requestProperties(request),
@@ -480,7 +490,7 @@ export async function askAboutRecording(
   if (!z.uuid().safeParse(recordingId).success) {
     throw new Error("Invalid recording id.");
   }
-  await requireUser("/requests");
+  const user = await requireUser("/requests");
 
   const question = questionSchema.safeParse(formData.get("question"));
   if (!question.success) {
@@ -489,11 +499,8 @@ export async function askAboutRecording(
   try {
     const recording = await getRecording(recordingId);
     if (!recording) return { error: "This recording no longer exists." };
-    const answer = await askRecording(
-      recording.scenes,
-      question.data,
-      chatModel("small"),
-      [],
+    const answer = await withTrace({ tenant: user.email }, () =>
+      askRecording(recording.scenes, question.data, chatModel("small"), []),
     );
     return { question: question.data, answer };
   } catch (error) {

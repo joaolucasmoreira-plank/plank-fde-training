@@ -208,6 +208,29 @@ export const schema: readonly string[] = [
     check (char_length(key) between 1 and 200)`,
   `create unique index if not exists notifications_key_idx
     on notifications (key)`,
+  // Every model call (src/lib/tracing.ts): whose it was, what it was for, and
+  // what it cost. Tokens are null when the call ended before the API counted
+  // them, and dollars when there are none or the model has no known price.
+  // `input` is the whole prompt; `cached`, read from the cache, is part of it.
+  `create table if not exists traces (
+    id uuid primary key default gen_random_uuid(),
+    tenant text not null,
+    name text not null,
+    prompt text not null,
+    model text not null,
+    input integer,
+    output integer,
+    cached integer,
+    dollars double precision,
+    ms integer,
+    ok boolean not null,
+    stopped boolean not null default false,
+    error text,
+    created_at timestamptz not null default now(),
+    seq bigint generated always as identity
+  )`,
+  `create index if not exists traces_created_at_idx
+    on traces (created_at desc, seq desc)`,
   // What people tell WorkBot about themselves stays out of the database MCP
   // server's reach (mcp/database-role.sql), even though the role's default
   // privileges let it read every new table.

@@ -10,6 +10,7 @@ import type { Embedder } from "../src/lib/embeddings.ts";
 import { investigate } from "../src/lib/investigate.ts";
 import { find, type Hit } from "../src/lib/knowledge.ts";
 import { findModel, requestCost } from "../src/lib/models.ts";
+import { withTrace } from "../src/lib/tracing.ts";
 
 /** The model both approaches run on, so the comparison measures retrieval. */
 export const comparisonModel = "claude-haiku-5-5";
@@ -176,13 +177,17 @@ export async function topFiveAnswer(
   const price = priced(model);
   const { mode, hits } = await find(question, embedder);
   const passages = hits.slice(0, TOP_CHUNKS).map(passage).join("\n\n");
-  const { text, usage } = await generateText({
-    model,
-    system: topFivePrompt,
-    prompt: `Passages:\n\n${passages || "(none found)"}\n\nQuestion: ${question}`,
-    maxOutputTokens: 1_000,
-    maxRetries: 1,
-  });
+  const { text, usage } = await withTrace(
+    { name: "top-five", prompt: "workbot/top-five@1" },
+    () =>
+      generateText({
+        model,
+        system: topFivePrompt,
+        prompt: `Passages:\n\n${passages || "(none found)"}\n\nQuestion: ${question}`,
+        maxOutputTokens: 1_000,
+        maxRetries: 1,
+      }),
+  );
   const tokens = {
     inputTokens: usage.inputTokens ?? 0,
     outputTokens: usage.outputTokens ?? 0,
