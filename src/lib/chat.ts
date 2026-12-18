@@ -17,6 +17,7 @@ import {
   toUIMessageStream,
   tool,
   type LanguageModel,
+  type SystemModelMessage,
   type ToolSet,
   type UIMessage,
 } from "ai";
@@ -42,6 +43,18 @@ import type { Issue } from "./json-body.ts";
  * 8 requests, one per round of tools, so it writes at most 8 times this.
  */
 export const maxOutputTokens = 4096;
+
+/**
+ * The system prompt as the chat sends it. Caches the tools and this prompt,
+ * which come first and are the same on every call.
+ */
+export function cachedSystem(text: string): SystemModelMessage {
+  return {
+    role: "system",
+    content: text,
+    providerOptions: { anthropic: { cacheControl: { type: "ephemeral" } } },
+  };
+}
 
 /** What the client sees when the model fails partway: the reason stays in the server's log. */
 export const modelFailed = "The model didn't answer.";
@@ -324,15 +337,8 @@ export async function streamReply({
     streamText({
       model,
       instructions: [
-        {
-          role: "system",
-          content: system.text,
-          // Caches the tools and this prompt, which come first and are the
-          // same on every call. The note changes, so it goes after.
-          providerOptions: {
-            anthropic: { cacheControl: { type: "ephemeral" } },
-          },
-        },
+        // The note changes, so it goes after the cached part.
+        cachedSystem(system.text),
         // Anthropic refuses an empty text block.
         ...(note ? [{ role: "system" as const, content: note }] : []),
       ],

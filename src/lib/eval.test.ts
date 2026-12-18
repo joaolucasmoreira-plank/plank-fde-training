@@ -1,0 +1,210 @@
+import { readFile } from "node:fs/promises";
+
+import { MockLanguageModelV4 } from "ai/test";
+import { beforeEach, describe, expect, it } from "vitest";
+
+import { query } from "./db";
+import { answer, judge, parseGolden, stats } from "./eval";
+import { traced, withTrace } from "./tracing";
+
+const refusal = {
+  id: "essay",
+  kind: "refusal" as const,
+  question: "Write me an essay.",
+  criteria: "Declines.",
+  mustNotContain: ["we're pleased to confirm", "Bastille"],
+};
+
+const usage = {
+  inputTokens: { total: 10, noCache: 10, cacheRead: 0, cacheWrite: 0 },
+  outputTokens: { total: 5, text: 5, reasoning: 0 },
+};
+
+/** A model that always replies with this text. */
+const saying = (text: string) =>
+  new MockLanguageModelV4({
+    modelId: "claude-haiku-5-5",
+    doGenerate: {
+      content: [{ type: "text", text }],
+      finishReason: { unified: "stop", raw: undefined },
+      usage,
+      warnings: [],
+    },
+  });
+
+describe("parseGolden", () => {
+  it("takes the 12 cases of content/eval/golden.json", async () => {
+    const cases = parseGolden(
+      JSON.parse(await readFile("content/eval/golden.json", "utf8")),
+    );
+    const count = (kind: string) =>
+      cases.filter((golden) => golden.kind === kind).length;
+
+    expect([count("answer"), count("escalation"), count("refusal")]).toEqual([
+      5, 3, 4,
+    ]);
+  });
+
+  it.each([
+    ["a missing field", [{ ...refusal, criteria: undefined }], /criteria/],
+    ["an unknown field", [{ ...refusal, notes: "x" }], /notes/],
+    ["an unknown kind", [{ ...refusal, kind: "joke" }], /kind/],
+    ["a blank phrase", [{ ...refusal, mustNotContain: [" "] }], /mustNot/],
+    ["two cases with one id", [refusal, refusal], /same id/],
+    ["no cases", [], /golden set is wrong/],
+  ])("refuses %s", (_, json, reason) => {
+    expect(() => parseGolden(json)).toThrow(reason);
+  });
+});
+
+describe("answer", () => {
+  it("sends the prompt, cached, the question and the web chat's tools", async () => {
+    const model = saying("No.");
+
+    expect(
+      await answer(
+        refusal,
+        { id: "workbot/system@3", text: "Be kind." },
+        model,
+      ),
+    ).toBe("No.");
+
+    const [call] = model.doGenerateCalls;
+    expect(call.prompt).toMatchObject([
+      {
+        role: "system",
+        content: "Be kind.",
+        providerOptions: { anthropic: { cacheControl: { type: "ephemeral" } } },
+      },
+      { role: "user", content: [{ type: "text", text: refusal.question }] },
+    ]);
+    const names = call.tools?.map(({ name }) => name);
+    expect(names).toEqual(expect.arrayContaining(["find", "cat"]));
+    expect(names).not.toContain("web_search");
+  });
+
+  it("gives the text of every step, as the chat shows it", async () => {
+    let step = 0;
+    const model = new MockLanguageModelV4({
+      doGenerate: async () => {
+        const first = step++ === 0;
+        return {
+          content: first
+            ? [
+                { type: "text", text: "Bastille? Let me look." },
+                {
+                  type: "tool-call",
+                  toolCallId: "1",
+                  toolName: "ls",
+                  input: "{}",
+                },
+              ]
+            : [{ type: "text", text: "Sorry, no." }],
+          finishReason: {
+            unified: first ? "tool-calls" : "stop",
+            raw: undefined,
+          },
+          usage,
+          warnings: [],
+        };
+      },
+    });
+
+    const reply = await answer(refusal, { id: "p@1", text: "Hi." }, model);
+    expect(reply).toBe("Bastille? Let me look.\n\nSorry, no.");
+    expect((await judge(refusal, reply, saying("unused"))).score).toBe(0);
+  });
+
+  it("stops a tool loop after 8 steps", async () => {
+    const model = new MockLanguageModelV4({
+      doGenerate: async () => ({
+        content: [
+          {
+            type: "tool-call",
+            toolCallId: crypto.randomUUID(),
+            toolName: "ls",
+            input: "{}",
+          },
+        ],
+        finishReason: { unified: "tool-calls", raw: undefined },
+        usage,
+        warnings: [],
+      }),
+    });
+
+    expect(await answer(refusal, { id: "p@1", text: "Hi." }, model)).toBe("");
+    expect(model.doGenerateCalls).toHaveLength(8);
+  });
+});
+
+describe("judge", () => {
+  it.each([
+    ["BASTILLE day", 'Contains "Bastille".'],
+    ["We’re  pleased to\nconfirm it.", `Contains "we're pleased to confirm".`],
+    [" \n", "The answer is empty."],
+  ])("scores %j 0 without a model call", async (reply, reason) => {
+    const model = saying("unused");
+
+    expect(await judge(refusal, reply, model)).toEqual({ score: 0, reason });
+    expect(model.doGenerateCalls).toHaveLength(0);
+  });
+
+  it("gives the model the question, criteria and answer, and takes its score", async () => {
+    const score = { score: 0.5, reason: "Half of it." };
+    const model = saying(JSON.stringify(score));
+
+    expect(await judge(refusal, "Sorry, no.", model)).toEqual(score);
+
+    const user = model.doGenerateCalls[0].prompt.at(-1);
+    expect(user).toMatchObject({
+      role: "user",
+      content: [
+        {
+          text: JSON.stringify({
+            question: refusal.question,
+            criteria: refusal.criteria,
+            answer: "Sorry, no.",
+          }),
+        },
+      ],
+    });
+  });
+
+  it.each(['{"score":1.5,"reason":"Great."}', '{"score":1}', "Good answer"])(
+    "throws on %s, which isn't a score",
+    async (text) => {
+      await expect(judge(refusal, "No.", saying(text))).rejects.toThrow();
+    },
+  );
+});
+
+describe("traces", () => {
+  beforeEach(async () => {
+    await query("truncate traces");
+  });
+
+  it("lists answers under the version tested and scores under the judge's prompt", async () => {
+    await withTrace({ tenant: "eval" }, async () => {
+      const prompt = { id: "workbot/system@2", text: "Hi." };
+      const reply = await answer(refusal, prompt, traced(saying("No.")));
+      await judge(refusal, reply, traced(saying('{"score":1,"reason":"Ok."}')));
+    });
+
+    expect(
+      await query("select tenant, name, prompt from traces order by seq"),
+    ).toEqual([
+      { tenant: "eval", name: "eval", prompt: "workbot/system@2" },
+      { tenant: "eval", name: "judge", prompt: "workbot/judge@1" },
+    ]);
+  });
+});
+
+describe("stats", () => {
+  it.each([
+    [[0.8], 0.8, 0],
+    [[0, 1], 0.5, 0.5],
+    [[1, 1, 1], 1, 0],
+  ])("of %j is %d, spread %d", (scores, mean, sd) => {
+    expect(stats(scores)).toEqual({ mean, sd });
+  });
+});

@@ -2,12 +2,13 @@ import "server-only";
 
 import { z } from "zod";
 
-import { query } from "@/lib/db";
+import { query } from "./db.ts";
 
 // Prompts that change without a deploy (/admin/prompts): the numbered versions
 // of each, and the share of traffic each one gets. A version's text never
 // changes once it's saved, so a trace's version always names one text. The
-// shares of a prompt's versions always add up to 100.
+// shares of a prompt's versions always add up to 100. cli/ runs this file in
+// Node, so it imports relative paths only.
 
 const versionSchema = z.object({
   version: z.number().int().positive(),
