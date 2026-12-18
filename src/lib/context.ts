@@ -27,9 +27,13 @@ export const summaryTimeoutMs = 10_000;
 /** Starts a transcript that was cut to its newest part. */
 export const omitted = "(Earlier messages omitted.)";
 
-/** A message's size in estimated tokens: every part, tool inputs and results included. */
+/**
+ * A message's size in estimated tokens: every part, tool inputs and results
+ * included, except the model's thinking, which a reply doesn't send again.
+ */
 export function sizeOf(message: UIMessage): number {
-  return Math.ceil(JSON.stringify(message.parts).length / charsPerToken);
+  const sent = message.parts.filter((part) => part.type !== "reasoning");
+  return Math.ceil(JSON.stringify(sent).length / charsPerToken);
 }
 
 /** The messages a reply sends, and the ones it leaves out. */
