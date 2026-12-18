@@ -94,6 +94,19 @@ describe("watch", () => {
     expect(await listNotifications()).toEqual([]);
   });
 
+  it("says how far over the limit, to the fraction of a cent", async () => {
+    await traces(1, { dollars: 5.001 });
+
+    await run();
+
+    expect(await listNotifications()).toEqual([
+      expect.objectContaining({
+        message:
+          "Model calls cost $5.001 in the last 24 hours, over the limit of $5.",
+      }),
+    ]);
+  });
+
   it("alerts once an hour about failures and once a day about spend", async () => {
     // The embedded database reads the same faked clock.
     const at = async (time: string) => {

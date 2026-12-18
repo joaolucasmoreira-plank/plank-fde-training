@@ -50,10 +50,16 @@ export const watch = inngest.createFunction(
 
     const overspent = found.dollars > config.alertDailyDollars;
     if (overspent) {
+      // Down to the fraction of a cent, so $5.001 doesn't read as $5.00.
+      const spent = found.dollars.toLocaleString("en-US", {
+        style: "currency",
+        currency: "USD",
+        maximumFractionDigits: 6,
+      });
       await step.run("alert-spend", () =>
         notify(
           "team:operations",
-          `Model calls cost $${found.dollars.toFixed(2)} in the last 24 hours, over the limit of $${config.alertDailyDollars}.`,
+          `Model calls cost ${spent} in the last 24 hours, over the limit of $${config.alertDailyDollars}.`,
           "/admin/traces",
           `watch:spend:${found.day}`,
         ),
