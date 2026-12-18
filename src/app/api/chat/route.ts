@@ -22,6 +22,7 @@ import {
   type UnauthorizedChatResponse,
   type UnavailableChatResponse,
 } from "./types";
+import { withTrace } from "@/lib/tracing";
 
 /**
  * A conversation sends its whole history every time, tool results included,
@@ -91,6 +92,9 @@ export async function POST(request: Request) {
   // read_url reads only links from this conversation, in full.
   const tools = chatTools(customerTools(), checked.messages);
 
+  // Whose the summary's, the reply's and the memory's calls are.
+  const charged = { tenant: user.email, keepAlive: after };
+
   // Forget everything from here on also covers what this exchange teaches.
   const startedAt = new Date();
 
@@ -107,11 +111,13 @@ export async function POST(request: Request) {
   // stops when the person does, and neither throws.
   const [known, fitted] = await Promise.all([
     recalled,
-    compact(
-      checked.messages,
-      config.chatContextBudget,
-      () => chatModel("small"),
-      { abortSignal: request.signal },
+    withTrace(charged, () =>
+      compact(
+        checked.messages,
+        config.chatContextBudget,
+        () => chatModel("small"),
+        { abortSignal: request.signal },
+      ),
     ),
   ]);
 
@@ -119,26 +125,25 @@ export async function POST(request: Request) {
   // when it finished normally; after() runs once the response has gone out.
   let finished: Exchange | undefined;
   after(async () => {
-    if (finished) {
-      await learnFrom(
-        user.email,
-        finished,
-        known,
-        chatModel("small"),
-        startedAt,
+    const exchange = finished;
+    if (exchange) {
+      await withTrace(charged, () =>
+        learnFrom(user.email, exchange, known, chatModel("small"), startedAt),
       );
     }
   });
 
-  return streamReply({
-    messages: fitted.messages,
-    tools,
-    note: [memoryNote(known), fitted.summary && contextNote(fitted.summary)]
-      .filter(Boolean)
-      .join("\n\n"),
-    onReply: (exchange) => {
-      finished = exchange;
-    },
-    abortSignal: request.signal,
-  });
+  return withTrace(charged, () =>
+    streamReply({
+      messages: fitted.messages,
+      tools,
+      note: [memoryNote(known), fitted.summary && contextNote(fitted.summary)]
+        .filter(Boolean)
+        .join("\n\n"),
+      onReply: (exchange) => {
+        finished = exchange;
+      },
+      abortSignal: request.signal,
+    }),
+  );
 }

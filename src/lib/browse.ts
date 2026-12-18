@@ -20,6 +20,7 @@ import {
 import { z } from "zod";
 
 import { viewport, type Browser } from "./browser-agent.ts";
+import { withTrace } from "./tracing.ts";
 
 /** How many steps a run takes before it stops, unless told otherwise. */
 export const defaultMaxSteps = 10;
@@ -300,30 +301,34 @@ export async function browse(
     let stepOut = 0;
     calls++;
     try {
-      const answer = await generateText({
-        model,
-        instructions: browseInstructions,
-        messages: [
-          {
-            role: "user",
-            content: [
+      const answer = await withTrace(
+        { name: "browse", prompt: "workbot/browse@1" },
+        () =>
+          generateText({
+            model,
+            instructions: browseInstructions,
+            messages: [
               {
-                type: "text",
-                text:
-                  startError === undefined
-                    ? prompt
-                    : `${prompt}\nThe start page did not load: ${startError}`,
+                role: "user",
+                content: [
+                  {
+                    type: "text",
+                    text:
+                      startError === undefined
+                        ? prompt
+                        : `${prompt}\nThe start page did not load: ${startError}`,
+                  },
+                  { type: "file", mediaType: "image/png", data: screenshot },
+                ],
               },
-              { type: "file", mediaType: "image/png", data: screenshot },
             ],
-          },
-        ],
-        output: Output.object({ schema: Step }),
-        maxOutputTokens: maxActionTokens,
-        abortSignal: options.signal
-          ? AbortSignal.any([options.signal, timeout])
-          : timeout,
-      });
+            output: Output.object({ schema: Step }),
+            maxOutputTokens: maxActionTokens,
+            abortSignal: options.signal
+              ? AbortSignal.any([options.signal, timeout])
+              : timeout,
+          }),
+      );
       stepIn = answer.usage.inputTokens ?? 0;
       stepOut = answer.usage.outputTokens ?? 0;
       action = answer.output.action;

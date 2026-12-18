@@ -1,3 +1,5 @@
+import { after } from "next/server";
+
 import { currentUser } from "@/lib/auth";
 import { chatAvailable } from "@/lib/chat";
 import { databaseUnavailable, reasonOf } from "@/lib/db";
@@ -12,6 +14,7 @@ import {
   type UnauthorizedGenerateResponse,
   type UnavailableGenerateResponse,
 } from "./types";
+import { withTrace } from "@/lib/tracing";
 
 /** An edit sends the whole interface on screen; anything past this is refused unread. */
 const MAX_BODY_BYTES = 256 * 1024;
@@ -91,10 +94,12 @@ export async function POST(request: Request) {
     return databaseDown(error);
   }
 
-  return streamInterface({
-    prompt: parsed.data.prompt,
-    currentSpec: parsed.data.currentSpec,
-    summary,
-    abortSignal: request.signal,
-  });
+  return withTrace({ tenant: user.email, keepAlive: after }, () =>
+    streamInterface({
+      prompt: parsed.data.prompt,
+      currentSpec: parsed.data.currentSpec,
+      summary,
+      abortSignal: request.signal,
+    }),
+  );
 }

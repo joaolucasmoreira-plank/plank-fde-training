@@ -14,6 +14,7 @@ import {
 import { fileOf, getItem, updateItem } from "@/lib/inbox";
 import { notify } from "@/lib/notify";
 import { getRequest } from "@/lib/requests/store";
+import { withTrace } from "@/lib/tracing";
 
 import { inngest } from "./client";
 import { documentReceived, documentReviewed } from "./events";
@@ -35,6 +36,8 @@ async function itemOf(itemId: string) {
 }
 
 /** Where a run has ended: a later failure, such as the last notice's, doesn't undo it. */
+const charged = { tenant: "workflow" };
+
 const ended = new Set(["stored", "rejected", "expired"]);
 
 /**
@@ -75,7 +78,9 @@ export const documentApproval = inngest.createFunction(
       if (item.status !== "received") return "taken" as const;
       const file = await fileOf(itemId);
       try {
-        return fittingKind(await classify(file, chatModel("small")));
+        return fittingKind(
+          await withTrace(charged, () => classify(file, chatModel("small"))),
+        );
       } catch (error) {
         if (!(error instanceof UnfitDocumentError)) throw error;
         await updateItem(itemId, { status: "rejected", error: error.message });
@@ -100,10 +105,8 @@ export const documentApproval = inngest.createFunction(
 
     const read = await step.run("extract", async () => {
       const file = await fileOf(itemId);
-      const { data, confidence, review } = await extract(
-        file,
-        schemas[kind],
-        chatModel("small"),
+      const { data, confidence, review } = await withTrace(charged, () =>
+        extract(file, schemas[kind], chatModel("small")),
       );
       await updateItem(itemId, {
         status: "extracted",

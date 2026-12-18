@@ -19,6 +19,7 @@ import {
   type LanguageModel,
 } from "ai";
 import { z } from "zod";
+import { withTrace } from "./tracing.ts";
 
 /** One frame: its time in the recording, in seconds, and its PNG bytes. */
 export type Frame = { at: number; png: Buffer };
@@ -309,29 +310,31 @@ async function describeGroup(
 ): Promise<Scene[]> {
   const answer = await counted(
     spent,
-    generateText({
-      model,
-      instructions: describeInstructions,
-      messages: [
-        {
-          role: "user",
-          content: group.flatMap((frame) => [
-            {
-              type: "text" as const,
-              text: `Frame at ${clock(frame.at)} (${frame.at} seconds):`,
-            },
-            {
-              type: "file" as const,
-              mediaType: "image/png",
-              data: frame.png,
-            },
-          ]),
-        },
-      ],
-      output: Output.object({ schema: Notes }),
-      maxOutputTokens: 300 * group.length,
-      abortSignal: AbortSignal.timeout(modelTimeoutMs),
-    }),
+    withTrace({ name: "video-frames", prompt: "workbot/video-frames@1" }, () =>
+      generateText({
+        model,
+        instructions: describeInstructions,
+        messages: [
+          {
+            role: "user",
+            content: group.flatMap((frame) => [
+              {
+                type: "text" as const,
+                text: `Frame at ${clock(frame.at)} (${frame.at} seconds):`,
+              },
+              {
+                type: "file" as const,
+                mediaType: "image/png",
+                data: frame.png,
+              },
+            ]),
+          },
+        ],
+        output: Output.object({ schema: Notes }),
+        maxOutputTokens: 300 * group.length,
+        abortSignal: AbortSignal.timeout(modelTimeoutMs),
+      }),
+    ),
   );
   const notes = answer.output.notes;
   if (
@@ -379,14 +382,18 @@ export async function summarize(
 ): Promise<Span[]> {
   const answer = await counted(
     spent,
-    generateText({
-      model,
-      instructions: summarizeInstructions,
-      prompt: noteLines(scenes),
-      output: Output.object({ schema: Timeline }),
-      maxOutputTokens: 4_000,
-      abortSignal: AbortSignal.timeout(modelTimeoutMs),
-    }),
+    withTrace(
+      { name: "video-timeline", prompt: "workbot/video-timeline@1" },
+      () =>
+        generateText({
+          model,
+          instructions: summarizeInstructions,
+          prompt: noteLines(scenes),
+          output: Output.object({ schema: Timeline }),
+          maxOutputTokens: 4_000,
+          abortSignal: AbortSignal.timeout(modelTimeoutMs),
+        }),
+    ),
   );
   const timeline = answer.output.spans;
   const times = scenes.map((scene) => scene.at);
@@ -425,13 +432,15 @@ export async function askRecording(
 ): Promise<string> {
   const answer = await counted(
     spent,
-    generateText({
-      model,
-      instructions: askInstructions,
-      prompt: `Notes:\n${noteLines(scenes)}\n${stopNote(scenes)}\nQuestion: ${question}`,
-      maxOutputTokens: 1_000,
-      abortSignal: AbortSignal.timeout(modelTimeoutMs),
-    }),
+    withTrace({ name: "video-ask", prompt: "workbot/video-ask@1" }, () =>
+      generateText({
+        model,
+        instructions: askInstructions,
+        prompt: `Notes:\n${noteLines(scenes)}\n${stopNote(scenes)}\nQuestion: ${question}`,
+        maxOutputTokens: 1_000,
+        abortSignal: AbortSignal.timeout(modelTimeoutMs),
+      }),
+    ),
   );
   const text = answer.text.trim();
   if (text === "") throw new Error("The model gave an empty answer.");

@@ -7,6 +7,7 @@ import { query } from "@/lib/db";
 import { maxMessageLength } from "@/lib/intake";
 import { requestCreationLimit, takeRateLimit } from "@/lib/rate-limit";
 import { createRequest, listRequests } from "@/lib/requests/store";
+import { traced } from "@/lib/tracing";
 
 import { POST } from "./route";
 import {
@@ -129,6 +130,17 @@ describe("POST /api/intake", () => {
     expect(request).toMatchObject({ ...triaged, status: "open" });
     expect(await listRequests()).toEqual([request]);
     expect(small.sizes).toEqual(["small"]);
+  });
+
+  it("charges its model calls to api", async () => {
+    await query("truncate traces");
+    small.model = traced(model);
+
+    await post({ message });
+
+    expect(
+      await query("select tenant, name, prompt from traces order by seq"),
+    ).toEqual([{ tenant: "api", name: "intake", prompt: "workbot/intake@1" }]);
   });
 
   it("tracks request_submitted with channel api, never the text", async () => {

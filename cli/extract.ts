@@ -22,6 +22,7 @@ import {
   type Usage,
 } from "../src/lib/extract.ts";
 import { agentModel } from "../src/lib/investigate.ts";
+import { withTrace } from "../src/lib/tracing.ts";
 import { printable } from "./commands.ts";
 import {
   extractModel,
@@ -46,6 +47,7 @@ try {
 // Each model call joins as it answers, so a run that fails still says what
 // it spent.
 const spent: Usage[] = [];
+const terminal = { tenant: "terminal" };
 try {
   const source = await sourceFor(args.target);
   const model = agentModel(extractModel);
@@ -57,8 +59,13 @@ try {
     if (page.type === "text") document = { kind: "text", text: page.text };
   }
   const kind =
-    args.kind ?? fittingKind(await classify(document, model, { spent }));
-  const result = await extract(document, schemas[kind], model, { spent });
+    args.kind ??
+    fittingKind(
+      await withTrace(terminal, () => classify(document, model, { spent })),
+    );
+  const result = await withTrace(terminal, () =>
+    extract(document, schemas[kind], model, { spent }),
+  );
   // The record quotes the document, so control characters print as
   // escapes, never reaching the terminal.
   console.log(
@@ -81,3 +88,6 @@ try {
   if (spent.length > 0) console.error(formatCost(spent, extractModel));
   process.exit(1);
 }
+// The traces leave a database connection open, which would keep Node
+// running. A pipe on macOS takes writes asynchronously, so exit once they're out.
+process.stdout.write("", () => process.exit(0));

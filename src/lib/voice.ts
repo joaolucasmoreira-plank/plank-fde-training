@@ -12,6 +12,7 @@ import { z } from "zod";
 import { reasonOf } from "./db.ts";
 import { intake } from "./intake.ts";
 import type { WorkRequest } from "./requests/model.ts";
+import { withTrace } from "./tracing.ts";
 import type { Turn } from "./voice-model.ts";
 
 /** The most questions WorkBot asks in a call before it files what it has. */
@@ -127,21 +128,25 @@ async function nextLine(
 ): Promise<(Line & { ok: true }) | VoiceTurnFailure> {
   const timeout = AbortSignal.timeout(lineTimeoutMs);
   try {
-    const { output } = await generateText({
-      model,
-      instructions,
-      messages: turns.map((turn) => ({
-        role: turn.speaker === "caller" ? "user" : "assistant",
-        content: turn.text,
-      })),
-      output: Output.object({ schema: Line }),
-      maxOutputTokens: 512,
-      // One retry, not the SDK's two: each call is paid.
-      maxRetries: 1,
-      abortSignal: abortSignal
-        ? AbortSignal.any([abortSignal, timeout])
-        : timeout,
-    });
+    const { output } = await withTrace(
+      { name: "voice", prompt: "workbot/voice@1" },
+      () =>
+        generateText({
+          model,
+          instructions,
+          messages: turns.map((turn) => ({
+            role: turn.speaker === "caller" ? "user" : "assistant",
+            content: turn.text,
+          })),
+          output: Output.object({ schema: Line }),
+          maxOutputTokens: 512,
+          // One retry, not the SDK's two: each call is paid.
+          maxRetries: 1,
+          abortSignal: abortSignal
+            ? AbortSignal.any([abortSignal, timeout])
+            : timeout,
+        }),
+    );
     return { ok: true, ...output };
   } catch (error) {
     if (abortSignal?.aborted) return { ok: false, reason: "unavailable" };

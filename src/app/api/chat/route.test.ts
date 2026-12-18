@@ -6,6 +6,7 @@ import { currentUser } from "@/lib/auth";
 import { query } from "@/lib/db";
 import { forgetAll, listMemories, remember } from "@/lib/memory";
 import { chatReplyLimit, takeRateLimit } from "@/lib/rate-limit";
+import { systemVersion } from "@/lib/system-prompt";
 
 import * as route from "./route";
 import { POST } from "./route";
@@ -64,7 +65,10 @@ vi.mock("@ai-sdk/anthropic", () => ({
 // after() runs nothing until the test says the response has gone out.
 const scheduled = vi.hoisted(() => [] as (() => Promise<void>)[]);
 vi.mock("next/server", () => ({
-  after: (task: () => Promise<void>) => scheduled.push(task),
+  after: (task: Promise<void> | (() => Promise<void>)) => {
+    // A promise, such as a trace being saved, already runs.
+    if (typeof task === "function") scheduled.push(task);
+  },
 }));
 
 /** Runs what after() was given, as Next.js does once the response is out. */
@@ -571,6 +575,26 @@ describe("/api/chat", () => {
       expect(prompt).toContain("I'm on the Support team");
       expect(prompt).toContain("It's 42.");
       expect(await listMemories(ana.email)).toEqual([short, team]);
+    });
+
+    it("charges the reply's rounds and the memory call to the sender", async () => {
+      await query("truncate traces");
+
+      await (await post(told)).text();
+      await afterResponse();
+
+      const chat = {
+        tenant: ana.email,
+        name: "chat",
+        prompt: systemVersion,
+        input: 10,
+        output: 5,
+      };
+      expect(await query("select * from traces order by seq")).toMatchObject([
+        chat,
+        chat,
+        { tenant: ana.email, name: "memory", prompt: "workbot/memory@1" },
+      ]);
     });
 
     it("keeps nothing from the exchange when the person forgets everything before it's learned from", async () => {

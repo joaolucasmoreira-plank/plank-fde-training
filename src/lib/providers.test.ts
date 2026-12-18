@@ -1,5 +1,5 @@
 import type Anthropic from "@anthropic-ai/sdk";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   anthropic,
@@ -10,8 +10,11 @@ import {
   qwen,
   qwenModels,
 } from "./providers";
+import { query } from "./db";
+import { requestCost } from "./models";
 import { toolSchema, type ToolCall } from "./tool";
 import { calculator } from "./tools";
+import { withTrace } from "./tracing";
 
 // A block of a streamed reply: text in pieces, or a tool call whose input
 // arrives as JSON in pieces, as the Messages API streams it.
@@ -139,6 +142,105 @@ function fakeFetch(...replies: Anthropic.RawMessageStreamEvent[][]) {
 
 afterEach(() => {
   vi.unstubAllEnvs();
+});
+
+describe("requestCost", () => {
+  const [haiku, sonnet] = anthropicModels;
+  const million = { inputTokens: 1_000_000, outputTokens: 0 };
+
+  it("prices cache reads at a tenth of the input price on Haiku and a twentieth on Sonnet", () => {
+    const read = { ...million, cacheReadTokens: 1_000_000 };
+    // The whole prompt is over Haiku's 100K, so its long-prompt price applies.
+    expect(requestCost(haiku, read)).toBeCloseTo(0.5 / 10, 10);
+    expect(requestCost(sonnet, read)).toBeCloseTo(2 / 20, 10);
+  });
+
+  it("prices cache writes at 1.25 times the input price, and the rest in full", () => {
+    expect(
+      requestCost(sonnet, { ...million, cacheWriteTokens: 1_000_000 }),
+    ).toBeCloseTo(2.5, 10);
+    expect(
+      requestCost(sonnet, {
+        inputTokens: 1_000_000,
+        cacheReadTokens: 400_000,
+        cacheWriteTokens: 100_000,
+        outputTokens: 1_000,
+      }),
+    ).toBeCloseTo(0.5 * 2 + 0.4 * 0.1 + 0.1 * 2.5 + 0.01, 10);
+  });
+});
+
+describe("traces", () => {
+  const terminal = { tenant: "terminal", name: "chat", prompt: "p@1" };
+  const hi = { messages: [{ role: "user" as const, content: "Hi" }] };
+  const rows = () => query("select * from traces order by seq");
+
+  beforeEach(async () => {
+    await query("truncate traces");
+  });
+
+  it("saves an Anthropic reply once, with the cached tokens in its input", async () => {
+    const events = replyEvents(["Hi"]);
+    const [start] = events;
+    if (start.type !== "message_start") throw new Error("not message_start");
+    start.message.usage.cache_read_input_tokens = 100;
+    const { fetch } = fakeFetch(events);
+
+    await withTrace(terminal, () =>
+      anthropic({ apiKey: "sk-ant-test", fetch }).stream(hi, { text() {} }),
+    );
+
+    expect(await rows()).toMatchObject([
+      {
+        ...terminal,
+        model: "claude-haiku-5-5",
+        input: 125,
+        cached: 100,
+        output: 12,
+        ok: true,
+      },
+    ]);
+  });
+
+  it("saves a failed reply from either provider as failed", async () => {
+    const down = vi.fn(async () => new Response("no", { status: 400 }));
+
+    for (const provider of [
+      anthropic({ apiKey: "sk-ant-test", fetch: down }),
+      qwen({ fetch: down }),
+    ]) {
+      await expect(
+        withTrace(terminal, () => provider.stream(hi, { text() {} })),
+      ).rejects.toThrow();
+    }
+
+    expect(await rows()).toMatchObject([
+      { ...terminal, model: "claude-haiku-5-5", ok: false, dollars: null },
+      { ...terminal, model: "qwen3.5:9b", ok: false, dollars: null },
+    ]);
+  });
+
+  it("keeps no reply text when Qwen's line isn't JSON", async () => {
+    const { fetch } = ollamaFetch(['{"message":{"content":"my secret\n']);
+
+    await expect(
+      withTrace(terminal, () => qwen({ fetch }).stream(hi, { text() {} })),
+    ).rejects.toThrow("Ollama sent a line that isn't JSON");
+
+    const [row] = await rows();
+    expect(row).toMatchObject({ ok: false });
+    expect(JSON.stringify(row)).not.toContain("secret");
+  });
+
+  it("saves a Qwen reply, which costs nothing", async () => {
+    const { fetch } = ollamaFetch([ollamaLines(["Hi"])]);
+
+    await withTrace(terminal, () => qwen({ fetch }).stream(hi, { text() {} }));
+
+    expect(await rows()).toMatchObject([
+      { ...terminal, model: "qwen3.5:9b", dollars: 0, cached: 0, ok: true },
+    ]);
+  });
 });
 
 describe("anthropic", () => {
@@ -756,7 +858,7 @@ describe("qwen", () => {
         { messages: [{ role: "user", content: "Hi" }] },
         { text() {} },
       ),
-    ).rejects.toThrow('Ollama sent a line that isn\'t JSON: {"done":tr');
+    ).rejects.toThrow("Ollama sent a line that isn't JSON");
   });
 
   it("fails when the reply ends before Ollama says it's done", async () => {

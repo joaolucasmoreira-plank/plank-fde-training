@@ -14,6 +14,7 @@ import {
   requestCost,
 } from "./models.ts";
 import { runTool, toolSchema, type Tool, type ToolCall } from "./tool.ts";
+import { startTrace } from "./tracing.ts";
 
 // The model lists live in models.ts, which config.ts can import without a
 // cycle. Exported from here too, as they always were.
@@ -144,8 +145,10 @@ export function anthropic(options: AnthropicOptions = {}): Provider {
       }));
 
       for (let round = 1; ; round++) {
+        const model = completion.model ?? anthropicModels[0].id;
+        const endTrace = startTrace(model);
         const stream = client.messages.stream({
-          model: completion.model ?? anthropicModels[0].id,
+          model,
           max_tokens: completion.maxTokens ?? defaultMaxTokens,
           messages,
           ...(completion.system === undefined
@@ -173,6 +176,7 @@ export function anthropic(options: AnthropicOptions = {}): Provider {
               outputTokens: partial.output_tokens,
             });
           }
+          await endTrace({ error, tokens: partial && tokensOf(partial) });
           throw error;
         }
         const spent = {
@@ -181,6 +185,7 @@ export function anthropic(options: AnthropicOptions = {}): Provider {
         };
         usage.push(spent);
         events.usage?.(spent);
+        await endTrace({ tokens: tokensOf(message.usage) });
 
         // A tool_use block in a reply cut off at the limit may hold half its
         // input: only a reply that stopped to call tools runs them.
@@ -215,6 +220,18 @@ export function anthropic(options: AnthropicOptions = {}): Provider {
         );
       }
     },
+  };
+}
+
+// The API counts cached tokens apart from the rest of the prompt.
+function tokensOf(usage: Anthropic.Usage) {
+  const cacheRead = usage.cache_read_input_tokens ?? 0;
+  const cacheWrite = usage.cache_creation_input_tokens ?? 0;
+  return {
+    input: usage.input_tokens + cacheRead + cacheWrite,
+    output: usage.output_tokens,
+    cacheRead,
+    cacheWrite,
   };
 }
 
@@ -338,7 +355,8 @@ export function qwen(options: QwenOptions = {}): Provider {
       try {
         data = JSON.parse(line) as OllamaLine;
       } catch {
-        throw new Error(`Ollama sent a line that isn't JSON: ${line}`);
+        // Without the line, which may hold the reply: traces keep this message.
+        throw new Error("Ollama sent a line that isn't JSON");
       }
       if (data.error !== undefined) {
         throw new Error(`Ollama failed: ${data.error}`);
@@ -408,14 +426,18 @@ export function qwen(options: QwenOptions = {}): Provider {
       }));
 
       for (let round = 1; ; round++) {
-        const reply = await chat(
-          completion,
-          messages,
-          definitions,
-          events.text,
-        );
+        const endTrace = startTrace(completion.model ?? qwenModels[0].id);
+        let reply: OllamaRound;
+        try {
+          reply = await chat(completion, messages, definitions, events.text);
+        } catch (error) {
+          await endTrace({ error });
+          throw error;
+        }
         usage.push(reply.usage);
         events.usage?.(reply.usage);
+        const { inputTokens: input, outputTokens: output } = reply.usage;
+        await endTrace({ tokens: { input, output } });
 
         // Only a reply that ended on its own runs the tools it called: one
         // cut off at the limit may have stopped in the middle of a call.

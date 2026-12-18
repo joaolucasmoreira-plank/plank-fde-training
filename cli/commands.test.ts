@@ -23,6 +23,7 @@ import {
   traceLine,
 } from "./commands";
 import type { Reply } from "../src/lib/reply";
+import { traceSummary } from "../src/lib/tracing";
 
 type Part = Awaited<
   ReturnType<MockLanguageModelV4["doGenerate"]>
@@ -637,18 +638,21 @@ describe("/reply", () => {
       {
         model: "claude-haiku-5-5",
         inputTokens: 1000,
+        cacheReadTokens: 400,
         outputTokens: 100,
         dollars: 0.0011,
       },
       {
         model: "claude-sonnet-5-5",
         inputTokens: 2000,
+        cacheReadTokens: 0,
         outputTokens: 200,
         dollars: 0.0222,
       },
       {
         model: "an-internal-model",
         inputTokens: 5,
+        cacheReadTokens: 0,
         outputTokens: 5,
         dollars: 0.0001,
       },
@@ -669,6 +673,22 @@ describe("/reply", () => {
     expect(session.cost().outputTokens).toBe(300);
     // The SDK's dollars for each known model, not the session's own price.
     expect(session.cost().dollars).toBeCloseTo(0.0233, 10);
+    // And one trace a model, the unknown one's included, with no time.
+    expect((await traceSummary(1)).latest.reverse()).toMatchObject([
+      {
+        tenant: "terminal",
+        name: "reply",
+        model: "claude-haiku-5-5",
+        input: 1000,
+        cached: 400,
+        output: 100,
+        dollars: 0.0011,
+        ms: null,
+        ok: true,
+      },
+      { model: "claude-sonnet-5-5", dollars: 0.0222 },
+      { model: "an-internal-model", dollars: 0.0001 },
+    ]);
   });
 
   it("shows a handoff, a block and a tool call on one line each, and how the reply ended", () => {

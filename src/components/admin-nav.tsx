@@ -10,6 +10,7 @@ import { buttonVariants } from "@/components/ui/button";
 export const adminSections = [
   { href: "/admin/overview", label: "Overview" },
   { href: "/admin/inbox", label: "Inbox" },
+  { href: "/admin/traces", label: "Traces" },
   { href: "/admin/settings", label: "Settings" },
   { href: "/admin/assistant", label: "Assistant" },
 ] as const;

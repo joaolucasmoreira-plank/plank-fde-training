@@ -20,6 +20,8 @@ import {
 } from "./types";
 
 // Signed in unless a test says otherwise; src/lib/auth.test.ts tests the check.
+// There is no Next.js request here to keep running.
+vi.mock("next/server", () => ({ after: vi.fn() }));
 vi.mock("@/lib/auth", () => ({ currentUser: vi.fn() }));
 const ana = { email: "ana@example.com", name: "Ana", admin: false };
 

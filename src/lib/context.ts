@@ -10,6 +10,7 @@ import {
   type LanguageModel,
   type UIMessage,
 } from "ai";
+import { withTrace } from "./tracing.ts";
 
 /** Tokens are estimated, not counted: about 4 characters each, in English. */
 export const charsPerToken = 4;
@@ -129,15 +130,19 @@ export async function summarize(
   { timeoutMs = summaryTimeoutMs, abortSignal }: SummaryLimits = {},
 ): Promise<string> {
   const timeout = AbortSignal.timeout(timeoutMs);
-  const { text } = await generateText({
-    model,
-    instructions: summaryInstructions,
-    prompt: transcriptOf(dropped),
-    maxOutputTokens: 400,
-    abortSignal: abortSignal
-      ? AbortSignal.any([abortSignal, timeout])
-      : timeout,
-  });
+  const { text } = await withTrace(
+    { name: "summary", prompt: "workbot/summary@1" },
+    () =>
+      generateText({
+        model,
+        instructions: summaryInstructions,
+        prompt: transcriptOf(dropped),
+        maxOutputTokens: 400,
+        abortSignal: abortSignal
+          ? AbortSignal.any([abortSignal, timeout])
+          : timeout,
+      }),
+  );
   return text.trim().replace(leadingLabel, "").trim();
 }
 

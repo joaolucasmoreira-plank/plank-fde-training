@@ -19,6 +19,7 @@ import { anthropic, qwen } from "../src/lib/providers.ts";
 import { Session } from "../src/lib/session.ts";
 import { employeeTools } from "../src/lib/tools.ts";
 import type { ToolCall } from "../src/lib/tool.ts";
+import { withTrace } from "../src/lib/tracing.ts";
 import {
   describeCall,
   FlagError,
@@ -46,6 +47,9 @@ try {
   console.error(error.message);
   process.exit(1);
 }
+
+// Who every model call here is charged to.
+const terminal = { tenant: "terminal" };
 
 const session = new Session({
   provider: providers[flags.provider],
@@ -104,16 +108,18 @@ for await (const line of input) {
     // Whether the cursor sits at the start of a line, so each tool call gets
     // a line of its own.
     let lineStart = false;
-    const { stop } = await session.send(text, {
-      text: (piece) => {
-        process.stdout.write(piece);
-        lineStart = piece.endsWith("\n");
-      },
-      tool: (call) => {
-        process.stdout.write(toolLine(call, lineStart));
-        lineStart = true;
-      },
-    });
+    const { stop } = await withTrace(terminal, () =>
+      session.send(text, {
+        text: (piece) => {
+          process.stdout.write(piece);
+          lineStart = piece.endsWith("\n");
+        },
+        tool: (call) => {
+          process.stdout.write(toolLine(call, lineStart));
+          lineStart = true;
+        },
+      }),
+    );
     process.stdout.write("\n");
     if (stop !== "done") console.log(dim(stopNote(stop)));
   } catch (error) {
@@ -135,15 +141,17 @@ async function research(question: string): Promise<void> {
   let answering = false;
   process.stdout.write("\n");
   try {
-    const { stop } = await runResearch(question, session, {
-      step: (message) => console.log(dim(printable(message))),
-      text: (piece) => {
-        if (!answering) process.stdout.write("\nworkbot> ");
-        answering = true;
-        // The answer and its sources can quote a web page.
-        process.stdout.write(printable(piece, { keepLines: true }));
-      },
-    });
+    const { stop } = await withTrace(terminal, () =>
+      runResearch(question, session, {
+        step: (message) => console.log(dim(printable(message))),
+        text: (piece) => {
+          if (!answering) process.stdout.write("\nworkbot> ");
+          answering = true;
+          // The answer and its sources can quote a web page.
+          process.stdout.write(printable(piece, { keepLines: true }));
+        },
+      }),
+    );
     process.stdout.write("\n");
     if (stop !== "done") console.log(dim(stopNote(stop)));
   } catch (error) {
@@ -159,15 +167,17 @@ async function research(question: string): Promise<void> {
 async function investigation(question: string): Promise<void> {
   process.stdout.write("\n");
   try {
-    const result = await runInvestigation(
-      question,
-      session,
-      (entry) =>
-        console.log(dim(printable(logLine(entry), { keepLines: true }))),
-      {
-        browser: async (start) =>
-          (await import("../src/lib/browser-agent.ts")).chromeBrowser(start),
-      },
+    const result = await withTrace(terminal, () =>
+      runInvestigation(
+        question,
+        session,
+        (entry) =>
+          console.log(dim(printable(logLine(entry), { keepLines: true }))),
+        {
+          browser: async (start) =>
+            (await import("../src/lib/browser-agent.ts")).chromeBrowser(start),
+        },
+      ),
     );
     // The report and findings can quote a web page.
     console.log(`\nworkbot> ${printable(result.text, { keepLines: true })}`);

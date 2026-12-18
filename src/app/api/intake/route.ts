@@ -14,6 +14,7 @@ import {
   type UnauthorizedIntakeResponse,
   type UnavailableIntakeResponse,
 } from "./types";
+import { withTrace } from "@/lib/tracing";
 
 /**
  * A 10,000-character message is at most 40 KB of UTF-8, and a little more
@@ -81,10 +82,8 @@ export async function POST(request: Request) {
 
   let result;
   try {
-    result = await intake(
-      parsed.data.message,
-      chatModel("small"),
-      request.signal,
+    result = await withTrace({ tenant: "api" }, () =>
+      intake(parsed.data.message, chatModel("small"), request.signal),
     );
   } catch (error) {
     return databaseDown(error);

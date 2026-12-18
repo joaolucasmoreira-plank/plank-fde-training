@@ -20,6 +20,7 @@ import {
 } from "../src/lib/browse.ts";
 import { chromeBrowser, type Browser } from "../src/lib/browser-agent.ts";
 import { agentModel } from "../src/lib/investigate.ts";
+import { withTrace } from "../src/lib/tracing.ts";
 import {
   browseModel,
   formatBrowseReport,
@@ -58,17 +59,14 @@ try {
   if (args.file !== undefined) local = await serveLocalFile(args.file);
   const start = local?.url ?? args.start;
   launching = chromeBrowser(start);
-  browser = await untilAborted(launching, signal);
-  const result = await browse(
-    args.task,
-    start,
-    agentModel(browseModel),
-    browser,
-    {
+  const opened = await untilAborted(launching, signal);
+  browser = opened;
+  const result = await withTrace({ tenant: "terminal" }, () =>
+    browse(args.task, start, agentModel(browseModel), opened, {
       maxSteps: args.steps,
       signal,
       on: { step: (step) => console.error(describeStep(step)) },
-    },
+    }),
   );
   console.error(formatBrowseReport(result));
   console.log(`\n${result.result}`);

@@ -8,6 +8,7 @@ import { listDocuments } from "@/lib/documents";
 import { requestCreationLimit, takeRateLimit } from "@/lib/rate-limit";
 import { listRequests } from "@/lib/requests/store";
 import { maxUploadBytes } from "@/lib/upload";
+import { traced } from "@/lib/tracing";
 
 import { POST } from "./route";
 import {
@@ -164,6 +165,20 @@ describe("POST /api/documents", () => {
       "request_submitted",
       expect.objectContaining({ team: "support", channel: "document" }),
     );
+  });
+
+  it("charges its model calls to api", async () => {
+    await query("truncate traces");
+    small.model = traced(model);
+
+    await post({ text: "Hi, the chairs arrived broken." });
+
+    expect(
+      await query("select tenant, name, prompt from traces order by seq"),
+    ).toEqual([
+      { tenant: "api", name: "classify", prompt: "workbot/classify@1" },
+      { tenant: "api", name: "extract", prompt: "workbot/extract@1" },
+    ]);
   });
 
   it("files a PDF sent as form data, under its name, as a file part", async () => {

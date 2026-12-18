@@ -9,6 +9,8 @@ import { POST } from "./route";
 import { PostGenerateResponse } from "./types";
 
 // The small model, whatever CHAT_MODEL says in .env.local.
+// There is no Next.js request here to keep running.
+vi.mock("next/server", () => ({ after: vi.fn() }));
 vi.mock("@/lib/config", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/config")>();
   return {

@@ -24,7 +24,7 @@ import { config } from "./config.ts";
 import type { Exchange } from "./memory.ts";
 import { anthropicModels } from "./models.ts";
 import { maxRounds } from "./providers.ts";
-import { systemPrompt } from "./system-prompt.ts";
+import { systemPrompt, systemVersion } from "./system-prompt.ts";
 import type { Tool } from "./tool.ts";
 import {
   customerTools,
@@ -33,6 +33,7 @@ import {
   readUrl,
   sameLink,
 } from "./tools.ts";
+import { traced, withTrace } from "./tracing.ts";
 import type { Issue } from "./json-body.ts";
 
 /**
@@ -144,7 +145,7 @@ export function chatAvailable(apiKey = config.anthropicApiKey): boolean {
  */
 export function chatModel(size?: "small"): Exclude<LanguageModel, string> {
   const id = size === "small" ? anthropicModels[0].id : config.chatModel;
-  return createAnthropic({ apiKey: config.anthropicApiKey })(id);
+  return traced(createAnthropic({ apiKey: config.anthropicApiKey })(id));
 }
 
 /**
@@ -305,20 +306,23 @@ export async function streamReply({
   abortSignal,
   log = console.error,
 }: ReplyOptions): Promise<Response> {
-  const result = streamText({
-    model,
-    instructions: note ? `${systemPrompt}\n\n${note}` : systemPrompt,
-    // A reply stopped mid tool call leaves a call with no result in the
-    // history: leave it out, or the model refuses every later turn.
-    messages: await convertToModelMessages(messages, {
-      tools,
-      ignoreIncompleteToolCalls: true,
-    }),
+  // A reply stopped mid tool call leaves a call with no result in the
+  // history: leave it out, or the model refuses every later turn.
+  const history = await convertToModelMessages(messages, {
     tools,
-    stopWhen: isStepCount(maxRounds),
-    maxOutputTokens,
-    abortSignal,
+    ignoreIncompleteToolCalls: true,
   });
+  const result = withTrace({ name: "chat", prompt: systemVersion }, () =>
+    streamText({
+      model,
+      instructions: note ? `${systemPrompt}\n\n${note}` : systemPrompt,
+      messages: history,
+      tools,
+      stopWhen: isStepCount(maxRounds),
+      maxOutputTokens,
+      abortSignal,
+    }),
+  );
 
   // An error part leaves the stream's outcome "completed", so note it here.
   let failed = false;

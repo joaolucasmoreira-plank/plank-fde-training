@@ -18,6 +18,7 @@ import { catalog, catalogRules } from "./catalog.ts";
 import { chatModel } from "./chat.ts";
 import type { InterfaceSpec } from "./interface-spec.ts";
 import type { RequestSummary } from "./requests/summary.ts";
+import { withTrace } from "./tracing.ts";
 
 /**
  * The most tokens one interface may take. A dashboard of a dozen elements
@@ -103,14 +104,18 @@ export function streamInterface({
   abortSignal,
   log = console.error,
 }: GenerateOptions): Response {
-  const result = streamText({
-    model,
-    instructions: generateInstructions(summary, currentSpec),
-    messages: [{ role: "user", content: prompt }],
-    maxOutputTokens,
-    abortSignal,
-    onError: ({ error }) => log("The interface's model failed:", error),
-  });
+  const result = withTrace(
+    { name: "generate", prompt: "workbot/generate@1" },
+    () =>
+      streamText({
+        model,
+        instructions: generateInstructions(summary, currentSpec),
+        messages: [{ role: "user", content: prompt }],
+        maxOutputTokens,
+        abortSignal,
+        onError: ({ error }) => log("The interface's model failed:", error),
+      }),
+  );
 
   const stream = result.stream.pipeThrough(
     new TransformStream<

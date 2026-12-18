@@ -139,6 +139,7 @@ describe("replyUsage", () => {
       {
         model: "claude-haiku-5-5",
         inputTokens: 2400,
+        cacheReadTokens: 2000,
         outputTokens: 50,
         dollars: 0.0042,
       },
