@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
+import { Suspense } from "react";
+import { OutsideChat } from "@/components/outside-chat";
 import { SiteFooter } from "@/components/site-footer";
 import { SiteHeader } from "@/components/site-header";
 import { config } from "@/lib/config";
@@ -38,7 +40,13 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       <body className="min-h-full flex flex-col">
         <SiteHeader />
         {children}
-        <SiteFooter />
+        {/* A route with an unknown parameter, such as /requests/[id], has no
+            segment to read while prerendering: it isn't the chat. */}
+        <Suspense fallback={<SiteFooter />}>
+          <OutsideChat>
+            <SiteFooter />
+          </OutsideChat>
+        </Suspense>
       </body>
     </html>
   );
