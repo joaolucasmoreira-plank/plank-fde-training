@@ -15,7 +15,7 @@ The tool prepares the work and a lawyer decides. No report is final until a lawy
 | Target                                  | How it's measured                                                                                                             |
 | --------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
 | At least 95% of key terms right (A)     | Code compares each term with the lawyers' label                                                                               |
-| At least 95% of serious risks found (A) | Code compares the rules the tool says are broken with the ones lawyers marked; false alarms are counted beside it             |
+| At least 95% of serious risks found (A) | Code compares each serious rule the tool calls broken or missing with the lawyers' label; false alarms are counted beside it  |
 | Every finding tied to a clause          | Code finds each quote in the contract's text. A missing clause has no quote, so it's tied to the firm's rule that asks for it |
 | Reports say nothing the findings don't  | On the test set, the judge also scores each report from 0 to 1                                                                |
 
@@ -24,7 +24,7 @@ The first two are measured on a **test set** of 50 contracts labeled by the firm
 ### Workflows
 
 ```mermaid
-flowchart LR
+flowchart TB
   Lawyer["Lawyer uploads<br/>a contract"]
 
   subgraph Analyze["1. Analyze"]
@@ -226,7 +226,7 @@ For a contract of 30 pages at 2,000 tokens a page, so 60,000 tokens, with 40 rul
 - **A month:** 200 contracts cost about **$240**.
 - **Scans:** a fully scanned contract adds about 4 cents.
 - **The longest contract:** 300 pages cost about $8, or $11 if the text is dense.
-- **Testing a change:** one run on the 50 contracts costs about $60, plus the judge's scores. The current version's scores are saved, so only the new one runs. A change every week would double the monthly bill.
+- **Testing a change:** one run on the 50 contracts costs about $60, plus the judge's scores. The current version's scores are saved with the version of the test set they came from, so only the new one runs. When lawyers add or relabel contracts, the current version runs on those first, at about $1.20 each. A change every week would double the monthly bill.
 - **Not counted:** retries, reports written again after a correction, hosting, and the lawyers' time, which is the largest cost.
 
 Anthropic's prompt cache could bring a contract to about $0.70, since 6 calls read the same text. The estimate leaves it out until it's measured.
