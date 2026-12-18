@@ -18,7 +18,7 @@ export type TraceContext = {
   /** An account's email, or `api`, `workflow` or `terminal`. */
   tenant: string;
   name: string;
-  /** Such as `workbot/system@1`. Bump the number when the prompt changes. */
+  /** Such as `workbot/intake@1`. Bump the number when the prompt changes. */
   prompt: string;
 };
 

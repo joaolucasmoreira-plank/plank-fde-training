@@ -7,9 +7,11 @@ import {
   type UIMessage,
   type UIMessageChunk,
 } from "ai";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 
 import { chatModel, chatTools, streamReply } from "./chat";
+import { query } from "./db";
+import { systemPrompt, systemVersion } from "./system-prompt";
 
 // Hard enough that the small model thinks before it answers.
 const puzzle = user(
@@ -28,6 +30,7 @@ async function reply(messages: UIMessage[], note: string) {
     messages,
     tools: chatTools(),
     model: chatModel("small"),
+    system: { id: systemVersion, text: systemPrompt },
     note,
     log: (_message, error) => errors.push(error),
   });
@@ -78,4 +81,19 @@ it("answers after the note changes, whether the earlier reply ended or was stopp
     );
     expect(has(next.at(-1)!, "text")).toBe(true);
   }
+});
+
+it("reads the tools and the prompt from the cache on a conversation's next call", async () => {
+  await query("truncate traces");
+  const hello = user("m1", "Hello");
+  const first = (await reply([hello], "The person is called Ana.")).at(-1)!;
+  await reply([hello, first, user("m3", "Thanks")], "They work in support.");
+
+  await vi.waitFor(async () => {
+    const calls = await query<{ cached: number }>(
+      "select cached from traces order by seq",
+    );
+    expect(calls.length).toBeGreaterThanOrEqual(2);
+    expect(calls.at(-1)!.cached).toBeGreaterThan(0);
+  });
 });

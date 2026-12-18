@@ -15,7 +15,6 @@ import {
 import { config } from "./config";
 import { anthropicModels } from "./models";
 import { maxRounds } from "./providers";
-import { systemPrompt } from "./system-prompt";
 import { tool } from "./tool";
 import { customerTools, employeeTools } from "./tools";
 
@@ -598,11 +597,23 @@ describe("checkMessages", () => {
 
 describe("streamReply", () => {
   const tools = chatTools(customerTools({ embedder: undefined }));
+  const system = { id: "workbot/system@2", text: "You are WorkBot." };
+  /** The system prompt as it's sent: marked, so Anthropic caches up to it. */
+  const sentSystem = {
+    role: "system",
+    content: system.text,
+    providerOptions: { anthropic: { cacheControl: { type: "ephemeral" } } },
+  };
 
   it("streams the reply as a UI message stream: start, text, finish", async () => {
     const model = fakeModel(textReply("Hello", ", world"));
 
-    const response = await streamReply({ messages: question, tools, model });
+    const response = await streamReply({
+      system,
+      messages: question,
+      tools,
+      model,
+    });
 
     expect(response.headers.get("content-type")).toContain("text/event-stream");
     expect(response.headers.get("x-vercel-ai-ui-message-stream")).toBe("v1");
@@ -642,7 +653,9 @@ describe("streamReply", () => {
       { id: "m3", role: "user", parts: [{ type: "text", text: "Go on" }] },
     ];
 
-    await (await streamReply({ messages: stopped, tools, model })).text();
+    await (
+      await streamReply({ system, messages: stopped, tools, model })
+    ).text();
 
     const [call] = model.doStreamCalls;
     expect(JSON.stringify(call.prompt)).not.toContain("call-1");
@@ -681,10 +694,16 @@ describe("streamReply", () => {
     ];
 
     await (
-      await streamReply({ messages: conversation, tools, model, note: "New." })
+      await streamReply({
+        system,
+        messages: conversation,
+        tools,
+        model,
+        note: "New.",
+      })
     ).text();
 
-    const sent = model.doStreamCalls[0].prompt.slice(1).map((message) => ({
+    const sent = model.doStreamCalls[0].prompt.slice(2).map((message) => ({
       role: message.role,
       parts: Array.isArray(message.content)
         ? message.content.map(({ type }) => type)
@@ -719,7 +738,9 @@ describe("streamReply", () => {
       { id: "m3", role: "user", parts: [{ type: "text", text: "Go on" }] },
     ];
 
-    await (await streamReply({ messages: conversation, tools, model })).text();
+    await (
+      await streamReply({ system, messages: conversation, tools, model })
+    ).text();
 
     const prompt = JSON.stringify(model.doStreamCalls[0].prompt);
     expect(prompt).not.toContain("Let me");
@@ -729,11 +750,16 @@ describe("streamReply", () => {
   it("sends the system prompt, the tools and the output cap with each request", async () => {
     const model = fakeModel(textReply("Hi"));
 
-    await (await streamReply({ messages: question, tools, model })).text();
+    await (
+      await streamReply({ system, messages: question, tools, model })
+    ).text();
 
     const [call] = model.doStreamCalls;
     expect(call.maxOutputTokens).toBe(maxOutputTokens);
-    expect(call.prompt[0]).toEqual({ role: "system", content: systemPrompt });
+    // No note, so no second system message: Anthropic refuses an empty one.
+    expect(call.prompt.filter(({ role }) => role === "system")).toEqual([
+      sentSystem,
+    ]);
     expect(call.tools?.map(({ name }) => name)).toEqual([
       "find",
       "ls",
@@ -748,7 +774,7 @@ describe("streamReply", () => {
     const model = fakeModel(toolReply("6 * 7"), textReply("It's 42."));
 
     const stream = await parts(
-      await streamReply({ messages: question, tools, model }),
+      await streamReply({ system, messages: question, tools, model }),
     );
 
     expect(stream.map(({ type }) => type)).toEqual([
@@ -787,7 +813,7 @@ describe("streamReply", () => {
     const model = fakeModel(toolReply("6 *"), textReply("That didn't work."));
 
     const stream = await parts(
-      await streamReply({ messages: question, tools, model }),
+      await streamReply({ system, messages: question, tools, model }),
     );
 
     const failed = stream.find(({ type }) => type === "tool-output-error");
@@ -803,7 +829,14 @@ describe("streamReply", () => {
     const log = vi.fn();
 
     const stream = await parts(
-      await streamReply({ messages: question, tools, model, onReply, log }),
+      await streamReply({
+        system,
+        messages: question,
+        tools,
+        model,
+        onReply,
+        log,
+      }),
     );
 
     const failed = stream.find(({ type }) => type === "tool-output-error");
@@ -823,7 +856,7 @@ describe("streamReply", () => {
     );
 
     const stream = await parts(
-      await streamReply({ messages: question, tools, model }),
+      await streamReply({ system, messages: question, tools, model }),
     );
 
     expect(model.doStreamCalls).toHaveLength(maxRounds);
@@ -839,6 +872,7 @@ describe("streamReply", () => {
     const log = vi.fn();
 
     const response = await streamReply({
+      system,
       messages: question,
       tools,
       model,
@@ -860,6 +894,7 @@ describe("streamReply", () => {
 
     await (
       await streamReply({
+        system,
         messages: question,
         tools,
         model,
@@ -870,17 +905,24 @@ describe("streamReply", () => {
     expect(model.doStreamCalls[0].abortSignal).toBeDefined();
   });
 
-  it("adds the note after the system prompt", async () => {
+  it("sends the note as a second system message, after the cached prompt", async () => {
     const model = fakeModel(textReply("Hi"));
 
     await (
-      await streamReply({ messages: question, tools, model, note: "A note." })
+      await streamReply({
+        system,
+        messages: question,
+        tools,
+        model,
+        note: "A note.",
+      })
     ).text();
 
-    expect(model.doStreamCalls[0].prompt[0]).toEqual({
-      role: "system",
-      content: `${systemPrompt}\n\nA note.`,
-    });
+    expect(model.doStreamCalls[0].prompt.slice(0, 3)).toEqual([
+      sentSystem,
+      { role: "system", content: "A note." },
+      expect.objectContaining({ role: "user" }),
+    ]);
   });
 
   it("hands over the question and the reply's text once it finished", async () => {
@@ -888,7 +930,7 @@ describe("streamReply", () => {
     const onReply = vi.fn();
 
     await (
-      await streamReply({ messages: question, tools, model, onReply })
+      await streamReply({ system, messages: question, tools, model, onReply })
     ).text();
 
     expect(onReply).toHaveBeenCalledExactlyOnceWith({
@@ -907,6 +949,7 @@ describe("streamReply", () => {
 
     await (
       await streamReply({
+        system,
         messages: question,
         tools,
         model,
@@ -931,6 +974,7 @@ describe("streamReply", () => {
     const onReply = vi.fn();
 
     const response = await streamReply({
+      system,
       messages: question,
       tools,
       model,
@@ -948,7 +992,7 @@ describe("streamReply", () => {
     const onReply = vi.fn();
 
     await (
-      await streamReply({ messages: question, tools, model, onReply })
+      await streamReply({ system, messages: question, tools, model, onReply })
     ).text();
 
     expect(onReply).not.toHaveBeenCalled();

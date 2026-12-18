@@ -11,6 +11,7 @@ export const adminSections = [
   { href: "/admin/overview", label: "Overview" },
   { href: "/admin/inbox", label: "Inbox" },
   { href: "/admin/traces", label: "Traces" },
+  { href: "/admin/prompts", label: "Prompts" },
   { href: "/admin/settings", label: "Settings" },
   { href: "/admin/assistant", label: "Assistant" },
 ] as const;
@@ -20,7 +21,7 @@ export function AdminNav() {
   const pathname = usePathname();
 
   return (
-    <ul className="flex gap-1 md:flex-col">
+    <ul className="flex flex-wrap gap-1 md:flex-col md:flex-nowrap">
       {adminSections.map(({ href, label }) => {
         const current = pathname === href || pathname.startsWith(`${href}/`);
         return (

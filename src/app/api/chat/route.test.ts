@@ -6,7 +6,8 @@ import { currentUser } from "@/lib/auth";
 import { query } from "@/lib/db";
 import { forgetAll, listMemories, remember } from "@/lib/memory";
 import { chatReplyLimit, takeRateLimit } from "@/lib/rate-limit";
-import { systemVersion } from "@/lib/system-prompt";
+import { addVersion, setShares, versions } from "@/lib/prompts";
+import { systemName, systemPrompt } from "@/lib/system-prompt";
 
 import * as route from "./route";
 import { POST } from "./route";
@@ -553,10 +554,13 @@ describe("/api/chat", () => {
       ],
     };
 
-    /** The system prompt the reply's model got. */
+    /** The system messages the reply's model got, as one text. */
     function systemPromptSent() {
       const model = anthropic.model as MockLanguageModelV4;
-      return String(model.doStreamCalls[0].prompt[0].content);
+      return model.doStreamCalls[0].prompt
+        .filter(({ role }) => role === "system")
+        .map(({ content }) => content)
+        .join("\n\n");
     }
 
     it("after the reply, keeps the facts the small model picks out of the exchange", async () => {
@@ -586,7 +590,7 @@ describe("/api/chat", () => {
       const chat = {
         tenant: ana.email,
         name: "chat",
-        prompt: systemVersion,
+        prompt: "workbot/system@1",
         input: 10,
         output: 5,
       };
@@ -690,6 +694,51 @@ describe("/api/chat", () => {
     });
   });
 
+  describe("prompt versions", () => {
+    const sent = () =>
+      (anthropic.model as MockLanguageModelV4).doStreamCalls.at(-1)!.prompt[0]
+        .content;
+
+    it("sends and traces the version with the traffic, and the old one again after a rollback", async () => {
+      await query("truncate prompts, traces");
+      await versions(systemName, systemPrompt);
+      await addVersion(systemName, "You are WorkBot, in short.", "Shorter");
+
+      await setShares(systemName, { 1: 0, 2: 100 });
+      await (await post(valid)).text();
+      expect(sent()).toBe("You are WorkBot, in short.");
+      expect(await query("select distinct prompt from traces")).toEqual([
+        { prompt: "workbot/system@2" },
+      ]);
+
+      await setShares(systemName, { 1: 100, 2: 0 });
+      anthropic.model = fakeModel();
+      await (await post(valid)).text();
+      expect(sent()).toBe(systemPrompt);
+    });
+
+    it("answers 503 when the prompt can't be read, never calling the model", async () => {
+      const real = vi.mocked(query).getMockImplementation()!;
+      vi.mocked(query).mockImplementation((text, params) =>
+        text.includes("from prompts")
+          ? Promise.reject(
+              Object.assign(new Error("refused"), { code: "ECONNREFUSED" }),
+            )
+          : real(text, params),
+      );
+      const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+
+      const response = await post(valid);
+
+      expect(response.status).toBe(503);
+      expect(
+        (anthropic.model as MockLanguageModelV4).doStreamCalls,
+      ).toHaveLength(0);
+      vi.mocked(query).mockImplementation(real);
+      logged.mockRestore();
+    });
+  });
+
   describe("context budget", () => {
     /** A long conversation: the person's opening words, 10 long turns, a question. */
     const long = {
@@ -752,7 +801,7 @@ describe("/api/chat", () => {
       expect(response.status).toBe(200);
       expect(await response.text()).toContain("It's 42.");
       const prompt = JSON.stringify(replyPrompt());
-      expect(String(replyPrompt()[0].content)).toContain(
+      expect(String(replyPrompt()[1].content)).toContain(
         "Earlier in this conversation: The person is planning an offsite in Lisbon.",
       );
       expect(prompt).toContain("I'm planning the Lisbon offsite.");
@@ -771,7 +820,7 @@ describe("/api/chat", () => {
       await (await post(long)).text();
 
       expect(small.doGenerateCalls).toHaveLength(0);
-      expect(String(replyPrompt()[0].content)).not.toContain(
+      expect(JSON.stringify(replyPrompt())).not.toContain(
         "Earlier in this conversation",
       );
       expect(JSON.stringify(replyPrompt())).toContain("Middle question 0.");
@@ -790,7 +839,7 @@ describe("/api/chat", () => {
 
       expect(response.status).toBe(200);
       expect(await response.text()).toContain("It's 42.");
-      expect(String(replyPrompt()[0].content)).not.toContain(
+      expect(JSON.stringify(replyPrompt())).not.toContain(
         "Earlier in this conversation",
       );
       expect(JSON.stringify(replyPrompt())).not.toContain("Middle question 0.");

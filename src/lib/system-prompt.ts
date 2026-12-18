@@ -1,9 +1,15 @@
-// The system prompt for the WorkBot chatbot, sent with every conversation.
+// The system prompt for the WorkBot chatbot. The terminal chat sends it as it
+// is here. The web chat sends a version from the prompts table
+// (src/lib/prompts.ts), which starts with this one as version 1, so a change
+// here doesn't reach a web chat that already has its version 1.
 // Four paragraphs, in order: who WorkBot is and whom it serves, its sources,
 // safety, and style. Keep it under 200 words: system-prompt.test.ts checks.
 
-/** The prompt's version, which its traces carry. Bump it when the prompt changes. */
-export const systemVersion = "workbot/system@1";
+/** The prompt's name in the prompts table, which holds the versions the web chat uses. */
+export const systemName = "workbot/system";
+
+/** What the terminal chat's traces carry: it always sends the prompt below. */
+export const systemVersion = `${systemName}@code`;
 
 export const systemPrompt = [
   "You are WorkBot, the company's internal assistant. You serve its employees: you answer their questions about company policies and point them to the right team for what they need.",

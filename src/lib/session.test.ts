@@ -2,9 +2,11 @@ import { describe, expect, it, vi } from "vitest";
 
 import type { Completion, Option, Provider, Usage } from "./providers";
 import { Session } from "./session";
+import { query } from "./db";
 import { systemPrompt } from "./system-prompt";
 import type { ToolCall } from "./tool";
 import { calculator } from "./tools";
+import { startTrace } from "./tracing";
 
 // A provider that answers each turn with the next reply in the list and
 // records every completion it was asked for. A reply that is an Error fails
@@ -97,6 +99,24 @@ describe("Session", () => {
     });
     expect(session.messages).toHaveLength(4);
     expect(session.turns).toHaveLength(2);
+  });
+
+  it("traces its turns apart from the web chat's versions: the code's prompt, or a custom one", async () => {
+    await query("truncate traces");
+    const { provider } = fakeProvider([]);
+    provider.stream = async (_completion, { text }) => {
+      text("OK");
+      await startTrace("small")({});
+      return { usage: [], stop: "done" };
+    };
+
+    await new Session({ provider }).send("Hi", { text() {} });
+    await new Session({ provider, system: "Rhyme." }).send("Hi", { text() {} });
+
+    expect(await query("select prompt from traces order by seq")).toEqual([
+      { prompt: "workbot/system@code" },
+      { prompt: "custom" },
+    ]);
   });
 
   it("leaves nothing in the history when a turn fails, and passes the error on", async () => {

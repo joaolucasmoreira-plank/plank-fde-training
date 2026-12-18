@@ -231,6 +231,17 @@ export const schema: readonly string[] = [
   )`,
   `create index if not exists traces_created_at_idx
     on traces (created_at desc, seq desc)`,
+  // The versions of each prompt and their shares of traffic
+  // (src/lib/prompts.ts).
+  `create table if not exists prompts (
+    name text not null,
+    version integer not null check (version > 0),
+    text text not null check (char_length(text) between 1 and 10000),
+    note text not null check (char_length(note) between 1 and 200),
+    share integer not null default 0 check (share between 0 and 100),
+    created_at timestamptz not null default now(),
+    primary key (name, version)
+  )`,
   // What people tell WorkBot about themselves stays out of the database MCP
   // server's reach (mcp/database-role.sql), even though the role's default
   // privileges let it read every new table.
