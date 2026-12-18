@@ -65,7 +65,11 @@ export async function answer(
       abortSignal: AbortSignal.timeout(timeoutMs),
     }),
   );
-  return reply.text;
+  // The chat shows the text of every step, what it says before a tool call too.
+  return reply.steps
+    .map((step) => step.text)
+    .filter((said) => said !== "")
+    .join("\n\n");
 }
 
 const Score = z.object({

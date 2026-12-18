@@ -133,4 +133,28 @@ describe("runEval", () => {
     ).rejects.toThrow("The model is down.");
     expect(lines).toHaveLength(3);
   });
+
+  it("lets the calls still running finish before it stops", async () => {
+    let finished = false;
+    const slow = model(['{"score":1,"reason":"Good."}']);
+    const judgeModel = new MockLanguageModelV4({
+      doGenerate: async (options) => {
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        finished = true;
+        return slow.doGenerate(options);
+      },
+    });
+
+    await expect(
+      runEval({
+        cases: [golden("one"), golden("two")],
+        prompt,
+        runs: 1,
+        model: model(["Yes."]),
+        judgeModel,
+        print: () => {},
+      }),
+    ).rejects.toThrow("The model is down.");
+    expect(finished).toBe(true);
+  });
 });

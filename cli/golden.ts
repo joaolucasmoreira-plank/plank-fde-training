@@ -87,6 +87,15 @@ export type EvalOptions = {
   print: (line: string) => void;
 };
 
+/**
+ * Waits for all the work, then gives its results or throws its first error, so
+ * the calls still running when one fails save their traces before the exit.
+ */
+async function settled<T>(work: Promise<T>[]): Promise<T[]> {
+  await Promise.allSettled(work);
+  return Promise.all(work);
+}
+
 /** How many answers are asked for at once, unless one case needs more. */
 const atOnce = 8;
 
@@ -111,10 +120,10 @@ export async function runEval({
   const all: number[] = [];
   const step = Math.max(1, Math.floor(atOnce / runs));
   for (let start = 0; start < cases.length; start += step) {
-    const scored = await Promise.all(
+    const scored = await settled(
       cases.slice(start, start + step).map(async (golden) => ({
         golden,
-        results: await Promise.all(
+        results: await settled(
           Array.from({ length: runs }, async () =>
             judge(golden, await answer(golden, prompt, model), judgeModel),
           ),

@@ -83,6 +83,38 @@ describe("answer", () => {
     expect(names).not.toContain("web_search");
   });
 
+  it("gives the text of every step, as the chat shows it", async () => {
+    let step = 0;
+    const model = new MockLanguageModelV4({
+      doGenerate: async () => {
+        const first = step++ === 0;
+        return {
+          content: first
+            ? [
+                { type: "text", text: "Bastille? Let me look." },
+                {
+                  type: "tool-call",
+                  toolCallId: "1",
+                  toolName: "ls",
+                  input: "{}",
+                },
+              ]
+            : [{ type: "text", text: "Sorry, no." }],
+          finishReason: {
+            unified: first ? "tool-calls" : "stop",
+            raw: undefined,
+          },
+          usage,
+          warnings: [],
+        };
+      },
+    });
+
+    const reply = await answer(refusal, { id: "p@1", text: "Hi." }, model);
+    expect(reply).toBe("Bastille? Let me look.\n\nSorry, no.");
+    expect((await judge(refusal, reply, saying("unused"))).score).toBe(0);
+  });
+
   it("stops a tool loop after 8 steps", async () => {
     const model = new MockLanguageModelV4({
       doGenerate: async () => ({
