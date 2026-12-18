@@ -173,6 +173,21 @@ function readChatContextBudget(): number {
   return budget;
 }
 
+// ALERT_DAILY_DOLLARS is how much the model calls of 24 hours may cost before
+// src/inngest/watch.ts alerts the operations team. Unset, it's $5. A value
+// that isn't a positive number stops the app at startup.
+function readAlertDailyDollars(): number {
+  const value = process.env.ALERT_DAILY_DOLLARS;
+  if (value === undefined || value === "") return 5;
+  const dollars = /^\d+(\.\d+)?$/.test(value) ? Number(value) : 0;
+  if (dollars <= 0) {
+    throw new Error(
+      `Invalid ALERT_DAILY_DOLLARS "${value}". Expected a positive number of dollars, such as 5 or 2.50.`,
+    );
+  }
+  return dollars;
+}
+
 /** Neon Auth, which signs people in: its URL and the cookie signing secret. */
 export type NeonAuth = { baseUrl: string; cookieSecret: string };
 
@@ -240,6 +255,7 @@ export const config = {
   inngest: readInngest(),
   chatModel: readChatModel(),
   chatContextBudget: readChatContextBudget(),
+  alertDailyDollars: readAlertDailyDollars(),
   neonAuth: readNeonAuth(),
   // Who may sign in (AUTH_ALLOWED_EMAILS) and who is an admin (ADMIN_EMAILS).
   // An admin must be allowed to sign in too.

@@ -185,6 +185,31 @@ describe("config.chatContextBudget", () => {
   );
 });
 
+describe("config.alertDailyDollars", () => {
+  it("is $5 when ALERT_DAILY_DOLLARS is unset or empty", async () => {
+    vi.stubEnv("ALERT_DAILY_DOLLARS", "");
+
+    expect((await loadConfig()).alertDailyDollars).toBe(5);
+  });
+
+  it("takes dollars and cents", async () => {
+    vi.stubEnv("ALERT_DAILY_DOLLARS", "2.50");
+
+    expect((await loadConfig()).alertDailyDollars).toBe(2.5);
+  });
+
+  it.each(["0", "0.00", "-1", "abc", "$5", "1e3", "Infinity"])(
+    "refuses %j, naming the setting and what it takes",
+    async (value) => {
+      vi.stubEnv("ALERT_DAILY_DOLLARS", value);
+
+      await expect(loadConfig()).rejects.toThrow(
+        `Invalid ALERT_DAILY_DOLLARS "${value}". Expected a positive number of dollars, such as 5 or 2.50.`,
+      );
+    },
+  );
+});
+
 describe("config.neonAuth", () => {
   const url = "https://ep-example.neonauth.us-east-2.aws.neon.tech/neondb/auth";
   const secret = "s".repeat(32);
