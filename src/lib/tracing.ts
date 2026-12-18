@@ -28,14 +28,23 @@ const unknown: TraceContext = {
   prompt: "unknown",
 };
 
-const contexts = new AsyncLocalStorage<TraceContext>();
+type RunContext = TraceContext & {
+  /**
+   * Keeps the server running until a call's trace is saved. A route whose
+   * requests can be cancelled passes Next.js's `after`, since Vercel may
+   * otherwise stop it as soon as the person does.
+   */
+  keepAlive?: (saved: Promise<void>) => void;
+};
+
+const contexts = new AsyncLocalStorage<RunContext>();
 
 /**
  * Runs `fn` with its model calls charged and labeled. What's left out comes
  * from the withTrace around this one, so a route names the tenant once and
  * each function names its own prompt.
  */
-export function withTrace<T>(context: Partial<TraceContext>, fn: () => T): T {
+export function withTrace<T>(context: Partial<RunContext>, fn: () => T): T {
   const around = contexts.getStore() ?? unknown;
   return contexts.run({ ...around, ...context }, fn);
 }
@@ -140,15 +149,19 @@ export async function recordTrace(
  * The context is read now: a stream can end after its request's is gone.
  */
 export function startTrace(model: string): (outcome: Outcome) => Promise<void> {
-  const context = contexts.getStore() ?? unknown;
+  const { keepAlive, ...context }: RunContext = contexts.getStore() ?? unknown;
+  const saved = Promise.withResolvers<void>();
+  keepAlive?.(saved.promise);
   const start = performance.now();
-  return (outcome) =>
-    recordTrace({
+  return async (outcome) => {
+    await recordTrace({
       ...context,
       model,
       ms: Math.round(performance.now() - start),
       ...outcome,
     });
+    saved.resolve();
+  };
 }
 
 /**

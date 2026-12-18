@@ -93,7 +93,7 @@ export async function POST(request: Request) {
   const tools = chatTools(customerTools(), checked.messages);
 
   // Whose the summary's, the reply's and the memory's calls are.
-  const charged = { tenant: user.email };
+  const charged = { tenant: user.email, keepAlive: after };
 
   // Forget everything from here on also covers what this exchange teaches.
   const startedAt = new Date();

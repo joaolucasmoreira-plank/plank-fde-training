@@ -250,6 +250,26 @@ describe("traced", () => {
     );
   });
 
+  it("keeps the server running until a stopped reply's trace is saved", async () => {
+    const model = haiku({
+      doStream: async ({ abortSignal }) => hanging(abortSignal),
+    });
+    const stop = new AbortController();
+    const kept: Promise<void>[] = [];
+
+    const result = withTrace(
+      { ...chat, keepAlive: (saved) => kept.push(saved) },
+      () => streamText({ model, prompt: "Hi", abortSignal: stop.signal }),
+    );
+    for await (const part of result.stream) {
+      if (part.type === "text-delta") stop.abort();
+    }
+
+    expect(kept).toHaveLength(1);
+    await kept[0];
+    expect(await rows()).toMatchObject([{ ...chat, stopped: true }]);
+  });
+
   it("saves a stopped reply even when its model ignores the stop", async () => {
     const model = haiku({ doStream: async () => hanging(undefined) });
     const stop = new AbortController();

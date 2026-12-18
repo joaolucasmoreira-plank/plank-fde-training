@@ -127,7 +127,7 @@ export async function Traces() {
                 {clock.format(new Date(call.createdAt))}
               </time>
             </TableCell>
-            <TableCell title={call.tenant} className="max-w-40 truncate">
+            <TableCell title={call.tenant} className="max-w-24 truncate">
               {call.tenant}
             </TableCell>
             <TableCell>{call.name}</TableCell>

@@ -1,3 +1,5 @@
+import { after } from "next/server";
+
 import { currentUser } from "@/lib/auth";
 import { chatAvailable } from "@/lib/chat";
 import { databaseUnavailable, reasonOf } from "@/lib/db";
@@ -92,7 +94,7 @@ export async function POST(request: Request) {
     return databaseDown(error);
   }
 
-  return withTrace({ tenant: user.email }, () =>
+  return withTrace({ tenant: user.email, keepAlive: after }, () =>
     streamInterface({
       prompt: parsed.data.prompt,
       currentSpec: parsed.data.currentSpec,

@@ -29,7 +29,10 @@ vi.mock("@/lib/auth", () => ({
 // after() runs what it's given once the test says the response is out.
 const scheduled = vi.hoisted(() => [] as (() => Promise<void>)[]);
 vi.mock("next/server", () => ({
-  after: (task: () => Promise<void>) => scheduled.push(task),
+  after: (task: Promise<void> | (() => Promise<void>)) => {
+    // A promise, such as a trace being saved, already runs.
+    if (typeof task === "function") scheduled.push(task);
+  },
 }));
 
 function ask(text: string) {
