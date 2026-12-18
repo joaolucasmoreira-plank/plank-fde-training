@@ -80,6 +80,19 @@ describe("sizeOf", () => {
     expect(sizeOf(withPage)).toBeGreaterThan(2_000);
     expect(sizeOf(withPage)).toBeGreaterThan(sizeOf(short) + 2_000);
   });
+
+  it("leaves out the model's thinking, which isn't sent again", () => {
+    const answer = say("assistant", "Here's what it says.");
+    const thought: UIMessage = {
+      ...answer,
+      parts: [
+        { type: "reasoning", text: "x".repeat(8_000), state: "done" },
+        ...answer.parts,
+      ],
+    };
+
+    expect(sizeOf(thought)).toBe(sizeOf(answer));
+  });
 });
 
 describe("fitContext", () => {

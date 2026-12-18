@@ -649,6 +649,83 @@ describe("streamReply", () => {
     expect(JSON.stringify(call.prompt)).toContain("Go on");
   });
 
+  it("sends earlier answers and tool results, without the thinking before them", async () => {
+    const model = fakeModel(textReply("Hi"));
+    const thought = (text: string): UIMessage["parts"][number] => ({
+      type: "reasoning",
+      text,
+      state: "done",
+      providerMetadata: { anthropic: { signature: "signed" } },
+    });
+    const conversation: UIMessage[] = [
+      ...question,
+      {
+        id: "m2",
+        role: "assistant",
+        parts: [
+          { type: "step-start" },
+          thought("I'll calculate it."),
+          {
+            type: "tool-calculator",
+            toolCallId: "call-1",
+            state: "output-available",
+            input: { expression: "6 * 7" },
+            output: "42",
+          },
+          { type: "step-start" },
+          thought("Now I can answer."),
+          { type: "text", text: "It's 42." },
+        ],
+      },
+      { id: "m3", role: "user", parts: [{ type: "text", text: "Go on" }] },
+    ];
+
+    await (
+      await streamReply({ messages: conversation, tools, model, note: "New." })
+    ).text();
+
+    const sent = model.doStreamCalls[0].prompt.slice(1).map((message) => ({
+      role: message.role,
+      parts: Array.isArray(message.content)
+        ? message.content.map(({ type }) => type)
+        : [],
+    }));
+    expect(sent).toEqual([
+      { role: "user", parts: ["text"] },
+      { role: "assistant", parts: ["tool-call"] },
+      { role: "tool", parts: ["tool-result"] },
+      { role: "assistant", parts: ["text"] },
+      { role: "user", parts: ["text"] },
+    ]);
+    const prompt = JSON.stringify(model.doStreamCalls[0].prompt);
+    expect(prompt).toContain("It's 42.");
+    expect(prompt).not.toContain("signed");
+  });
+
+  it("leaves out the thinking of a reply stopped before its answer", async () => {
+    const model = fakeModel(textReply("Hi"));
+    const conversation: UIMessage[] = [
+      ...question,
+      {
+        id: "m2",
+        role: "assistant",
+        parts: [
+          { type: "step-start" },
+          // What Anthropic's provider puts first in every reply.
+          { type: "custom", kind: "anthropic.message_start" },
+          { type: "reasoning", text: "Let me", state: "streaming" },
+        ],
+      },
+      { id: "m3", role: "user", parts: [{ type: "text", text: "Go on" }] },
+    ];
+
+    await (await streamReply({ messages: conversation, tools, model })).text();
+
+    const prompt = JSON.stringify(model.doStreamCalls[0].prompt);
+    expect(prompt).not.toContain("Let me");
+    expect(prompt).toContain("Go on");
+  });
+
   it("sends the system prompt, the tools and the output cap with each request", async () => {
     const model = fakeModel(textReply("Hi"));
 

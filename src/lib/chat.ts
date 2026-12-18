@@ -11,6 +11,7 @@ import {
   convertToModelMessages,
   createUIMessageStreamResponse,
   isStepCount,
+  pruneMessages,
   safeValidateUIMessages,
   streamText,
   toUIMessageStream,
@@ -308,10 +309,14 @@ export async function streamReply({
 }: ReplyOptions): Promise<Response> {
   // A reply stopped mid tool call leaves a call with no result in the
   // history: leave it out, or the model refuses every later turn.
-  const history = await convertToModelMessages(messages, {
+  const converted = await convertToModelMessages(messages, {
     tools,
     ignoreIncompleteToolCalls: true,
   });
+  // The model's earlier thinking is signed for the instructions it was written
+  // under, and Anthropic refuses it under any others. The note changes them
+  // partway through a chat, so send the answers and tool results without it.
+  const history = pruneMessages({ messages: converted, reasoning: "all" });
   const result = withTrace({ name: "chat", prompt: systemVersion }, () =>
     streamText({
       model,
