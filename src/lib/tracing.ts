@@ -226,6 +226,7 @@ function watch(
 ): Parts {
   const reader = stream.getReader();
   const outcome: Outcome = {};
+  let finished = false;
   let saving: Promise<void> | undefined;
   // Once only: a reader can cancel while the last read is on its way.
   const save = (last: Outcome) => (saving ??= end({ ...outcome, ...last }));
@@ -235,11 +236,18 @@ function watch(
       try {
         const { done, value } = await reader.read();
         if (done) {
-          await save({});
+          // A stream that just ends, with no finish, was cut off.
+          const cutOff = new Error("The reply ended before it finished");
+          await save(
+            finished || outcome.error ? {} : brokenOff(cutOff, signal),
+          );
           controller.close();
           return;
         }
-        if (value.type === "finish") outcome.tokens = tokensOf(value.usage);
+        if (value.type === "finish") {
+          finished = true;
+          outcome.tokens = tokensOf(value.usage);
+        }
         if (value.type === "error") {
           Object.assign(outcome, brokenOff(value.error, signal));
         }
@@ -256,7 +264,7 @@ function watch(
         ? brokenOff(reason, signal)
         : { stopped: true };
       await Promise.all([
-        save(outcome.tokens || outcome.error ? {} : last),
+        save(finished || outcome.error ? {} : last),
         reader.cancel(reason),
       ]);
     },

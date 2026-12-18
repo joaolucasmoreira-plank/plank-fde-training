@@ -4,7 +4,7 @@
 
 # Traces
 
-Every terminal program saves its model calls in the `traces` table of `DATABASE_URL`'s Postgres, or of the embedded database in `.data/pg` without one, charged to `terminal`, so they show on `/admin/traces` of an app that uses the same database. A chat turn that calls tools is several rows, one per request. `/reply` gives one row per model, with the Agent SDK's own dollars and no time, since the SDK makes the calls. `/cost` still counts the session by itself. Saving opens a database connection, which keeps Node running, so a program exits explicitly once its output is out.
+Every terminal program saves its model calls in the `traces` table of `DATABASE_URL`'s Postgres, or of the embedded database in `.data/pg` without one, charged to `terminal`, so they show on `/admin/traces` of an app that uses the same database. A chat turn that calls tools is several rows, one per round. The Anthropic SDK retries a failed request by itself, up to 3 times, so a round's row covers its retries: it shows only how the last try ended, and its time includes the waits. `/reply` gives one row per model, with the Agent SDK's own dollars and no time, since the SDK makes the calls. `/cost` still counts the session by itself. Saving opens a database connection, which keeps Node running, so a program exits explicitly once its output is out.
 
 # Retrieval comparison
 

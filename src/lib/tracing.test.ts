@@ -189,6 +189,24 @@ describe("traced", () => {
     ]);
   });
 
+  it("saves a stream that ends without finishing as failed", async () => {
+    const model = haiku({ doStream: streamOf(...said("Hel")) });
+    const { stream } = await model.doStream({
+      prompt: [{ role: "user", content: [{ type: "text", text: "Hi" }] }],
+    });
+
+    await stream.pipeTo(new WritableStream());
+
+    expect(await rows()).toMatchObject([
+      {
+        ok: false,
+        stopped: false,
+        error: "The reply ended before it finished",
+        dollars: null,
+      },
+    ]);
+  });
+
   it("keeps a failure when the reader leaves after it", async () => {
     const failed: Part = { type: "error", error: new Error("cut off") };
     const model = haiku({

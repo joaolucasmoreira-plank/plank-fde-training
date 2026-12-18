@@ -355,7 +355,8 @@ export function qwen(options: QwenOptions = {}): Provider {
       try {
         data = JSON.parse(line) as OllamaLine;
       } catch {
-        throw new Error(`Ollama sent a line that isn't JSON: ${line}`);
+        // Without the line, which may hold the reply: traces keep this message.
+        throw new Error("Ollama sent a line that isn't JSON");
       }
       if (data.error !== undefined) {
         throw new Error(`Ollama failed: ${data.error}`);

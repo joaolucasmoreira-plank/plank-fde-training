@@ -220,6 +220,18 @@ describe("traces", () => {
     ]);
   });
 
+  it("keeps no reply text when Qwen's line isn't JSON", async () => {
+    const { fetch } = ollamaFetch(['{"message":{"content":"my secret\n']);
+
+    await expect(
+      withTrace(terminal, () => qwen({ fetch }).stream(hi, { text() {} })),
+    ).rejects.toThrow("Ollama sent a line that isn't JSON");
+
+    const [row] = await rows();
+    expect(row).toMatchObject({ ok: false });
+    expect(JSON.stringify(row)).not.toContain("secret");
+  });
+
   it("saves a Qwen reply, which costs nothing", async () => {
     const { fetch } = ollamaFetch([ollamaLines(["Hi"])]);
 
@@ -846,7 +858,7 @@ describe("qwen", () => {
         { messages: [{ role: "user", content: "Hi" }] },
         { text() {} },
       ),
-    ).rejects.toThrow('Ollama sent a line that isn\'t JSON: {"done":tr');
+    ).rejects.toThrow("Ollama sent a line that isn't JSON");
   });
 
   it("fails when the reply ends before Ollama says it's done", async () => {
