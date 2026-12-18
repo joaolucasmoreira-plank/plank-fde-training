@@ -63,7 +63,7 @@ Some folders have their own `CLAUDE.md` with the rules for working there. Read i
 
 ## Architecture
 
-How the pieces connect. Solid arrows run on Vercel; the dotted Qwen path and everything under "Local machine only" never run in the deployed app. Every channel that files a request (form, chat, voice, documents) goes through `intake.ts`. Update this diagram when a change adds or removes a route, a module in `src/lib` that others depend on, a table or an external service.
+How the pieces connect. Solid arrows run on Vercel; the dotted Qwen path and everything under "Local machine only" never run in the deployed app. Every channel that files a request (form, chat, voice, documents) goes through `intake.ts`. Update this diagram when a change adds or removes a route, a module in `src/lib` that others depend on, a table or an external service. [`docs/architecture.md`](docs/architecture.md) is the short version for people, with the reasons behind each choice: update both when a change affects them.
 
 ```mermaid
 flowchart TB

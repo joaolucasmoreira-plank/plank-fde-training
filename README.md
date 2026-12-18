@@ -136,9 +136,8 @@ Outside Postgres:
 
 ## Structure
 
-Yours to decide. From Week 6 the course moves WorkBot into a config-first
-monorepo, so a layout with room for several apps and shared packages saves a
-move later.
+[`docs/architecture.md`](docs/architecture.md) explains how WorkBot fits
+together: what runs, where the state is, which model does what, and why.
 
 ## Your profile
 
