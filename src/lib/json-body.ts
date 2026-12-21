@@ -37,21 +37,25 @@ export function refuse(status: 403 | 413 | 415, error: string): Response {
   });
 }
 
-/** Reads at most `limit` bytes of the body, or null if it is longer. */
+/** Reads at most `limit` bytes of the body: null if it is longer, "failed" if its stream fails. */
 async function readBytes(request: Request, limit: number) {
   if (!request.body) return Buffer.alloc(0);
   const reader = request.body.getReader();
   const chunks: Uint8Array[] = [];
   let size = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    size += value.byteLength;
-    if (size > limit) {
-      await reader.cancel();
-      return null;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > limit) {
+        await reader.cancel();
+        return null;
+      }
+      chunks.push(value);
     }
-    chunks.push(value);
+  } catch {
+    return "failed";
   }
   return Buffer.concat(chunks);
 }
@@ -97,6 +101,14 @@ export async function readForm(
   if (bytes === null) {
     return { ok: false, response: refuse(413, "Body is too large") };
   }
+  if (bytes === "failed") {
+    return {
+      ok: false,
+      response: invalid([
+        { path: [], message: "Body must be valid form data" },
+      ]),
+    };
+  }
   try {
     const form = await new Response(bytes, {
       headers: { "content-type": request.headers.get("content-type")! },
@@ -132,7 +144,9 @@ export async function readJson(
   }
 
   try {
-    return { ok: true, body: JSON.parse(new TextDecoder().decode(bytes)) };
+    if (bytes === "failed") throw new Error("The body's stream failed");
+    const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+    return { ok: true, body: JSON.parse(text) };
   } catch {
     return {
       ok: false,
