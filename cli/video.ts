@@ -69,7 +69,7 @@ try {
   const question = args.ask;
   if (question !== undefined) {
     const answer = await withTrace(terminal, () =>
-      askRecording(scenes, question, model, spent),
+      askRecording(scenes, question, model, spent, args.every),
     );
     console.log(
       `\nQ: ${printable(question)}\nA: ${printable(answer, { keepLines: true })}`,
