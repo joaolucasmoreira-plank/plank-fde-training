@@ -263,23 +263,43 @@ const entities: Record<string, string> = {
   rsaquo: "\u203a",
   larr: "\u2190",
   rarr: "\u2192",
+  euro: "\u20ac",
+  // HTML 4's Latin-1 set, \u00a1 to \u00ff in order (nbsp, above, stays a
+  // plain space). Case counts for these: Eacute is É and eacute is é.
+  ...Object.fromEntries(
+    `iexcl cent pound curren yen brvbar sect uml copy ordf laquo not shy reg
+    macr deg plusmn sup2 sup3 acute micro para middot cedil sup1 ordm raquo
+    frac14 frac12 frac34 iquest Agrave Aacute Acirc Atilde Auml Aring AElig
+    Ccedil Egrave Eacute Ecirc Euml Igrave Iacute Icirc Iuml ETH Ntilde Ograve
+    Oacute Ocirc Otilde Ouml times Oslash Ugrave Uacute Ucirc Uuml Yacute THORN
+    szlig agrave aacute acirc atilde auml aring aelig ccedil egrave eacute
+    ecirc euml igrave iacute icirc iuml eth ntilde ograve oacute ocirc otilde
+    ouml divide oslash ugrave uacute ucirc uuml yacute thorn yuml`
+      .split(/\s+/)
+      .map((name, i) => [name, String.fromCharCode(0xa1 + i)]),
+  ),
 };
 
 /** Decodes HTML character references, named and numeric. */
 export function decodeEntities(text: string): string {
   return text.replace(
-    /&(#x[0-9a-f]+|#\d+|[a-z]+);/gi,
+    /&(#x[0-9a-f]+|#\d+|[a-z][a-z0-9]*);/gi,
     (match, entity: string) => {
       if (entity[0] === "#") {
         const code =
           entity[1] === "x" || entity[1] === "X"
             ? parseInt(entity.slice(2), 16)
             : parseInt(entity.slice(1), 10);
+        // Half a character (a surrogate) can't be shown: U+FFFD stands in.
+        if (code >= 0xd800 && code <= 0xdfff) return "\ufffd";
         return code > 0 && code <= 0x10ffff
           ? String.fromCodePoint(code)
           : match;
       }
-      return entities[entity.toLowerCase()] ?? match;
+      const name = Object.hasOwn(entities, entity)
+        ? entity
+        : entity.toLowerCase();
+      return Object.hasOwn(entities, name) ? entities[name]! : match;
     },
   );
 }
@@ -442,6 +462,8 @@ export async function readPage(
   let cut = page.truncated;
   if (text.length > maxPageChars) {
     text = text.slice(0, maxPageChars);
+    // Never end on half an emoji.
+    if (!text.isWellFormed()) text = text.slice(0, -1);
     cut = true;
   }
   return cut ? `${text}\n\n[The page was cut short.]` : text;

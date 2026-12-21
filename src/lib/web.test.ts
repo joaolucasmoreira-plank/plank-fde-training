@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { LookupAddress } from "node:dns";
 
 import {
+  decodeEntities,
   fetchPage,
   guardedLookup,
   htmlToText,
@@ -51,6 +52,61 @@ describe("htmlToText", () => {
         <h1>Hello&nbsp;&amp; welcome</h1><p>A &lt;b&gt; &#65;&#x42; &quot;q&quot;</p>
         <ul><li>one</li><li>two</li></ul></body></html>`),
     ).toBe('T\nHello & welcome\nA <b> AB "q"\none\ntwo');
+  });
+
+  it("decodes currency signs and accented letters", () => {
+    expect(htmlToText("<p>Caf&eacute; &pound;51.77 &euro;3</p>")).toBe(
+      "Café £51.77 €3",
+    );
+    expect(htmlToText("<p>&Eacute; &eacute; &AMP; &nosuch;</p>")).toBe(
+      "É é & &nosuch;",
+    );
+  });
+
+  it("decodes every name of the list", () => {
+    const names: Record<string, string> = {
+      pound: "£",
+      euro: "€",
+      yen: "¥",
+      cent: "¢",
+      frac12: "½",
+      frac14: "¼",
+      frac34: "¾",
+      szlig: "ß",
+      Agrave: "À",
+      yuml: "ÿ",
+      Ntilde: "Ñ",
+      ntilde: "ñ",
+      ccedil: "ç",
+      Oslash: "Ø",
+      times: "×",
+      divide: "÷",
+    };
+    for (const [name, char] of Object.entries(names)) {
+      expect(htmlToText(`<p>&${name};</p>`)).toBe(char);
+    }
+  });
+
+  it("decodes HTML 4's whole Latin-1 set", () => {
+    const names = `nbsp iexcl cent pound curren yen brvbar sect uml copy ordf
+      laquo not shy reg macr deg plusmn sup2 sup3 acute micro para middot cedil
+      sup1 ordm raquo frac14 frac12 frac34 iquest Agrave Aacute Acirc Atilde
+      Auml Aring AElig Ccedil Egrave Eacute Ecirc Euml Igrave Iacute Icirc Iuml
+      ETH Ntilde Ograve Oacute Ocirc Otilde Ouml times Oslash Ugrave Uacute
+      Ucirc Uuml Yacute THORN szlig agrave aacute acirc atilde auml aring aelig
+      ccedil egrave eacute ecirc euml igrave iacute icirc iuml eth ntilde ograve
+      oacute ocirc otilde ouml divide oslash ugrave uacute ucirc uuml yacute
+      thorn yuml`.split(/\s+/);
+    expect(names).toHaveLength(96);
+    // nbsp stays a plain space, as before.
+    names.slice(1).forEach((name, i) => {
+      const char = String.fromCharCode(0xa1 + i);
+      expect(decodeEntities(`&${name};`)).toBe(char);
+    });
+  });
+
+  it("turns half a character into the replacement character", () => {
+    expect(htmlToText("<p>&#xD83D; &#56893;</p>")).toBe("\uFFFD \uFFFD");
   });
 
   it("decodes the typographic marks pages write as entities", () => {
@@ -196,6 +252,22 @@ describe("readPage", () => {
     expect(pulled).toBeLessThan(maxPageBytes + 3 * chunk.length);
     expect(text).toBe(
       `${"a".repeat(maxPageChars)}\n\n[The page was cut short.]`,
+    );
+  });
+
+  it("never cuts a page in the middle of an emoji", async () => {
+    const fetch = fakeFetch(
+      () =>
+        new Response(`${"a".repeat(maxPageChars - 1)}😀 more`, {
+          headers: { "content-type": "text/plain" },
+        }),
+    );
+
+    const text = await readPage("https://example.com/emoji", { fetch });
+
+    expect(text.isWellFormed()).toBe(true);
+    expect(text).toBe(
+      `${"a".repeat(maxPageChars - 1)}\n\n[The page was cut short.]`,
     );
   });
 
