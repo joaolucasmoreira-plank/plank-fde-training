@@ -10,6 +10,8 @@ import {
   updateRequestStatus,
 } from "@/lib/requests/store";
 
+import { config } from "@/lib/config";
+
 import { reminders } from "./reminders";
 
 // Every step runs for real against the embedded database, on rows backdated
@@ -165,6 +167,27 @@ describe("reminders", () => {
       expect.objectContaining({
         recipient: "team:people",
         link: `/requests/${moved.id}`,
+      }),
+    ]);
+  });
+
+  it("counts no reminder when there are no admins, and still checks in", async () => {
+    await waiting("old.pdf", 25);
+    const stale = await request("Replace the office printer", 8);
+    const admins = config.adminEmails;
+    vi.mocked(config).adminEmails = [];
+    try {
+      const { result, error } = await run();
+
+      expect(error).toBeUndefined();
+      expect(result).toEqual({ reminded: 0, checkedIn: 1 });
+    } finally {
+      vi.mocked(config).adminEmails = admins;
+    }
+    expect(await listNotifications()).toEqual([
+      expect.objectContaining({
+        recipient: "team:it",
+        link: `/requests/${stale.id}`,
       }),
     ]);
   });
