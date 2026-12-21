@@ -56,6 +56,12 @@ export function Conversations({ owner }: { owner: string }) {
   const [chats] = useState(
     () => new Map<string, ReturnType<typeof createChat>>(),
   );
+  // The chat kept for the open conversation may be behind the stored copy,
+  // when another tab saved more of it. Drop it as `open` does, so the newer
+  // messages show; the box keeps its text, since the same component shows
+  // the new chat.
+  if (isStale(chats.get(activeId), conversations, activeId))
+    chats.delete(activeId);
   let chat = chats.get(activeId);
   if (!chat) {
     const id = activeId;
@@ -84,14 +90,7 @@ export function Conversations({ owner }: { owner: string }) {
     // replying, drop it, so the stored messages show and a new question
     // doesn't save over them. A reply that couldn't be stored is the newest
     // copy, so its chat stays.
-    const kept = chats.get(id);
-    if (
-      kept &&
-      kept.status !== "submitted" &&
-      kept.status !== "streaming" &&
-      isBehind(conversations, id, kept.messages)
-    )
-      chats.delete(id);
+    if (isStale(chats.get(id), conversations, id)) chats.delete(id);
     setActiveId(id);
   }
 
@@ -175,5 +174,19 @@ function UnsavedNotice() {
     <p role="status" className="px-2.5 text-xs text-muted-foreground">
       History couldn&apos;t be saved in this browser.
     </p>
+  );
+}
+
+/** Whether a kept chat is idle and behind its conversation's newest copy. */
+function isStale(
+  kept: ReturnType<typeof createChat> | undefined,
+  conversations: readonly Conversation[],
+  id: string,
+): boolean {
+  return (
+    kept !== undefined &&
+    kept.status !== "submitted" &&
+    kept.status !== "streaming" &&
+    isBehind(conversations, id, kept.messages)
   );
 }
