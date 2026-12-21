@@ -405,16 +405,29 @@ export async function indexKnowledge(
     const vectors = chunks.map(() => embeddings?.[next++]);
     // An upsert, then deleting the positions past the last chunk: two syncs
     // running at once write the same rows instead of adding twice as many.
+    // A chunk written without an embedding keeps the stored one while its
+    // title, heading and text, which it's made from, are the same. The first
+    // search (`onlyMissing`) only adds: a row already there stays as it is,
+    // and nothing is deleted, so it can't undo a run that landed first.
     await query(
       `insert into chunks (path, position, section, slug, title, heading, text, hash, embedding)
        select $1, c.position, $2, $3, $4, c.heading, c.text, $5, c.embedding::vector
        from unnest($6::int[], $7::text[], $8::text[], $9::text[])
          as c(position, heading, text, embedding)
-       on conflict (path, position) do update set
+       ${
+         options.onlyMissing
+           ? "on conflict (path, position) do nothing"
+           : `on conflict (path, position) do update set
          section = excluded.section, slug = excluded.slug,
+         embedding = case
+           when excluded.embedding is not null then excluded.embedding
+           when chunks.title = excluded.title
+             and chunks.heading is not distinct from excluded.heading
+             and chunks.text = excluded.text then chunks.embedding
+           else null end,
          title = excluded.title, heading = excluded.heading,
-         text = excluded.text, hash = excluded.hash,
-         embedding = excluded.embedding`,
+         text = excluded.text, hash = excluded.hash`
+       }`,
       [
         path,
         chunks[0].section,
@@ -427,10 +440,11 @@ export async function indexKnowledge(
         vectors.map((vector) => (vector ? vectorText(vector) : null)),
       ],
     );
-    await query(`delete from chunks where path = $1 and position >= $2`, [
-      path,
-      chunks.length,
-    ]);
+    if (!options.onlyMissing)
+      await query(`delete from chunks where path = $1 and position >= $2`, [
+        path,
+        chunks.length,
+      ]);
   }
 
   const paths = documents.map(pathOf);

@@ -244,6 +244,66 @@ describe("indexKnowledge", () => {
     ).toBe(false);
   });
 
+  const embeddedCount = async () =>
+    (await rows()).filter((row) => row.embedded).length;
+
+  it("keeps stored embeddings when a chunk is written again without an embedder", async () => {
+    await indexKnowledge(wordsEmbedder(), { documents: [vpn] });
+    await indexKnowledge(undefined, { documents: [vpn], force: true });
+    expect(await embeddedCount()).toBe(3);
+  });
+
+  it.each([
+    ["title", (d: KnowledgeDocument) => ({ ...d, title: "Office VPN" })],
+    [
+      "heading",
+      (d: KnowledgeDocument) => ({
+        ...d,
+        body: d.body.replace("Fixing a slow VPN", "Fixing a sluggish VPN"),
+      }),
+    ],
+    [
+      "text",
+      (d: KnowledgeDocument) => ({
+        ...d,
+        body: d.body.replace("then your router", "then your modem"),
+      }),
+    ],
+  ])(
+    "leaves a chunk with no embedding when only its %s changed",
+    async (_, edit) => {
+      await indexKnowledge(wordsEmbedder(), { documents: [vpn] });
+      await indexKnowledge(undefined, { documents: [edit(vpn)], force: true });
+      expect(await rows()).toHaveLength(3);
+      // A title change reaches every chunk; a heading or text change, its own.
+      expect(await embeddedCount()).toBeLessThan(3);
+    },
+  );
+
+  it("changes and deletes no row when onlyMissing races a stored document", async () => {
+    const bigger = {
+      ...vpn,
+      body: `${vpn.body}\n## Another section\n\nMore words here.\n`,
+    };
+    const state = () =>
+      query(
+        `select path, position, title, heading, text, hash, embedding is not null as embedded
+         from chunks order by path, position`,
+      );
+    let before: unknown[] = [];
+    const embedder = wordsEmbedder();
+    const embed = wordsEmbedder().embed;
+    // The write lands between the first search's read and its write.
+    embedder.embed.mockImplementation(async (texts, kind) => {
+      await indexKnowledge(wordsEmbedder(), { documents: [bigger] });
+      before = await state();
+      return embed(texts, kind);
+    });
+    await indexKnowledge(embedder, { documents: [vpn], onlyMissing: true });
+    expect(before).toHaveLength(4);
+    expect(await state()).toEqual(before);
+  });
+
   it("keeps the same number of rows when two runs overlap", async () => {
     await Promise.all([
       indexKnowledge(undefined, { documents: [vpn, expenses] }),
