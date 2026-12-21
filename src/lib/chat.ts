@@ -216,7 +216,7 @@ export async function checkMessages(
  * SDK would download on the server, past read_url's guard against internal
  * addresses, and the chat takes no uploads. The model takes no system
  * messages but ours, a tool call waiting on an approval this chat never gives,
- * or a conversation that doesn't end with the user's message: each would fail
+ * or a conversation that doesn't end with text from the user: each would fail
  * after the stream had started. A call the user stopped before its result is
  * fine: streamReply leaves it out of the prompt.
  */
@@ -262,6 +262,11 @@ function conversationIssues(messages: UIMessage[]): Issue[] {
     issues.push({
       path: ["messages", last, "role"],
       message: "The last message must be the user's",
+    });
+  } else if (issues.length === 0 && !textOf(messages[last])) {
+    issues.push({
+      path: ["messages", last, "parts"],
+      message: "The last message must include text",
     });
   }
   return issues;
