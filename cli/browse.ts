@@ -13,7 +13,6 @@
 
 import {
   browse,
-  describeStep,
   serveLocalFile,
   untilAborted,
   type LocalFile,
@@ -25,6 +24,9 @@ import {
   browseModel,
   formatBrowseReport,
   parseBrowseArgs,
+  resultLine,
+  stepLine,
+  stoppedLine,
 } from "./browsing.ts";
 
 const message = (error: unknown) =>
@@ -65,14 +67,14 @@ try {
     browse(args.task, start, agentModel(browseModel), opened, {
       maxSteps: args.steps,
       signal,
-      on: { step: (step) => console.error(describeStep(step)) },
+      on: { step: (step) => console.error(stepLine(step)) },
     }),
   );
   console.error(formatBrowseReport(result));
-  console.log(`\n${result.result}`);
+  console.log(`\n${resultLine(result.result)}`);
   code = result.outcome === "done" ? 0 : 1;
 } catch (error) {
-  console.error(`The run stopped: ${message(error)}`);
+  console.error(stoppedLine(error));
 } finally {
   // A Chrome still starting when the run ended closes once it's up.
   const closing = browser ?? (await launching?.catch(() => undefined));

@@ -5,10 +5,13 @@ import { fileURLToPath } from "node:url";
 
 import {
   defaultMaxSteps,
+  describeStep,
   maxMaxSteps,
   type BrowseResult,
+  type BrowseStep,
 } from "../src/lib/browse.ts";
 import { findModel, requestCost } from "../src/lib/models.ts";
+import { printable } from "./commands.ts";
 
 /** The model `pnpm browse` looks at screenshots with. */
 export const browseModel = "claude-haiku-5-5";
@@ -100,3 +103,21 @@ export function formatBrowseReport(result: BrowseResult): string {
         : "Stopped";
   return `${ending} after ${result.steps.length} ${result.steps.length === 1 ? "step" : "steps"}, ${result.inputTokens.toLocaleString("en-US")} tokens in and ${result.outputTokens.toLocaleString("en-US")} out, ${cost} on ${browseModel}.`;
 }
+
+// A page can steer the model's words and the errors that quote it, so what
+// reaches the terminal shows control characters as \u escapes. The history the
+// model reads stays as describeStep writes it.
+
+/** One step, for stderr as it happens. */
+export const stepLine = (step: BrowseStep): string =>
+  printable(describeStep(step));
+
+/** The result of done or the reason of give_up, for stdout: its line breaks stay. */
+export const resultLine = (result: string): string =>
+  printable(result, { keepLines: true });
+
+/** An error that ends the run, for stderr. */
+export const stoppedLine = (error: unknown): string =>
+  printable(
+    `The run stopped: ${error instanceof Error ? error.message : String(error)}`,
+  );
