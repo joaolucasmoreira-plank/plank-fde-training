@@ -1117,6 +1117,42 @@ describe("safeSpec", () => {
   });
 });
 
+describe("safeSpec with a half-built spec", () => {
+  it.each([
+    ["missing", undefined],
+    ["null", null],
+    ["a string", "oops"],
+    ["a number", 7],
+  ])("returns no elements when elements is %s", (_name, elements) => {
+    const spec = { root: "a", elements } as unknown as Spec;
+
+    expect(safeSpec(spec).elements).toEqual({});
+  });
+
+  it("leaves out an element that is null or not an object", () => {
+    const spec = {
+      root: "a",
+      elements: {
+        gone: null,
+        text: "hello",
+        a: { type: "Button", props: {}, children: [] },
+      },
+    } as unknown as Spec;
+
+    expect(safeSpec(spec).elements).toEqual({
+      a: { type: "Button", props: {}, children: [] },
+    });
+  });
+
+  it("renders nothing and throws nothing without elements", () => {
+    const html = render(
+      <GeneratedUI spec={{ root: "a" } as unknown as Spec} loading />,
+    );
+
+    expect(html.textContent).toBe("");
+  });
+});
+
 describe("sitePath", () => {
   it.each(["/", "/requests", "/requests/5b1f?team=it#top"])(
     "keeps %j",
