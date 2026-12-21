@@ -87,7 +87,9 @@ async function readDocument(
   return "url" in parsed.data
     ? {
         ok: true,
-        name: parsed.data.url,
+        // The address may carry a token in its query string or credentials:
+        // the name keeps only where the document came from.
+        name: sourceName(parsed.data.url),
         source: { kind: "url", url: parsed.data.url },
       }
     : {
@@ -95,6 +97,12 @@ async function readDocument(
         name: "Text",
         source: { kind: "text", text: parsed.data.text },
       };
+}
+
+/** An address without its query string, fragment, username and password. */
+function sourceName(address: string): string {
+  const url = new URL(address);
+  return `${url.origin}${url.pathname}`;
 }
 
 export async function POST(request: Request) {

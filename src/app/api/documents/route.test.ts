@@ -9,6 +9,7 @@ import { requestCreationLimit, takeRateLimit } from "@/lib/rate-limit";
 import { listRequests } from "@/lib/requests/store";
 import { maxUploadBytes } from "@/lib/upload";
 import { traced } from "@/lib/tracing";
+import { fetchPage } from "@/lib/web";
 
 import { POST } from "./route";
 import {
@@ -37,6 +38,10 @@ vi.mock("@/lib/chat", async (importOriginal) => ({
     small.sizes.push(size);
     return small.model;
   },
+}));
+vi.mock("@/lib/web", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/web")>()),
+  fetchPage: vi.fn(),
 }));
 vi.mock("next/server", () => ({ connection: vi.fn(async () => {}) }));
 vi.mock("@/lib/rate-limit", async (importOriginal) => {
@@ -126,6 +131,7 @@ beforeEach(async () => {
   await query("truncate rate_limits");
   vi.mocked(currentUser).mockResolvedValue(ana);
   vi.mocked(chatAvailable).mockReturnValue(true);
+  vi.mocked(fetchPage).mockRejectedValue(new Error("fetch failed"));
   model = scripted('{"kind":"email","confidence":0.95}', reading);
   small.model = model;
   small.sizes = [];
@@ -277,6 +283,40 @@ describe("POST /api/documents", () => {
 
     expect(response.status).toBe(415);
   });
+
+  it.each([
+    [
+      "a query string and a fragment",
+      "https://files.example.com/inv/4471.html?token=s3cret&x=1#top",
+      "https://files.example.com/inv/4471.html",
+    ],
+    [
+      "a username and a password",
+      "https://ana:hunter2@files.example.com/inv/4471.html",
+      "https://files.example.com/inv/4471.html",
+    ],
+  ])(
+    "names a document filed from an address with %s by its origin and path",
+    async (_, url, name) => {
+      vi.mocked(fetchPage).mockResolvedValue({
+        url,
+        html: "Hi, the chairs arrived broken.",
+        isHtml: false,
+        truncated: false,
+      });
+
+      const response = await post({ url });
+
+      expect(response.status).toBe(201);
+      expect(vi.mocked(fetchPage).mock.calls[0][0]).toBe(url);
+      const { document } = PostDocumentsResponse.parse(await response.json());
+      expect(document.name).toBe(name);
+      const rows = await query(
+        "select to_jsonb(r)::text as r from requests r union all select to_jsonb(d)::text from documents d",
+      );
+      expect(JSON.stringify(rows)).not.toMatch(/s3cret|hunter2|token=/);
+    },
+  );
 
   it("answers 400 for a page that can't be read, at path url", async () => {
     // A public name that never resolves.
