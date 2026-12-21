@@ -2,9 +2,9 @@ import { Video } from "lucide-react";
 
 import { FileUpload } from "@/components/file-upload";
 import { RecordingQuestion } from "@/components/recording-question";
-import type { Recording } from "@/lib/recordings";
+import type { RecordingSummary } from "@/lib/recordings";
 import { askAboutRecording, attachRecording } from "@/lib/requests/actions";
-import { clock, readUpTo } from "@/lib/video";
+import { clock } from "@/lib/video";
 
 /** A fixed locale and time zone, so the server and every reader see the same time. */
 export const readAt = new Intl.DateTimeFormat("en-GB", {
@@ -34,7 +34,7 @@ export function RequestRecordings({
   recordings,
 }: {
   requestId: string;
-  recordings: Recording[];
+  recordings: RecordingSummary[];
 }) {
   return (
     <section
@@ -61,7 +61,7 @@ export function RequestRecordings({
       </div>
 
       {recordings.map((recording) => {
-        const upTo = readUpTo(recording.scenes);
+        const upTo = recording.readUpTo;
         return (
           <article
             key={recording.id}

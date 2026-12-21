@@ -28,7 +28,7 @@ import {
 } from "@/lib/investigate";
 import { costOf } from "@/lib/providers";
 import { recordingLimit, takeRateLimit } from "@/lib/rate-limit";
-import { listRecordings, saveRecording } from "@/lib/recordings";
+import { getRecording, listRecordings, saveRecording } from "@/lib/recordings";
 import { latestReport, saveReport } from "@/lib/reports";
 import {
   askRecording,
@@ -965,7 +965,8 @@ describe("attachRecording", () => {
 
     const frames = vi.mocked(describeFrames).mock.calls[0][0];
     expect(frames.map((frame) => frame.at)).toEqual([0, 2, 4]);
-    const [recording] = await listRecordings(request.id);
+    const [listed] = await listRecordings(request.id);
+    const recording = await getRecording(listed.id);
     expect(recording).toMatchObject({
       name: "walk.mp4",
       seconds: 5,
