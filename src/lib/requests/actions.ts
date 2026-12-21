@@ -21,6 +21,7 @@ import {
 } from "@/lib/extract";
 import { investigate, pageInvestigationTime } from "@/lib/investigate";
 import {
+  chatReplyLimit,
   investigationLimit,
   minutesToWait,
   recordingLimit,
@@ -536,6 +537,13 @@ export async function askAboutRecording(
   try {
     const recording = await getRecording(recordingId);
     if (!recording) return { error: "This recording no longer exists." };
+    const limit = await takeRateLimit(chatReplyLimit, user.email);
+    if (!limit.allowed) {
+      return {
+        question: question.data,
+        error: `You've asked too many questions. Try again in ${minutesToWait(limit.retryAfter)}.`,
+      };
+    }
     const answer = await withTrace({ tenant: user.email }, () =>
       askRecording(recording.scenes, question.data, chatModel("small"), []),
     );
