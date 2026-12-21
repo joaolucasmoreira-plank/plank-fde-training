@@ -562,6 +562,20 @@ describe("brief", () => {
     expect(cloud).toContain("$CLAUDE_CODE_REMOTE_SESSION_ID");
   });
 
+  it("has a cloud retry start from the branch the first agent pushed", () => {
+    const cloud = {
+      lane: "cloud",
+      branch: "fleet_7_x",
+      repo: "me/repo",
+    } as const;
+    expect(brief(job(7), { ...cloud, retry: true })).toContain(
+      "made from `origin/fleet_7_x` if it exists",
+    );
+    expect(brief(job(7), { ...cloud, retry: false })).toContain(
+      "made from `origin/main`",
+    );
+  });
+
   it("tells a retry that an agent was there before", () => {
     const text = brief(job(7), { ...options, lane: "cloud", retry: true });
     expect(text).toContain("An earlier agent failed");
@@ -577,6 +591,13 @@ describe("cloudSession", () => {
         "https://claude.ai/code/\u001b[1msession_01AbCdEfGh23\u001b[0m\r\n",
       ),
     ).toBe("session_01AbCdEfGh23");
+  });
+
+  it("waits for the rest of an id that came in two parts", () => {
+    expect(cloudSession("claude.ai/code/session_01AbCdEfGh")).toBeUndefined();
+    expect(cloudSession("claude.ai/code/session_01AbCdEfGh23\r\n")).toBe(
+      "session_01AbCdEfGh23",
+    );
   });
 
   it("never uploads the repository", () => {
@@ -749,6 +770,32 @@ describe("dispatch", () => {
     );
     expect(starts).toHaveLength(3);
     expect(log).toContain("#1 failed: its local agent opened no pull request.");
+  });
+
+  it("stays stopped when an agent succeeds in the same round", async () => {
+    const { run, starts } = world(ten, { fails: [1, 2, 3] });
+    await expect(run({ limits: { local: 4, cloud: 0 } })).rejects.toThrow(
+      "3 failures in a row (local)",
+    );
+    expect(starts).toHaveLength(4);
+  });
+
+  it("keeps a started task's entry when its process can't be saved", async () => {
+    const { run, starts, fleet } = world([1]);
+    let saves = 0;
+    const stop = run({
+      limits: { local: 1, cloud: 0 },
+      save: (next) => {
+        saves += 1;
+        if (saves === 2) throw new Error("Disk full");
+        const kept = fleet();
+        delete kept[1];
+        Object.assign(kept, next);
+      },
+    });
+    await expect(stop).rejects.toThrow("Disk full");
+    expect(starts).toEqual(["1 local"]);
+    expect(fleet()[1]).toMatchObject({ lane: "local" });
   });
 
   it("carries on in the other lane when one keeps failing", async () => {

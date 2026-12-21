@@ -434,7 +434,7 @@ export function brief(job, { lane, branch, repo, session, retry }) {
   const steps = [
     local
       ? `You are in your own git worktree, on the branch \`${branch}\`, with its dependencies installed. Work only in this folder.`
-      : `Set up first. If \`node --version\` isn't 26, install Node 26 with the version manager that is there, and use it in every command. Then run \`pnpm install --frozen-lockfile\`. Work on the branch \`${branch}\`, made from \`origin/main\`.`,
+      : `Set up first. If \`node --version\` isn't 26, install Node 26 with the version manager that is there, and use it in every command. Then run \`pnpm install --frozen-lockfile\`. Work on the branch \`${branch}\`, made from ${retry ? `\`origin/${branch}\` if it exists, or else ` : ""}\`origin/main\`.`,
     ...(retry
       ? [
           "An earlier agent failed at this task. Before you start, look at the branch's commits and diff, here or on `origin`, and keep only what is right. Don't read comments or reviews.",
@@ -522,8 +522,15 @@ export async function dispatch({
     local: { start: 0, agent: 0 },
     cloud: { start: 0, agent: 0 },
   };
-  const stopped = (/** @type {Lane} */ lane) =>
-    Math.max(failures[lane].start, failures[lane].agent) >= failureLimit;
+  /** @type {Set<Lane>} It stays stopped, even if another agent then succeeds. */
+  const stopped = new Set();
+  const failed = (
+    /** @type {Lane} */ lane,
+    /** @type {"start" | "agent"} */ what,
+  ) => {
+    failures[lane][what] += 1;
+    if (failures[lane][what] >= failureLimit) stopped.add(lane);
+  };
   /** @type {Set<number>} */
   let running = new Set();
 
@@ -542,7 +549,7 @@ export async function dispatch({
         failures[entry.lane].agent = 0;
         log(`#${job.number} has a pull request.`);
       } else if (state === "failed") {
-        failures[entry.lane].agent += 1;
+        failed(entry.lane, "agent");
         log(
           `#${job.number} failed: its ${entry.lane} agent opened no pull request.`,
         );
@@ -561,7 +568,7 @@ export async function dispatch({
         limits[lane] -
         rows.filter(({ busy, entry }) => busy && entry?.lane === lane).length;
       for (const { job, entry: earlier } of queue(rows, lane, retries)) {
-        if (free <= 0 || stopped(lane)) break;
+        if (free <= 0 || stopped.has(lane)) break;
         if (taken.has(job.number)) continue;
         taken.add(job.number);
         free -= 1;
@@ -579,43 +586,47 @@ export async function dispatch({
             ? { lane, branch, startedAt, session: randomUUID() }
             : { lane, branch, startedAt };
         save({ ...load(), [job.number]: entry });
+        /** @type {Entry} */
+        let done;
         try {
-          const done = await start(job, entry, again);
-          save({ ...load(), [job.number]: done });
-          failures[lane].start = 0;
-          retries = retries.filter((number) => number !== job.number);
-          running.add(job.number);
-          log(
-            `Started: #${job.number} ${lane} ${job.title}${
-              done.session
-                ? ""
-                : ". It named no session: look for it at claude.ai/code."
-            }`,
-          );
+          done = await start(job, entry, again);
         } catch (error) {
           const fleet = load();
           if (earlier) fleet[job.number] = earlier;
           else delete fleet[job.number];
           save(fleet);
-          failures[lane].start += 1;
+          failed(lane, "start");
           const reason = error instanceof Error ? error.message : error;
           log(
             `Didn't start: #${job.number} ${lane}, will try again. ${reason}`,
           );
+          continue;
         }
+        log(
+          `Started: #${job.number} ${lane} ${job.title}${
+            done.session
+              ? ""
+              : ". It named no session: look for it at claude.ai/code."
+          }`,
+        );
+        // If this can't be saved, dispatch stops and the entry above stays: the
+        // agent is running, so the task isn't free.
+        save({ ...load(), [job.number]: done });
+        failures[lane].start = 0;
+        retries = retries.filter((number) => number !== job.number);
+        running.add(job.number);
       }
     }
     if (dryRun) return;
 
     const left = taken.size ? look() : rows;
-    const open = lanes.filter((lane) => limits[lane] > 0 && !stopped(lane));
+    const open = lanes.filter((lane) => limits[lane] > 0 && !stopped.has(lane));
     const waiting = lanes.flatMap((lane) => queue(left, lane, retries));
     if (!waiting.length) return;
     if (!open.some((lane) => queue(left, lane, retries).length)) {
-      const failed = lanes.filter(stopped);
       throw new Error(
-        failed.length
-          ? `Stopped with tasks still queued: ${failureLimit} failures in a row (${failed.join(" and ")}). Find out why, then run dispatch again.`
+        stopped.size
+          ? `Stopped with tasks still queued: ${failureLimit} failures in a row (${[...stopped].join(" and ")}). Find out why, then run dispatch again.`
           : "Stopped: no lane with a slot can take the tasks left.",
       );
     }
@@ -626,7 +637,8 @@ export async function dispatch({
 /**
  * The id of the cloud session that `claude --cloud` says it created, or
  * nothing while it hasn't. Throws when it asks to upload the repository, since
- * a session that doesn't start from GitHub isn't what the fleet needs.
+ * a session that doesn't start from GitHub isn't what the fleet needs. An id at
+ * the very end doesn't count, since the rest of it may still be coming.
  *
  * @param {string} output
  */
@@ -637,7 +649,7 @@ export function cloudSession(output) {
       "Claude Code can't clone this repository from GitHub. Install the Claude GitHub App on it.",
     );
   }
-  return /\b(?:session|cse)_[A-Za-z0-9]{10,}/.exec(text)?.[0];
+  return /\b(?:session|cse)_[A-Za-z0-9]{10,}(?=[^A-Za-z0-9])/.exec(text)?.[0];
 }
 
 const root = path.join(import.meta.dirname, "..");
@@ -695,16 +707,18 @@ const agentEnv = () =>
 async function startLocal(text, entry, model) {
   const cwd = path.join(worktrees, entry.branch);
   if (!existsSync(cwd)) {
-    await run("git", ["fetch", "origin", "main"]);
-    const { stdout } = await run("git", ["branch", "--list", entry.branch]);
+    await run("git", ["fetch", "--prune", "origin"]);
+    const has = async (/** @type {string} */ ref) =>
+      (await run("git", ["for-each-ref", ref])).stdout.length > 0;
+    // A cloud agent may have pushed the branch before it failed.
+    const from = (await has(`refs/remotes/origin/${entry.branch}`))
+      ? `origin/${entry.branch}`
+      : "origin/main";
     await run(
       "git",
-      stdout.trim()
+      (await has(`refs/heads/${entry.branch}`))
         ? ["worktree", "add", cwd, entry.branch]
-        : [
-            ...["worktree", "add", "--no-track", "-b", entry.branch],
-            ...[cwd, "origin/main"],
-          ],
+        : ["worktree", "add", "--no-track", "-b", entry.branch, cwd, from],
     );
   }
   const env = agentEnv();
@@ -779,11 +793,13 @@ async function startCloud(text, entry, model) {
         console.error(`claude --cloud named no session. It said: ${said()}`);
         resolve(undefined);
       };
-      child.once("close", (code) =>
-        code
-          ? reject(new Error(`claude --cloud failed: ${said()}`))
-          : unnamed(),
-      );
+      child.once("close", (code) => {
+        // Nothing more is coming, so an id at the end is whole.
+        const last = cloudSession(`${output}\n`);
+        if (last) resolve(last);
+        else if (code) reject(new Error(`claude --cloud failed: ${said()}`));
+        else unnamed();
+      });
       timer = setTimeout(unnamed, 2 * minute);
     }).finally(() => {
       clearTimeout(timer);
