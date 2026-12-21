@@ -1,13 +1,32 @@
-import { beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import {
   anchorOf,
   customerSections,
   knowledgeTools,
+  MAX_CAT_CHARACTERS,
 } from "./knowledge-tools.ts";
 import { EMBEDDING_DIMENSIONS, type Embedder } from "./embeddings.ts";
-import { indexKnowledge, loadKnowledge, sections } from "./knowledge.ts";
+import {
+  indexKnowledge,
+  loadKnowledge,
+  sections,
+  type KnowledgeDocument,
+} from "./knowledge.ts";
 import type { Tool } from "./tool.ts";
+
+// A made-up document, added to the real ones while `longDocument` is set.
+const mocks = vi.hoisted(() => ({ extra: undefined as unknown }));
+vi.mock("./knowledge.ts", async (importOriginal) => {
+  const original = await importOriginal<typeof import("./knowledge.ts")>();
+  return {
+    ...original,
+    loadKnowledge: (...args: Parameters<typeof original.loadKnowledge>) => [
+      ...original.loadKnowledge(...args),
+      ...(mocks.extra === undefined ? [] : [mocks.extra as KnowledgeDocument]),
+    ],
+  };
+});
 
 // The tools over the real knowledge base, indexed without embeddings, so
 // find matches words. (knowledge-search.test.ts checks that the first find
@@ -185,6 +204,81 @@ describe("cat", () => {
         path: `${refunds}#Refunds for damaged and missing items`,
       }),
     ).toBe(output);
+  });
+
+  it("returns every real document whole", async () => {
+    for (const document of loadKnowledge()) {
+      const output = await employee.cat.run({
+        path: `${document.section}/${document.slug}`,
+      });
+      expect(output).toContain(document.body.trim());
+    }
+  });
+
+  describe("on a document over the limit", () => {
+    const path = "policies/very-long-policy";
+    const filler = "A sentence that fills the page. ".repeat(100);
+    const body = `Opening words.\n\n## First part\n\n${filler}\n\n## Second part\n\n${filler}\n\n## Third part\n\n${filler}\n`;
+
+    beforeAll(() => {
+      mocks.extra = {
+        section: "policies",
+        slug: "very-long-policy",
+        title: "A very long policy",
+        owner: "Legal",
+        updated: "2026-01-01",
+        summary: "Too long to read at once.",
+        body,
+      };
+    });
+    afterAll(() => {
+      mocks.extra = undefined;
+    });
+
+    it("is over the limit", () => {
+      expect(body.length).toBeGreaterThan(MAX_CAT_CHARACTERS);
+    });
+
+    it("lists its sections and asks for one, without its body or onRead", async () => {
+      const read: string[] = [];
+      const tools = toolsBy(
+        knowledgeTools(undefined, {
+          embedder: undefined,
+          onRead: (slug) => read.push(slug),
+        }),
+      );
+
+      const output = await tools.cat.run({ path });
+
+      expect(output).toContain("# A very long policy");
+      for (const anchor of [
+        "introduction",
+        "first-part",
+        "second-part",
+        "third-part",
+      ]) {
+        expect(output).toContain(`${path}#${anchor}`);
+      }
+      expect(output).toMatch(/cat one of these sections/);
+      expect(output).not.toContain("A sentence that fills the page");
+      expect(output).not.toContain("Opening words");
+      expect(read).toEqual([]);
+    });
+
+    it("returns a section, and tells onRead", async () => {
+      const read: string[] = [];
+      const tools = toolsBy(
+        knowledgeTools(undefined, {
+          embedder: undefined,
+          onRead: (slug) => read.push(slug),
+        }),
+      );
+
+      const output = await tools.cat.run({ path: `${path}#second-part` });
+
+      expect(output).toContain("A sentence that fills the page.");
+      expect(read).toEqual(["very-long-policy"]);
+    });
   });
 
   it("names a document's anchors when the anchor is wrong", async () => {
