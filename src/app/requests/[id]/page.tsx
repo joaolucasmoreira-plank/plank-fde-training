@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
-import { Suspense } from "react";
+import { cache, Suspense } from "react";
 
 import { RequestDetail } from "@/components/request-detail";
 import { RequestDocuments } from "@/components/request-documents";
@@ -14,6 +14,10 @@ import { listRecordings } from "@/lib/recordings";
 import { latestReport } from "@/lib/reports";
 import { getRequest } from "@/lib/requests/store";
 
+// One read per render: the metadata and the content share it, and the next
+// request reads the database again.
+const getRequestOnce = cache(getRequest);
+
 // The Research section's investigation runs as a Server Action on this page:
 // the analyst stops after 240 seconds (pageInvestigationTime), and the report
 // is saved before this limit.
@@ -25,7 +29,7 @@ export async function generateMetadata({
   await connection();
   // Signed out, the title would say what the request is.
   if (!(await currentUser())) return { title: "Request" };
-  const request = await getRequest((await params).id);
+  const request = await getRequestOnce((await params).id);
   return request
     ? { title: request.title, description: "A request submitted to WorkBot." }
     : { title: "Request not found" };
@@ -45,7 +49,7 @@ async function RequestContent({
   await requireUser(`/requests/${encodeURIComponent(id)}`);
   await connection();
   const [request, documents, report, recordings] = await Promise.all([
-    getRequest(id),
+    getRequestOnce(id),
     listDocuments(id),
     latestReport(id),
     listRecordings(id),

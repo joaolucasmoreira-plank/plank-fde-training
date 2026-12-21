@@ -3,12 +3,16 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
-import { Suspense } from "react";
+import { cache, Suspense } from "react";
 
 import { RequestForm } from "@/components/request-form";
 import { currentUser, requireUser } from "@/lib/auth";
 import { editRequest } from "@/lib/requests/actions";
 import { getRequest } from "@/lib/requests/store";
+
+// One read per render: the metadata and the content share it, and the next
+// request reads the database again.
+const getRequestOnce = cache(getRequest);
 
 export async function generateMetadata({
   params,
@@ -16,7 +20,7 @@ export async function generateMetadata({
   await connection();
   // Signed out, the title would say what the request is.
   if (!(await currentUser())) return { title: "Edit request" };
-  const request = await getRequest((await params).id);
+  const request = await getRequestOnce((await params).id);
   return request
     ? { title: `Edit ${request.title}`, description: "Edit a WorkBot request." }
     : { title: "Request not found" };
@@ -34,7 +38,7 @@ async function EditContent({
   const { id: requestId } = await params;
   await requireUser(`/requests/${encodeURIComponent(requestId)}/edit`);
   await connection();
-  const request = await getRequest(requestId);
+  const request = await getRequestOnce(requestId);
   if (!request) notFound();
   const { id, title, details, team, priority } = request;
 
