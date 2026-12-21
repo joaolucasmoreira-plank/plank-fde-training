@@ -57,16 +57,10 @@ export async function notify(
 ): Promise<Notification> {
   const parsed = input.parse({ recipient, message, link, key });
   const [row] = await query(
-    `with written as (
-       insert into notifications (recipient, message, link, key)
-       values ($1, $2, $3, $4)
-       on conflict (key) do nothing
-       returning ${columns}
-     )
-     select * from written
-     union all
-     select ${columns} from notifications
-     where key = $4 and not exists (select from written)`,
+    `insert into notifications (recipient, message, link, key)
+     values ($1, $2, $3, $4)
+     on conflict (key) do update set key = excluded.key
+     returning ${columns}`,
     [parsed.recipient, parsed.message, parsed.link, parsed.key ?? null],
   );
   return Notification.parse(row);
