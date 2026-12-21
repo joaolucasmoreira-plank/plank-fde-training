@@ -76,10 +76,20 @@ const noAnswer = "The model gave no answer.";
 /** One model call's tokens. Each call joins the list as it answers, so a run that fails still counts what it spent. */
 export type Usage = { inputTokens: number; outputTokens: number };
 
-/** Text cut to `maxTextChars`, saying so when it was. */
+/** Thrown when a page or text has nothing but blank space, before any model call. */
+export class EmptyDocumentError extends Error {
+  name = "EmptyDocumentError";
+  constructor() {
+    super("The document has no text.");
+  }
+}
+
+/** Text cut to `maxTextChars`, saying so when it was, never inside a character. */
 function cut(text: string, truncated = false): string {
+  if (text.trim() === "") throw new EmptyDocumentError();
   const long = text.length > maxTextChars;
-  const kept = long ? text.slice(0, maxTextChars) : text;
+  let kept = long ? text.slice(0, maxTextChars) : text;
+  if (long && !kept.isWellFormed()) kept = kept.slice(0, -1);
   return long || truncated ? `${kept}\n\n[The document was cut short.]` : kept;
 }
 
@@ -110,7 +120,7 @@ const fileTypes: Record<string, MediaType> = {
 };
 
 /**
- * A local file as a source: PDFs and images as files, `.html` as the page's
+ * A local file as a source: PDFs and images as files, `.html` and `.htm` as the page's
  * text, anything else as text. Refuses a file over `maxFileBytes`.
  */
 export async function fromPath(file: string): Promise<Source> {
@@ -128,7 +138,8 @@ export async function fromPath(file: string): Promise<Source> {
   const text = await readFile(file, "utf8");
   return {
     kind: "text",
-    text: extension === ".html" ? htmlToText(text) : text,
+    text:
+      extension === ".html" || extension === ".htm" ? htmlToText(text) : text,
   };
 }
 
