@@ -232,8 +232,8 @@ type Team = {
   question: string;
   model: Model;
   findings: Finding[];
-  /** The documents' slugs and pages' links read, which findings may cite. */
-  read: Set<string>;
+  /** What each specialist read, which its own findings may cite: documents' slugs and pages' links. */
+  read: Record<"knowledge" | "web", Set<string>>;
   /** The run's dollar limit, and what all 3 agents have spent so far. */
   dollars: number;
   total(): number;
@@ -289,7 +289,7 @@ export async function investigate(
     question,
     model: models.specialist,
     findings,
-    read: new Set(),
+    read: { knowledge: new Set(), web: new Set() },
     dollars: limits.dollars,
     total,
     dollarsOf: (agent) => costs[agent].dollars,
@@ -323,7 +323,7 @@ export async function investigate(
     knowledgePrompt,
     knowledgeTools(undefined, {
       ...("embedder" in options ? { embedder: options.embedder } : {}),
-      onRead: (slug) => team.read.add(slug),
+      onRead: (slug) => team.read.knowledge.add(slug),
     }),
     team,
   );
@@ -637,9 +637,9 @@ function saveFinding(team: Team, agent: Exclude<AgentName, "analyst">): Tool {
         agent === "knowledge"
           ? (source.replace(/#.*$/, "").split("/").at(-1) ?? source)
           : (sameLink(source) ?? source);
-      if (!team.read.has(cited)) {
-        const sources =
-          team.read.size === 0 ? "none yet" : [...team.read].join(", ");
+      const read = team.read[agent];
+      if (!read.has(cited)) {
+        const sources = read.size === 0 ? "none yet" : [...read].join(", ");
         throw new Error(
           `The source must be ${readWith}, in this run. Read so far: ${sources}. Got "${source}".`,
         );
@@ -698,7 +698,7 @@ function webSpecialistTools(
       run: async (input, context) => {
         const link = allowed(input.url);
         const page = await readUrl.run(input, context);
-        team.read.add(link);
+        team.read.web.add(link);
         return page;
       },
     }),
@@ -815,12 +815,12 @@ function webSpecialistTools(
             // The time limit: the run is over.
             if (signal?.aborted) throw error;
             // A page is read once the browser has taken a step in it.
-            if (steps > 0) team.read.add(link);
+            if (steps > 0) team.read.web.add(link);
             if (budget.signal.aborted || spent()) return outOfDollars;
             throw error;
           }
           if (result.outcome === "done") {
-            team.read.add(link);
+            team.read.web.add(link);
             return result.result;
           }
           const couldNot = `The browser could not finish (${result.outcome}: ${result.result}).`;
@@ -830,7 +830,7 @@ function webSpecialistTools(
             // Such as a page that only JavaScript fills: nothing to cite.
             if (text.replace("[The page was cut short.]", "").trim() === "")
               throw new Error("the page has no text");
-            team.read.add(link);
+            team.read.web.add(link);
             return `${couldNot} The page's text instead:\n\n${text}`;
           } catch (error) {
             signal?.throwIfAborted();

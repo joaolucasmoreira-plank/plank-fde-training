@@ -506,6 +506,97 @@ describe("investigate", () => {
     );
   });
 
+  it("refuses a web finding citing what only the knowledge specialist read, and lists the pages it read", async () => {
+    const policy = "https://portal.example/refunds";
+    const lead = analyst(
+      reply(call("a1", "ask_knowledge_base", { request: "The limit?" })),
+      reply(call("a2", "ask_web", { request: "Read the page." })),
+      reply(call("a3", "write_report", { report })),
+    );
+    const small = specialists({
+      knowledge: knowledgeRun,
+      web: [
+        reply(
+          call("w1", "browse_site", { url: policy, task: "Find the limit." }),
+        ),
+        reply(
+          call("w2", "save_finding", {
+            text: "Agents approve up to $200.",
+            source: "customer-refunds",
+          }),
+        ),
+        reply(
+          call("w3", "save_finding", {
+            text: "The page says refunds take 5 days.",
+            source: policy,
+          }),
+        ),
+        reply(say("Read.")),
+      ],
+      browse: [
+        reply(
+          say(
+            JSON.stringify({
+              action: { action: "done", result: "5 days", why: "It says." },
+            }),
+          ),
+        ),
+      ],
+    });
+
+    const result = await investigate(
+      `${question} See ${policy}`,
+      { analyst: lead, specialist: small },
+      { ...noWeb, browser: async () => fakeBrowser().browser },
+    );
+
+    const web = small.doGenerateCalls.filter((options) =>
+      toolNames(options).includes("read_url"),
+    );
+    const refused = JSON.stringify(resultsIn(web[2])[0].output);
+    expect(refused).toContain(`Read so far: ${policy}. Got`);
+    expect(refused).not.toContain("Read so far: customer-refunds");
+    // Findings from both reach the analyst in the order saved.
+    expect(result.findings).toEqual([
+      {
+        text: "Support agents approve refunds up to $200 alone.",
+        source: "customer-refunds",
+      },
+      { text: "The page says refunds take 5 days.", source: policy },
+    ]);
+  });
+
+  it("lets a specialist asked twice cite what it read the first time", async () => {
+    const lead = analyst(
+      reply(call("a1", "ask_knowledge_base", { request: "The limit?" })),
+      reply(call("a2", "ask_knowledge_base", { request: "Again." })),
+      reply(call("a3", "write_report", { report })),
+    );
+    const small = specialists({
+      knowledge: [
+        ...knowledgeRun,
+        reply(
+          call("k4", "save_finding", {
+            text: "A lead approves above that.",
+            source: "customer-refunds",
+          }),
+        ),
+        reply(say("Saved.")),
+      ],
+    });
+
+    const result = await investigate(
+      question,
+      { analyst: lead, specialist: small },
+      noWeb,
+    );
+
+    expect(result.findings.map(({ text }) => text)).toEqual([
+      "Support agents approve refunds up to $200 alone.",
+      "A lead approves above that.",
+    ]);
+  });
+
   it("takes the path cat read as a source, and cites its slug", async () => {
     const lead = analyst(
       reply(call("a1", "ask_knowledge_base", { request: "The limit?" })),
