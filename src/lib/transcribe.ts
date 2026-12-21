@@ -27,12 +27,18 @@ const endpoint = "https://api.cohere.com/v2/audio/transcriptions";
 /** How long Cohere may take, in milliseconds. */
 const timeoutMs = 20_000;
 
+/** How long ffmpeg may take to convert a clip, in milliseconds. */
+const conversionMs = 15_000;
+
 /** Whether a Cohere key is set, so the voice line can listen. */
 export function transcriptionAvailable(): boolean {
   return config.cohereApiKey !== undefined;
 }
 
-/** ffmpeg couldn't read the clip as audio. */
+/**
+ * ffmpeg couldn't read the clip as audio, as opposed to not running at all or
+ * running out of time, which are `TranscriberError`s.
+ */
 export class UnreadableAudioError extends Error {}
 
 /** Cohere answered, but not with a transcript. */
@@ -44,38 +50,64 @@ export class TranscriberError extends Error {}
 const CohereTranscript = z.object({ text: z.string() });
 
 /** The clip as 16 kHz mono FLAC, at most `maxClipSeconds` long. */
-async function toFlac(audio: Uint8Array): Promise<Uint8Array> {
+async function toFlac(
+  audio: Uint8Array,
+  signal?: AbortSignal,
+): Promise<Uint8Array> {
   const dir = await mkdtemp(path.join(tmpdir(), "transcribe-"));
   try {
     const input = path.join(dir, "clip");
     const output = path.join(dir, "clip.flac");
     await writeFile(input, audio);
+    const deadline = new AbortController();
+    const timer = setTimeout(() => deadline.abort(), conversionMs);
     try {
-      await runFfmpeg([
-        "-v",
-        "error",
-        "-nostdin",
-        // The clip is untrusted: read only the containers browsers record in
-        // (WebM, Ogg, MP4), never a playlist that opens other files or URLs.
-        "-protocol_whitelist",
-        "file",
-        "-format_whitelist",
-        "matroska,ogg,mov",
-        "-i",
-        input,
-        "-t",
-        String(maxClipSeconds),
-        "-vn",
-        "-ac",
-        "1",
-        "-ar",
-        "16000",
-        output,
-      ]);
+      await runFfmpeg(
+        [
+          "-v",
+          "error",
+          "-nostdin",
+          // The clip is untrusted: read only the containers browsers record in
+          // (WebM, Ogg, MP4), never a playlist that opens other files or URLs.
+          "-protocol_whitelist",
+          "file",
+          "-format_whitelist",
+          "matroska,ogg,mov",
+          "-i",
+          input,
+          "-t",
+          String(maxClipSeconds),
+          "-vn",
+          "-ac",
+          "1",
+          "-ar",
+          "16000",
+          output,
+        ],
+        signal ? AbortSignal.any([signal, deadline.signal]) : deadline.signal,
+      );
     } catch (error) {
+      if (signal?.aborted || deadline.signal.aborted) {
+        throw new TranscriberError(
+          signal?.aborted
+            ? "The conversion was stopped."
+            : "ffmpeg took too long.",
+          { cause: error },
+        );
+      }
+      // runFfmpeg's own message, or the system's error, which has a code,
+      // when ffmpeg can't start; ffmpeg's last line when it can't read the clip.
+      const cannotStart =
+        error instanceof Error &&
+        (error.message.startsWith("ffmpeg isn't installed") || "code" in error);
+      if (cannotStart) {
+        throw new TranscriberError("ffmpeg couldn't run.", { cause: error });
+      }
       throw new UnreadableAudioError("That recording isn't audio.", {
         cause: error,
       });
+    } finally {
+      clearTimeout(timer);
     }
     return new Uint8Array(await readFile(output));
   } finally {
@@ -100,7 +132,7 @@ export async function transcribe(
   form.append("language", "en");
   form.append(
     "file",
-    new Blob([(await toFlac(audio)) as Uint8Array<ArrayBuffer>], {
+    new Blob([(await toFlac(audio, signal)) as Uint8Array<ArrayBuffer>], {
       type: "audio/flac",
     }),
     "clip.flac",
