@@ -5,7 +5,7 @@ disable-model-invocation: true
 allowed-tools: Bash(pnpm typecheck) Bash(pnpm test) Bash(grep *) Bash(node *) Bash(echo *)
 ---
 
-These checks ran before you read this. Each one ends with its own result, and none of them stopped the skill when it failed.
+Each check below ends with its own result, and one that fails doesn't stop the rest.
 
 ## Type check
 

@@ -23,4 +23,5 @@ next-env.d.ts
 .pnp.*
 
 # Local loop scripts and timing log (not tracked for now)
-scripts/
+scripts/*.sh
+scripts/*.log

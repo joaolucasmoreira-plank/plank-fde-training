@@ -27,7 +27,7 @@ Don't run the diff yourself and paste it to the agents. Each agent runs the comm
 
 ## 2. Run the 3 reviewers
 
-Start `bug-hunter`, `performance-reviewer` and `security-reviewer` together, in one message, so they run in parallel. Give each the same brief:
+Start `bug-hunter`, `performance-reviewer` and `security-reviewer` together, in one message, so they run in parallel. If your CLI can't start a reviewer by name, read its instructions in `.claude/agents/<name>.md` and follow them yourself, one reviewer at a time. Give each the same brief:
 
 - The diff command, and that the diff is what's under review.
 - The working tree may not match the head commit, so to read a whole file as it is at the head, use `git show <head-commit>:<path>`.

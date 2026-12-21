@@ -1,0 +1,36 @@
+# Codex's settings for this repository. It reads them once you trust the
+# project. Its skills come from .agents/skills, a link to .claude/skills.
+# "Where each CLI reads the policy" in AGENTS.md has the full map.
+
+approval_policy = "on-request"
+default_permissions = "workbot"
+
+# AGENTS.md is longer than the 32 KiB Codex reads by default, which would cut
+# off its end without a word.
+project_doc_max_bytes = 65536
+
+[permissions.workbot]
+extends = ":workspace"
+
+# Env files can't be read. A deny wins over any other rule here, so
+# .env.example stays readable only because no pattern matches it.
+[permissions.workbot.filesystem.":workspace_roots"]
+"**/.env" = "deny"
+"**/.env.[!e]*" = "deny"
+
+[mcp_servers.linear]
+url = "https://mcp.linear.app/mcp"
+
+[mcp_servers.github]
+url = "https://api.githubcopilot.com/mcp/"
+
+[mcp_servers.figma]
+url = "https://mcp.figma.com/mcp"
+
+[mcp_servers.database]
+command = "node"
+args = ["--disable-warning=MODULE_TYPELESS_PACKAGE_JSON", "mcp/database.ts"]
+
+[mcp_servers.posthog]
+command = "node"
+args = ["--disable-warning=MODULE_TYPELESS_PACKAGE_JSON", "mcp/posthog.ts"]

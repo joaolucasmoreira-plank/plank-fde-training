@@ -300,10 +300,11 @@ describe("loadKnowledge", () => {
   let root = "";
   afterEach(() => rmSync(root, { recursive: true, force: true }));
 
-  // A knowledge folder with CLAUDE.md, the 5 sections and one document.
+  // A knowledge folder with its rules, the 5 sections and one document.
   const folder = (extra: (root: string) => void) => {
     root = mkdtempSync(path.join(tmpdir(), "knowledge-"));
-    writeFileSync(path.join(root, "CLAUDE.md"), "# Knowledge base\n");
+    writeFileSync(path.join(root, "AGENTS.md"), "# Knowledge base\n");
+    writeFileSync(path.join(root, "CLAUDE.md"), "@AGENTS.md\n");
     for (const section of sections) mkdirSync(path.join(root, section));
     writeFileSync(path.join(root, "it", "vpn.md"), source("VPN access"));
     writeFileSync(path.join(root, "it", ".DS_Store"), "");

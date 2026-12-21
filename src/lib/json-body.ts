@@ -1,7 +1,7 @@
 // How the API routes read a JSON body and refuse a bad one, so every route
 // answers the same way: 415 for another content type, 413 for a body over the
 // route's limit, and 400, in one shape, for malformed JSON or invalid input.
-// src/app/api/CLAUDE.md has the rules.
+// src/app/api/AGENTS.md has the rules.
 
 /** Where and what went wrong, and nothing else: Zod issues can carry the input back. */
 export type Issue = { path: (string | number)[]; message: string };

@@ -15,7 +15,7 @@ Don't write code, open branches or create anything in Linear before the user app
 ## 1. Read the task against the repo
 
 1. If `$ARGUMENTS` is empty, ask the user to paste the task, then stop.
-2. Read what the task touches, so the ticket speaks about the real code: `AGENTS.md`, the folder `CLAUDE.md` files involved, and the routes, components, `src/lib/` modules, tests and MCP servers it would change. Note what already exists, so the ticket doesn't ask for it again.
+2. Read what the task touches, so the ticket speaks about the real code: the root `AGENTS.md`, the folder `AGENTS.md` files involved, and the routes, components, `src/lib/` modules, tests and MCP servers it would change. Note what already exists, so the ticket doesn't ask for it again.
 3. Look for overlap in Linear and GitHub:
    - `list_issues` in project "FDE Course" (team WorkBotJoaoMoreira), with fields `id`, `title`, `projectMilestone`, `status` and `labels`. Note the next free WB number, the current day's milestone, and any ticket that already covers part of the task.
    - `gh issue list --state open --limit 100 --json number,title,labels`. Name any issue from `/issues-overview` the task would fix or must work with.

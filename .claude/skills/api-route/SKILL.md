@@ -11,7 +11,7 @@ The first word is the route's name. The HTTP methods follow it (`GET`, `POST`, `
 
 ## 1. Read the context
 
-- `src/app/api/CLAUDE.md`: the rules every route follows. What you write must match it.
+- `src/app/api/AGENTS.md`: the rules every route follows. What you write must match it.
 - `src/app/api/requests/`: a full route with all three files, for style.
 - `src/lib/config.ts`: if the route needs a setting, read it from `config`, never from `process.env`.
 - `node_modules/next/dist/docs/app/getting-started/route-handlers.md`: this Next.js version runs with Cache Components, which changes when a `GET` handler is prerendered.
