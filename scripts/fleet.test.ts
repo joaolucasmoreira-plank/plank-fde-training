@@ -365,6 +365,8 @@ const pullOf = (number: number, rest: Partial<Pull> = {}): Pull => ({
   number: 900 + number,
   state: "OPEN",
   headRefName: `fleet_${number}_task_${number}`,
+  headRefOid: "a".repeat(40),
+  baseRefName: "main",
   isCrossRepository: false,
   body: "",
   createdAt: at(7),
