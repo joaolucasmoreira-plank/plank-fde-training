@@ -14,6 +14,7 @@ import { requestCost } from "./models.ts";
 import { systemPrompt, systemVersion } from "./system-prompt.ts";
 import { withTrace } from "./tracing.ts";
 import type { Tool, ToolCall } from "./tool.ts";
+import { allowLinks, limitLinks, linksIn } from "./tools.ts";
 
 /**
  * One question and its reply, with the model that answered and what each of
@@ -63,6 +64,10 @@ export class Session {
   readonly tools: readonly Tool[];
   readonly messages: Message[] = [];
   readonly turns: Turn[] = [];
+  // The links read_url may read: those in the person's messages and in
+  // web_search's results. Kept beside the messages, since a turn's tool
+  // results aren't.
+  readonly #links = new Set<string>();
   // Turns that kept nothing in the conversation, because the reply had no
   // text or a request failed, but whose tokens were billed.
   readonly #unkept: Turn[] = [];
@@ -99,6 +104,10 @@ export class Session {
     // while the reply streams.
     const { provider, model } = this;
     const question: Message = { role: "user", content: text };
+    // Added to the session's links only when the turn is kept.
+    const links = new Set(this.#links);
+    allowLinks(links, linksIn(text));
+    const tools = limitLinks(this.tools, links);
     let reply = "";
     // Text after a tool call starts a new paragraph in the kept reply, as the
     // tool call's line split it in the chat.
@@ -130,7 +139,7 @@ export class Session {
               ...(provider.options.includes("temperature")
                 ? { temperature: this.temperature }
                 : {}),
-              ...(this.tools.length === 0 ? {} : { tools: this.tools }),
+              ...(tools.length === 0 ? {} : { tools }),
             },
             {
               text: (piece) => {
@@ -172,6 +181,7 @@ export class Session {
     }
 
     this.messages.push(question, { role: "assistant", content: reply });
+    for (const link of links) this.#links.add(link);
     this.turns.push(turn);
     return { usage, stop };
   }
