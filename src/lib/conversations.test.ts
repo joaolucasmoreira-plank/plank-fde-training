@@ -8,6 +8,7 @@ import {
   parseConversations,
   saveConversation,
   saveConversations,
+  clearConversations,
   differs,
   isBehind,
   storageKey,
@@ -356,5 +357,22 @@ describe("saveConversation", () => {
     expect(saveConversation("ana@example.com", "a", [ask("1", "A?")])).toBe(
       false,
     );
+  });
+});
+
+describe("clearConversations", () => {
+  it("removes one email's conversations and leaves another's", () => {
+    saveConversations("ana@example.com", [conversation("a", "One")]);
+    saveConversations("bo@example.com", [conversation("b", "Two")]);
+    clearConversations("Ana@Example.com");
+    expect(storage.items.has(storageKey("ana@example.com"))).toBe(false);
+    expect(storage.items.has(storageKey("bo@example.com"))).toBe(true);
+  });
+
+  it("doesn't throw when the storage does", () => {
+    storage.removeItem = () => {
+      throw new Error("SecurityError");
+    };
+    expect(() => clearConversations("ana@example.com")).not.toThrow();
   });
 });

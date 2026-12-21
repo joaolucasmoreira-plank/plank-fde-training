@@ -22,6 +22,15 @@ export function storageKey(owner: string): string {
   return `workbot:conversations:${owner.toLowerCase()}`;
 }
 
+/** Removes one person's conversations from this browser. Never throws. */
+export function clearConversations(owner: string): void {
+  try {
+    localStorage.removeItem(storageKey(owner));
+  } catch {
+    // Storage is blocked: there is nothing to clear, and signing out goes on.
+  }
+}
+
 /**
  * The title for a conversation: its first question's text, on one line, cut
  * to TITLE_LENGTH characters with "…". Empty when there's no question yet.
