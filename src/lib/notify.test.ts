@@ -30,9 +30,9 @@ describe("notify", () => {
       "item:filed",
     );
     const again = await notify(
-      "ana@example.com",
+      "bo@example.com",
       "Filed!",
-      "/requests/1",
+      "/requests/2",
       "item:filed",
     );
     await notify(
@@ -43,6 +43,11 @@ describe("notify", () => {
     );
 
     expect(again).toEqual(first);
+    expect(again).toMatchObject({
+      recipient: "ana@example.com",
+      message: "Filed.",
+      link: "/requests/1",
+    });
     expect((await listNotifications()).map((n) => n.message)).toEqual([
       "Filed.",
       "Rejected.",
