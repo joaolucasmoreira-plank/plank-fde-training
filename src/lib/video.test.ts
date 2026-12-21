@@ -491,6 +491,20 @@ describe("askRecording", () => {
     );
   });
 
+  it("says where reading stopped at the interval that was used", async () => {
+    const hour = Array.from({ length: 90 }, (_, i) => ({
+      at: i * 60,
+      text: "Spreadsheet",
+    }));
+    const model = scripted(["No."]);
+
+    await askRecording(hour, "Anything?", model, [], 60);
+
+    expect(partsOf(model.doGenerateCalls[0]).join("")).toContain(
+      "The notes stop at 90:00",
+    );
+  });
+
   it("throws on an empty answer", async () => {
     await expect(
       askRecording(scenes, "Anything?", scripted(["  "]), []),
