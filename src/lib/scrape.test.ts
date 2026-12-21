@@ -163,7 +163,7 @@ function promptOf(call: { prompt: unknown }): string {
 }
 
 /** An answer given as it is, such as one cut off at the token limit. */
-type Raw = { text: string; finish: "stop" | "length" };
+type Raw = { text: string; finish: "stop" | "length" | "other" };
 
 /**
  * A model that reads the address on the first line of each prompt and
@@ -448,6 +448,30 @@ describe("scrape", () => {
       dropped: 0,
       error:
         "The page has more records than fit in 8,000 tokens, so its answer was cut off.",
+      inputTokens: 100,
+      outputTokens: 20,
+    });
+    expect(result.pages[1]).toMatchObject({ url: two, found: 1 });
+  });
+
+  it("goes on past a page whose answer has no output, and counts its tokens", async () => {
+    const model = pageModel({
+      [one]: { text: "", finish: "other" },
+      [two]: [{ name: "Cedar Roofing", hours: "Mon-Fri" }],
+    });
+
+    const result = await scrape(one, Supplier, model, {
+      pages: 2,
+      delay: 0,
+      fetch: siteFetch(site),
+    });
+
+    expect(result.items).toEqual([{ name: "Cedar Roofing", hours: "Mon-Fri" }]);
+    expect(result.pages[0]).toEqual({
+      url: one,
+      found: 0,
+      dropped: 0,
+      error: "The model gave no answer for this page.",
       inputTokens: 100,
       outputTokens: 20,
     });
