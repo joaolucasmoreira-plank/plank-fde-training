@@ -22,6 +22,9 @@ next-env.d.ts
 .pnp
 .pnp.*
 
+# Which agent has each fleet task (scripts/fleet.mjs)
+.fleet.json*
+
 # Local loop scripts and timing log (not tracked for now)
 scripts/*.sh
 scripts/*.log

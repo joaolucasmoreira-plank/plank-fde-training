@@ -1,4 +1,5 @@
 {
+  "attribution": false,
   "permissions": {
     "allow": [
       "Bash(pnpm check)",
