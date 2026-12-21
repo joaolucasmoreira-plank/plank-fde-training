@@ -245,7 +245,7 @@ export async function settle(batch, { test, quiet }) {
  *   post: (row: Reviewed, comment: string) => Promise<unknown>,
  *   update: () => Promise<unknown>,
  *   merge: (row: Reviewed) => Promise<{ commit: string } | { why: string } | "moved">,
- *   reverted: () => Promise<string[]>,
+ *   history: () => Promise<{ commits: string[], reverted: string[] }>,
  *   test: (without: string[]) => Promise<Check>,
  *   publish: (without: string[]) => Promise<unknown>,
  *   fix: (row: Row & { entry: Entry }, saveFix: (fix: Entry["fix"]) => void)
@@ -254,7 +254,8 @@ export async function settle(batch, { test, quiet }) {
  *   local?: number, hold?: boolean }} options
  *   `update` creates the fleet branch, or brings it up to date with `main`.
  *   `test` checks the fleet branch without some of its commits, `publish`
- *   pushes the reverts of those, and `reverted` lists the ones already pushed,
+ *   pushes the reverts of those, and `history` lists the branch's commits, oldest first,
+ *   with those already reverted,
  *   and throws when the branch has a commit from no pull request. `local` is how many agents this machine may run, and
  *   `hold` waits for a full batch while other tasks are on their way.
  */
@@ -267,7 +268,7 @@ export async function mergeRound({
   post,
   update,
   merge,
-  reverted,
+  history,
   test,
   publish,
   fix,
@@ -316,11 +317,14 @@ export async function mergeRound({
       pull: pull.number,
       commit: pull.mergeCommit?.oid ?? "",
     }));
-    if (!merged.length) return;
-    // A stop between the push and the save left these reverted.
-    const gone = await reverted();
+    const { commits, reverted } = await history();
+    // Settling takes them out newest first, and the board has them by issue.
+    merged.sort(
+      (a, b) => commits.indexOf(a.commit) - commits.indexOf(b.commit),
+    );
     const left = merged.filter((each) => {
-      if (!gone.includes(each.commit)) return true;
+      // A stop between the push and the save left it reverted.
+      if (!reverted.includes(each.commit)) return true;
       undo(each, undefined);
       return false;
     });
@@ -385,7 +389,11 @@ export async function mergeRound({
     !hold ||
     approved.length === batch ||
     !look().some((row) => coming.includes(standing(row).is));
-  if (approved.length && wanted) await update();
+  if (approved.length && wanted) {
+    // Reviews take a while, and someone may have pushed to the branch.
+    await history();
+    await update();
+  }
   for (const row of wanted ? approved : []) {
     const { job, pull } = row;
     const result = await merge(row).catch((error) => {
@@ -403,7 +411,7 @@ export async function mergeRound({
       log(`Merged: PR #${pull.number}, for #${job.number}.`);
     }
   }
-  await checkMerged();
+  if (approved.length && wanted) await checkMerged();
 
   const rows = look();
   const fixing = rows.filter((row) => row.fixing).length;

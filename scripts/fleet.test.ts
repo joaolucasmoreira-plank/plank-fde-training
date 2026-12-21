@@ -370,6 +370,7 @@ const pullOf = (number: number, rest: Partial<Pull> = {}): Pull => ({
   isCrossRepository: false,
   body: "",
   createdAt: at(7),
+  updatedAt: at(7),
   statusCheckRollup: [],
   ...rest,
 });
@@ -455,6 +456,16 @@ describe("board", () => {
     const pulls = [pullOf(7, { state: "MERGED" })];
     expect(row(localEntry(7), { pulls, state: "CLOSED" }).state).toBe("merged");
     expect(row(undefined, { state: "CLOSED" }).state).toBe("closed");
+  });
+
+  it("gives a pull request's CI 2 hours from its last push", () => {
+    const late = (updatedAt: string) =>
+      row(cloudEntry(7), {
+        pulls: [pullOf(7, { updatedAt })],
+        minutes: 300,
+      }).late;
+    expect(late(at(170))).toBe(true);
+    expect(late(at(290))).toBe(false);
   });
 
   it("prints each task's state, lane, minutes and title, and the totals", () => {

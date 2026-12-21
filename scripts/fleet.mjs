@@ -354,7 +354,7 @@ const fleetSchema = z.record(
  *   state: string }} Job
  * @typedef {{ number: number, state: string, headRefName: string,
  *   isCrossRepository: boolean, body: string, createdAt: string,
- *   baseRefName: string, headRefOid: string, mergeable?: string,
+ *   updatedAt: string, baseRefName: string, headRefOid: string, mergeable?: string,
  *   mergeCommit?: { oid: string } | null,
  *   statusCheckRollup: { status?: string, conclusion?: string,
  *     state?: string }[] }} Pull
@@ -427,12 +427,8 @@ export function board(jobs, pulls, fleet, processes, now) {
           now - Date.parse(entry.fix.startedAt) < patience * minute,
         late:
           pull !== undefined &&
-          now -
-            Math.max(
-              Date.parse(pull.createdAt),
-              Date.parse(entry?.fix?.startedAt ?? pull.createdAt),
-            ) >
-            patience * minute,
+          // A push updates it, so new commits get their own wait.
+          now - Date.parse(pull.updatedAt) > patience * minute,
         // A local agent holds its slot until its process ends.
         busy: alive || (entry?.lane === "cloud" && !pull && ran < cloudMinutes),
         minutes: minutesTo(pull ? Date.parse(pull.createdAt) : now),
@@ -1057,7 +1053,7 @@ export function reviewPrompt(folder, pull) {
  * @param {string} repo
  * @param {(args: string[], input?: string) => string} gh
  * @returns {Pick<Parameters<typeof mergeRound>[0], "review" | "post" |
- *   "update" | "merge" | "reverted" | "test" | "publish" | "fix">}
+ *   "update" | "merge" | "history" | "test" | "publish" | "fix">}
  */
 function queueWork(repo, gh) {
   const git = async (
@@ -1086,7 +1082,7 @@ function queueWork(repo, gh) {
   };
 
   /**
-   * The fleet branch's commit that `reverted` looked at. The checks run it and
+   * The fleet branch's commit that `history` looked at. The checks run it and
    * nothing pushed since, and a push on top of anything newer is refused.
    *
    * @type {string | undefined}
@@ -1165,7 +1161,6 @@ function queueWork(repo, gh) {
         await git(root, "push", "origin", made);
         return;
       }
-      verified = undefined;
       const behind = `origin/${fleetBranch}..origin/main`;
       if ((await git(root, "rev-list", "--count", behind)) === "0") return;
       await arrange([]);
@@ -1209,8 +1204,8 @@ function queueWork(repo, gh) {
       }
     },
 
-    reverted: async () => {
-      if (!(await hasBranch())) return [];
+    history: async () => {
+      if (!(await hasBranch())) return { commits: [], reverted: [] };
       /** @type {string[]} */
       const merged = JSON.parse(
         gh([
@@ -1227,7 +1222,8 @@ function queueWork(repo, gh) {
         root,
         ...["log", "--first-parent", "--format=%H%x00%P%x00%B%x01", range],
       );
-      const undone = [];
+      const commits = [];
+      const reverted = [];
       for (const each of log.split("\x01").filter((text) => text.trim())) {
         const [id, parents, message] = each.trim().split("\0");
         const [first, second] = parents.split(" ");
@@ -1253,9 +1249,10 @@ function queueWork(repo, gh) {
             `${fleetBranch} has a commit that came from no pull request, ${id}. Look at it, and remove it from the branch before you run this again.`,
           );
         }
-        if (reverts) undone.push(reverts[1]);
+        commits.unshift(id);
+        if (reverts) reverted.push(reverts[1]);
       }
-      return undone;
+      return { commits, reverted };
     },
 
     test: async (without) => {
@@ -1354,6 +1351,12 @@ function count(value) {
   return Number(value);
 }
 
+/** @param {string} value */
+function batchOf(value) {
+  if (count(value) === 0) throw new Error("--batch needs to be at least 1.");
+  return count(value);
+}
+
 /** @param {string[]} args */
 async function main(args) {
   /** @type {(args: string[], input?: string) => string} */
@@ -1378,7 +1381,7 @@ async function main(args) {
       JSON.parse(
         gh([
           ...["pr", ...list],
-          "number,state,headRefName,headRefOid,baseRefName,isCrossRepository,body,createdAt,mergeable,mergeCommit,statusCheckRollup",
+          "number,state,headRefName,headRefOid,baseRefName,isCrossRepository,body,createdAt,updatedAt,mergeable,mergeCommit,statusCheckRollup",
           ...["--limit", "500"],
         ]),
       ),
@@ -1492,13 +1495,18 @@ async function main(args) {
   const runAll = async (options, batch) => {
     let stop = false;
     let dispatched = false;
+    /** @type {Error | undefined} */
+    let failure;
     const wait = async () => {
       await sleep(2 * minute);
       if (stop) throw new Error("Dispatch stopped with the queue.");
     };
     const dispatchDone = dispatch({ ...options, wait })
       // The queue still finishes what has a pull request.
-      .catch((error) => console.error(error.message))
+      .catch((error) => {
+        console.error(error.message);
+        failure = error;
+      })
       .finally(() => {
         dispatched = true;
       });
@@ -1512,7 +1520,13 @@ async function main(args) {
         const left = rows.filter(({ state }) => state !== "queued");
         if (last && finished(left)) {
           console.log(report(rows));
-          return;
+          if (!failure) return;
+          const waiting = rows.flatMap(({ state, job }) =>
+            state === "queued" ? [`#${job.number}`] : [],
+          );
+          throw new Error(
+            `Dispatch stopped early: ${failure.message} Never started: ${waiting.join(", ") || "none"}.`,
+          );
         }
         await sleep(2 * minute);
       }
@@ -1532,14 +1546,16 @@ async function main(args) {
     await dispatch(dispatching(count(local), count(cloud)));
   } else if (command === "merge" && !rest.length && batch) {
     if (lanes || dryRun) throw new Error(usage);
+    const size = batchOf(batch);
     tryAgain();
-    await merging(count(batch));
+    await merging(size);
     console.log(print(look()));
   } else if (command === "run" && !rest.length && local && cloud && batch) {
     if (retry || dryRun) throw new Error(usage);
+    const size = batchOf(batch);
     onMain();
     tryAgain();
-    await runAll(dispatching(count(local), count(cloud)), count(batch));
+    await runAll(dispatching(count(local), count(cloud)), size);
   } else {
     throw new Error(usage);
   }

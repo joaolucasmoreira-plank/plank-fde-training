@@ -226,6 +226,7 @@ function world(
       isCrossRepository: false,
       body: `Closes #${task}.`,
       createdAt: new Date(start).toISOString(),
+      updatedAt: new Date(start).toISOString(),
       statusCheckRollup: [{ state: "SUCCESS" }],
     });
   };
@@ -283,7 +284,7 @@ function world(
       onBranch.push(commit);
       return { commit };
     },
-    reverted: async () => reverts,
+    history: async () => ({ commits: onBranch, reverted: reverts }),
     test: async (without) => {
       const broken = onBranch.filter(
         (commit) =>
@@ -590,6 +591,47 @@ describe("mergeRound", () => {
     expect(fleet()[1].undone).toEqual([100]);
     await round();
     expect(standings()).toEqual([done, done]);
+  });
+
+  it("reverts in the order of the merges, not of the issues", async () => {
+    const { round, work, pulls } = world([1, 2]);
+    for (const [at, commit] of [sha("m1.1"), sha("m2.1")].entries()) {
+      Object.assign(pulls[at], {
+        ...{ state: "MERGED", baseRefName: fleetBranch },
+        mergeCommit: { oid: commit },
+      });
+    }
+    const tried: string[][] = [];
+    await expect(
+      round({
+        history: async () => ({
+          commits: [sha("m2.1"), sha("m1.1")],
+          reverted: [],
+        }),
+        test: async (without) => {
+          tried.push(without);
+          return { ...(await work.test(without)), ok: false };
+        },
+      }),
+    ).rejects.toThrow("fails even without");
+    expect(tried).toContainEqual([sha("m1.1")]);
+    expect(tried).not.toContainEqual([sha("m2.1")]);
+  });
+
+  it("merges nothing into a branch with a commit nobody reviewed", async () => {
+    const { round, standings } = world([1]);
+    let looks = 0;
+    await expect(
+      round({
+        history: async () => {
+          looks += 1;
+          // It was pushed while the review ran.
+          if (looks > 1) throw new Error("came from no pull request");
+          return { commits: [], reverted: [] };
+        },
+      }),
+    ).rejects.toThrow("no pull request");
+    expect(standings()).toEqual([{ is: "approved" }]);
   });
 
   it("merges what was approved before a stop, without a second review", async () => {
