@@ -223,10 +223,11 @@ function readNeonAuth(): NeonAuth | undefined {
 }
 
 /**
- * Comma-separated entries, each an email (ana@example.com) or a whole domain
- * (@example.com), lowercased. Unset, the list is empty.
+ * Comma-separated entries, each an email (ana@example.com) or, when
+ * `domains` is true, a whole domain (@example.com), lowercased. Unset, the
+ * list is empty.
  */
-function readEmailList(name: string): readonly string[] {
+function readEmailList(name: string, domains: boolean): readonly string[] {
   const value = process.env[name];
   if (value === undefined || value.trim() === "") return [];
   const entries = value.split(",").map((entry) => entry.trim().toLowerCase());
@@ -234,7 +235,15 @@ function readEmailList(name: string): readonly string[] {
   return entries.filter(Boolean).map((item) => {
     if (!/^[^@\s,]*@[^@\s,]+\.[^@\s,]+$/.test(item)) {
       throw new Error(
-        `Invalid ${name} entry "${item}". Expected an email (ana@example.com) or a domain (@example.com).`,
+        domains
+          ? `Invalid ${name} entry "${item}". Expected an email (ana@example.com) or a domain (@example.com).`
+          : `Invalid ${name} entry "${item}". Expected emails only (ana@example.com).`,
+      );
+    }
+    if (!domains && item.startsWith("@")) {
+      // WorkBot writes to each admin, and there is no one to write to at a domain.
+      throw new Error(
+        `Invalid ${name} entry "${item}". Expected emails only (ana@example.com), not a domain.`,
       );
     }
     return item;
@@ -259,8 +268,8 @@ export const config = {
   neonAuth: readNeonAuth(),
   // Who may sign in (AUTH_ALLOWED_EMAILS) and who is an admin (ADMIN_EMAILS).
   // An admin must be allowed to sign in too.
-  allowedEmails: readEmailList("AUTH_ALLOWED_EMAILS"),
-  adminEmails: readEmailList("ADMIN_EMAILS"),
+  allowedEmails: readEmailList("AUTH_ALLOWED_EMAILS", true),
+  adminEmails: readEmailList("ADMIN_EMAILS", false),
 } as const;
 
 export type Config = typeof config;
