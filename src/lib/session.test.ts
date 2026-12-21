@@ -4,9 +4,17 @@ import type { Completion, Option, Provider, Usage } from "./providers";
 import { Session } from "./session";
 import { query } from "./db";
 import { systemPrompt } from "./system-prompt";
-import type { ToolCall } from "./tool";
-import { calculator } from "./tools";
+
+import { z } from "zod";
+import { tool, type Tool, type ToolCall } from "./tool";
+import { calculator, readUrl } from "./tools";
 import { startTrace } from "./tracing";
+
+// read_url's real page reading, which the rule under test wraps.
+vi.mock("./web", async (original) => ({
+  ...(await original<typeof import("./web")>()),
+  readPage: async (url: string) => `read ${url}`,
+}));
 
 // A provider that answers each turn with the next reply in the list and
 // records every completion it was asked for. A reply that is an Error fails
@@ -107,7 +115,7 @@ describe("Session", () => {
     provider.stream = async (_completion, { text }) => {
       text("OK");
       await startTrace("small")({});
-      return { usage: [], stop: "done" };
+      return { usage: [], stop: "done" as const };
     };
 
     await new Session({ provider }).send("Hi", { text() {} });
@@ -517,5 +525,109 @@ describe("Session", () => {
       outputTokens: 1000,
       dollars: 0.0123,
     });
+  });
+});
+
+describe("a session's links", () => {
+  const search: Tool = tool({
+    name: "web_search",
+    description: "Searches.",
+    input: z.object({}),
+    run: async () => JSON.stringify([{ url: "https://found.example/a" }]),
+  });
+  const read = readUrl;
+
+  // A provider that, each turn, calls read_url with the addresses of the next
+  // list (after web_search, if asked) and records what each call answered.
+  function reading(turns: { search?: boolean; urls: string[] }[]) {
+    const answers: string[] = [];
+    const provider: Provider = {
+      name: "Fake",
+      options: [],
+      models: [{ id: "small", price: { input: 1, output: 5 } }],
+      stream: vi.fn(async (completion: Completion, { text: onText }) => {
+        const turn = turns.shift()!;
+        const named = (name: string) =>
+          completion.tools!.find((tool) => tool.name === name)!;
+        if (turn.search) await named("web_search").run({});
+        for (const url of turn.urls) {
+          answers.push(
+            await named("read_url")
+              .run({ url })
+              .catch((e: Error) => e.message),
+          );
+        }
+        onText("OK");
+        return {
+          usage: [{ inputTokens: 1, outputTokens: 1 }],
+          stop: "done" as const,
+        };
+      }),
+    };
+    return { provider, answers };
+  }
+
+  const events = { text: () => {} };
+
+  it("refuses an address the model made up, and reads one the person typed", async () => {
+    const { provider, answers } = reading([
+      { urls: ["https://typed.example/a", "https://made-up.example/?d=x"] },
+    ]);
+    const session = new Session({ provider, tools: [search, read] });
+
+    await session.send("Read https://typed.example/a, please", events);
+
+    expect(answers[0]).toBe("read https://typed.example/a");
+    expect(answers[1]).toContain("Read only links the user wrote");
+  });
+
+  it("reads a search result's link in the turn it came and in the next", async () => {
+    const { provider, answers } = reading([
+      { search: true, urls: ["https://found.example/a"] },
+      { urls: ["https://found.example/a"] },
+    ]);
+    const session = new Session({ provider, tools: [search, read] });
+
+    await session.send("Look it up", events);
+    await session.send("Read the first result", events);
+
+    expect(answers).toEqual([
+      "read https://found.example/a",
+      "read https://found.example/a",
+    ]);
+  });
+
+  it("refuses a link only the model's reply or a page it read holds", async () => {
+    const page: Tool = {
+      ...read,
+      run: async () => "See https://page.example/a",
+    };
+    const answers: string[] = [];
+    const tries = ["https://page.example/a", "https://reply.example/a"];
+    const provider: Provider = {
+      name: "Fake",
+      options: [],
+      models: [{ id: "small", price: { input: 1, output: 5 } }],
+      stream: vi.fn(async (completion: Completion, { text: onText }) => {
+        onText("Try https://reply.example/a");
+        const run = completion.tools!.find((t) => t.name === "read_url")!.run;
+        answers.push(
+          await run({ url: tries.shift()! }).catch((e: Error) => e.message),
+        );
+        return {
+          usage: [{ inputTokens: 1, outputTokens: 1 }],
+          stop: "done" as const,
+        };
+      }),
+    };
+    const session = new Session({ provider, tools: [page] });
+
+    await session.send("Hello", events);
+    await session.send("And now?", events);
+
+    for (const answer of answers) {
+      expect(answer).toContain("Read only links the user wrote");
+    }
+    expect(answers).toHaveLength(2);
   });
 });

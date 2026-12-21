@@ -122,6 +122,60 @@ export function limitedReadUrl(allowed: ReadonlySet<string>) {
   });
 }
 
+const searchName = "web_search";
+
+/** The URLs in web_search's answer, the JSON list of results it returns. */
+export function searchLinks(output: unknown): string[] {
+  if (typeof output !== "string") return [];
+  let results: unknown;
+  try {
+    results = JSON.parse(output);
+  } catch {
+    return [];
+  }
+  if (!Array.isArray(results)) return [];
+  return results.flatMap((result: unknown) =>
+    typeof result === "object" &&
+    result !== null &&
+    "url" in result &&
+    typeof result.url === "string"
+      ? [result.url]
+      : [],
+  );
+}
+
+/** Adds links to `allowed`, each in sameLink's form; what isn't http or https is left out. */
+export function allowLinks(allowed: Set<string>, links: string[]): void {
+  for (const link of links) {
+    const same = sameLink(link);
+    if (same !== undefined) allowed.add(same);
+  }
+}
+
+/**
+ * The tools with read_url limited to `allowed` and web_search adding the
+ * links it finds to it, the one rule of both chats: the user's own links and
+ * search results, never what the model wrote or a page held. The caller adds
+ * the user's links with allowLinks.
+ */
+export function limitLinks(
+  tools: readonly Tool[],
+  allowed: Set<string>,
+): Tool[] {
+  return tools.map((definition): Tool => {
+    if (definition.name === readUrl.name) return limitedReadUrl(allowed);
+    if (definition.name !== searchName) return definition;
+    return {
+      ...definition,
+      run: async (input, context) => {
+        const results = await definition.run(input, context);
+        allowLinks(allowed, searchLinks(results));
+        return results;
+      },
+    };
+  });
+}
+
 export const saveNoteTool = tool({
   name: "save_note",
   description:

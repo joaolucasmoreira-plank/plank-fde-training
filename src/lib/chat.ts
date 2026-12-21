@@ -29,12 +29,14 @@ import { maxRounds } from "./providers.ts";
 import type { Prompt } from "./prompts.ts";
 import type { Tool } from "./tool.ts";
 import {
+  allowLinks,
   customerTools,
-  limitedReadUrl,
+  limitLinks,
   linksIn,
-  readUrl,
-  sameLink,
+  searchLinks,
 } from "./tools.ts";
+
+const searchName = "web_search";
 import { traced, withTrace } from "./tracing.ts";
 import type { Issue } from "./json-body.ts";
 
@@ -76,16 +78,10 @@ export function chatTools(
   conversation: readonly UIMessage[] = [],
 ): ToolSet {
   const allowed = new Set<string>();
-  const allow = (links: string[]) => {
-    for (const link of links) {
-      const same = sameLink(link);
-      if (same !== undefined) allowed.add(same);
-    }
-  };
   for (const message of conversation) {
     for (const part of message.parts) {
       if (message.role === "user" && part.type === "text") {
-        allow(linksIn(part.text));
+        allowLinks(allowed, linksIn(part.text));
       }
       // The browser sends the history, so a signed-in person could forge a
       // search result here. They gain nothing: they could type the link
@@ -94,56 +90,21 @@ export function chatTools(
         part.type === `tool-${searchName}` &&
         part.state === "output-available"
       ) {
-        allow(searchLinks(part.output));
+        allowLinks(allowed, searchLinks(part.output));
       }
     }
   }
 
   return Object.fromEntries(
-    tools
-      .map((definition): Tool => {
-        if (definition.name === readUrl.name) return limitedReadUrl(allowed);
-        if (definition.name !== searchName) return definition;
-        return {
-          ...definition,
-          run: async (input, context) => {
-            const results = await definition.run(input, context);
-            allow(searchLinks(results));
-            return results;
-          },
-        };
-      })
-      .map((definition) => [
-        definition.name,
-        tool({
-          description: definition.description,
-          inputSchema: definition.input,
-          execute: (input, { abortSignal }) =>
-            definition.run(input, { signal: abortSignal }),
-        }),
-      ]),
-  );
-}
-
-const searchName = "web_search";
-
-/** The URLs in web_search's answer, the JSON list of results it returns. */
-function searchLinks(output: unknown): string[] {
-  if (typeof output !== "string") return [];
-  let results: unknown;
-  try {
-    results = JSON.parse(output);
-  } catch {
-    return [];
-  }
-  if (!Array.isArray(results)) return [];
-  return results.flatMap((result: unknown) =>
-    typeof result === "object" &&
-    result !== null &&
-    "url" in result &&
-    typeof result.url === "string"
-      ? [result.url]
-      : [],
+    limitLinks(tools, allowed).map((definition) => [
+      definition.name,
+      tool({
+        description: definition.description,
+        inputSchema: definition.input,
+        execute: (input, { abortSignal }) =>
+          definition.run(input, { signal: abortSignal }),
+      }),
+    ]),
   );
 }
 
