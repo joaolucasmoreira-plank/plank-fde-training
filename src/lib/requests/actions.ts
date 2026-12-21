@@ -37,7 +37,9 @@ import {
   describeFrames,
   duration,
   extractFrames,
+  pageRecordingTime,
   summarize,
+  type Usage,
 } from "@/lib/video";
 
 import { requestInputSchema, statuses, type Status } from "./model";
@@ -329,6 +331,7 @@ export type AttachRecordingState = UploadState;
  * whose file field is `recording`. Counts against the recording limit
  * before ffmpeg or any model runs. The upload is written to a temporary
  * folder for ffmpeg to read, and the folder is removed however it ends.
+ * Reading, ffmpeg and model calls together, stops at `pageRecordingTime`.
  */
 export async function attachRecording(
   id: string,
@@ -348,6 +351,9 @@ export async function attachRecording(
   }
 
   let dir: string | undefined;
+  // Set only while the recording is being read, so a save that fails later
+  // isn't reported as a read that took too long.
+  let deadline: AbortSignal | undefined;
   try {
     const limit = await takeRateLimit(recordingLimit, user.email);
     if (!limit.allowed) {
@@ -363,10 +369,16 @@ export async function attachRecording(
     // A name of our own, so the uploaded one never reaches the file system.
     const video = path.join(dir, "upload");
     await writeFile(video, Buffer.from(await file.arrayBuffer()));
+    const signal = AbortSignal.timeout(pageRecordingTime);
+    deadline = signal;
     let read;
     try {
-      read = await Promise.all([extractFrames(video), duration(video)]);
+      read = await Promise.all([
+        extractFrames(video, { signal }),
+        duration(video, { signal }),
+      ]);
     } catch (error) {
+      if (signal.aborted) throw error;
       console.error(
         `ffmpeg couldn't read a recording on ${id}:`,
         reasonOf(error),
@@ -375,30 +387,55 @@ export async function attachRecording(
     }
     const [frames, length] = read;
 
-    const model = chatModel("small");
-    const { scenes, summary } = await withTrace(
-      { tenant: user.email },
-      async () => {
-        const scenes = await describeFrames(frames, model, []);
-        return { scenes, summary: await summarize(scenes, model, []) };
-      },
-    );
     // Some browser recordings don't store their length: the last frame's
     // time is the closest the frames tell.
     const seconds = length ?? frames[frames.length - 1].at;
 
-    await saveRecording(id, {
-      name: file.name.trim().slice(0, 200) || "Recording",
-      seconds,
-      scenes,
-      summary,
-    });
+    const model = chatModel("small");
+    // Every model call that answered, so a run that throws partway still
+    // counts what it spent.
+    const spent: Usage[] = [];
+    const cost = () =>
+      spent.reduce((sum, usage) => sum + costOf(model.modelId, usage), 0);
+    try {
+      const { scenes, summary } = await withTrace(
+        { tenant: user.email },
+        async () => {
+          const scenes = await describeFrames(frames, model, spent, { signal });
+          return {
+            scenes,
+            summary: await summarize(scenes, model, spent, { signal }),
+          };
+        },
+      );
+      deadline = undefined;
+      await saveRecording(id, {
+        name: file.name.trim().slice(0, 200) || "Recording",
+        seconds,
+        scenes,
+        summary,
+      });
+    } catch (error) {
+      const dollars = cost();
+      if (dollars > 0) {
+        await track("recording_failed", {
+          ...requestProperties(request),
+          seconds,
+          dollars,
+        });
+      }
+      throw error;
+    }
     await track("recording_attached", {
       ...requestProperties(request),
       seconds,
+      dollars: cost(),
     });
   } catch (error) {
     console.error(`Attaching a recording to ${id} failed:`, reasonOf(error));
+    if (deadline?.aborted) {
+      return { error: "That recording took too long to read." };
+    }
     return { error: "WorkBot couldn't read the recording. Try again." };
   } finally {
     if (dir) await rm(dir, { recursive: true, force: true });

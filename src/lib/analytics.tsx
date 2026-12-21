@@ -24,8 +24,10 @@ export type Events = {
   request_deleted: RequestProperties;
   /** An investigation run from the request's page, and what it cost. */
   request_investigated: RequestProperties & { dollars: number };
-  /** A recording read on the request's page, and its length in seconds. */
-  recording_attached: RequestProperties & { seconds: number };
+  /** A recording read on the request's page: its length, and what it cost. */
+  recording_attached: RequestProperties & { seconds: number; dollars: number };
+  /** A recording that failed after model calls were paid for, so wasn't attached. */
+  recording_failed: RequestProperties & { seconds: number; dollars: number };
 };
 
 /**

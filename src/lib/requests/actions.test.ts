@@ -13,9 +13,11 @@ import {
   describe,
   expect,
   it,
+  onTestFinished,
   vi,
 } from "vitest";
 
+import { chatModel } from "@/lib/chat";
 import { query } from "@/lib/db";
 import { ingest } from "@/lib/documents";
 import { BadAnswerError, UnfitDocumentError } from "@/lib/extract";
@@ -32,6 +34,7 @@ import {
   askRecording,
   describeFrames,
   ffmpeg,
+  pageRecordingTime,
   summarize,
   type Frame,
 } from "@/lib/video";
@@ -96,8 +99,12 @@ vi.mock("@/lib/investigate", async (importOriginal) => ({
   investigate: vi.fn(),
 }));
 vi.mock("@/lib/chat", () => ({
-  chatModel: (size?: "small") => ({ modelId: size ?? "configured" }),
+  chatModel: vi.fn((size?: "small") => ({ modelId: size ?? "configured" })),
 }));
+vi.mock("@/lib/recordings", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/recordings")>();
+  return { ...actual, saveRecording: vi.fn(actual.saveRecording) };
+});
 vi.mock("@/lib/reports", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/reports")>();
   return { ...actual, saveReport: vi.fn(actual.saveReport) };
@@ -884,16 +891,73 @@ describe("attachRecording", () => {
     return made ? ((await made.value) as string) : undefined;
   }
 
-  function scripted() {
-    vi.mocked(describeFrames).mockImplementationOnce(async (frames: Frame[]) =>
-      frames.map((frame) => ({ at: frame.at, text: "Test pattern" })),
+  const perCall = { inputTokens: 1000, outputTokens: 100 };
+  const callCost = costOf("claude-haiku-5-5", perCall);
+
+  /** 2 describe calls answer, on a model with a price. */
+  function described() {
+    vi.mocked(chatModel).mockReturnValueOnce({
+      modelId: "claude-haiku-5-5",
+    } as ReturnType<typeof chatModel>);
+    vi.mocked(describeFrames).mockImplementationOnce(
+      async (frames: Frame[], _model, spent) => {
+        spent.push(perCall, perCall);
+        return frames.map((frame) => ({ at: frame.at, text: "Test pattern" }));
+      },
     );
-    vi.mocked(summarize).mockResolvedValueOnce([
-      { from: 0, to: 4, text: "Test pattern" },
-    ]);
   }
 
-  it("reads the video's frames into a timeline, saves it, tracks the length, refreshes and removes its folder", async () => {
+  /** 2 describe calls and the summary answer. */
+  function scripted() {
+    described();
+    vi.mocked(summarize).mockImplementationOnce(
+      async (_scenes, _model, spent) => {
+        spent.push(perCall);
+        return [{ from: 0, to: 4, text: "Test pattern" }];
+      },
+    );
+  }
+
+  /** Swaps the 240-second deadline for one that fires when the test says. */
+  function controlDeadline() {
+    const stop = new AbortController();
+    const timeout = AbortSignal.timeout.bind(AbortSignal);
+    const spy = vi
+      .spyOn(AbortSignal, "timeout")
+      .mockImplementation((ms) =>
+        ms === pageRecordingTime ? stop.signal : timeout(ms),
+      );
+    onTestFinished(() => spy.mockRestore());
+    return () => stop.abort(new DOMException("Too long", "TimeoutError"));
+  }
+
+  /** A model call that ends only when its signal fires. */
+  const never = (signal?: AbortSignal) =>
+    new Promise<never>((_, reject) =>
+      signal?.addEventListener("abort", () => reject(signal.reason)),
+    );
+
+  function silenceErrors() {
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    onTestFinished(() => spy.mockRestore());
+  }
+
+  /** The one event of a run that failed after `calls` model calls answered. */
+  const failedAfter = (calls: number, requestId: string) => [
+    [
+      "recording_failed",
+      {
+        requestId,
+        team: "it",
+        priority: "high",
+        status: "open",
+        seconds: 5,
+        dollars: expect.closeTo(calls * callCost, 10),
+      },
+    ],
+  ];
+
+  it("reads the video's frames into a timeline, saves it, tracks the length and dollars, refreshes and removes its folder", async () => {
     const request = await createRequest(valid);
     scripted();
 
@@ -918,7 +982,10 @@ describe("attachRecording", () => {
       priority: "high",
       status: "open",
       seconds: 5,
+      dollars: expect.closeTo(3 * callCost, 10),
     });
+    expect(callCost).toBeGreaterThan(0);
+    expect(track).toHaveBeenCalledOnce();
     expect(refresh).toHaveBeenCalledOnce();
     expect(existsSync((await lastFolder())!)).toBe(false);
   });
@@ -955,6 +1022,93 @@ describe("attachRecording", () => {
     expect(track).not.toHaveBeenCalled();
     expect(existsSync((await lastFolder())!)).toBe(false);
     vi.mocked(console.error).mockRestore();
+  });
+
+  it("says the recording took too long when the model never answers, saves nothing and removes its folder", async () => {
+    const request = await createRequest(valid);
+    silenceErrors();
+    const fire = controlDeadline();
+    vi.mocked(describeFrames).mockImplementationOnce(
+      (_frames, _model, _spent, { signal } = {}) => {
+        setTimeout(fire, 10);
+        return never(signal);
+      },
+    );
+
+    expect(await attachRecording(request.id, {}, upload(video))).toEqual({
+      error: "That recording took too long to read.",
+    });
+
+    expect(await listRecordings(request.id)).toEqual([]);
+    // No call answered, so there are no dollars to count.
+    expect(track).not.toHaveBeenCalled();
+    expect(refresh).not.toHaveBeenCalled();
+    expect(existsSync((await lastFolder())!)).toBe(false);
+  });
+
+  it("says the recording took too long, not that it isn't a video, when the deadline stops ffmpeg", async () => {
+    const request = await createRequest(valid);
+    silenceErrors();
+    const fire = controlDeadline();
+    fire();
+
+    expect(await attachRecording(request.id, {}, upload(video))).toEqual({
+      error: "That recording took too long to read.",
+    });
+
+    expect(describeFrames).not.toHaveBeenCalled();
+    expect(track).not.toHaveBeenCalled();
+    expect(existsSync((await lastFolder())!)).toBe(false);
+  });
+
+  it("counts the calls that answered before the deadline", async () => {
+    const request = await createRequest(valid);
+    silenceErrors();
+    const fire = controlDeadline();
+    described();
+    vi.mocked(summarize).mockImplementationOnce(
+      (_scenes, _model, _spent, { signal } = {}) => {
+        setTimeout(fire, 10);
+        return never(signal);
+      },
+    );
+
+    expect(await attachRecording(request.id, {}, upload(video))).toEqual({
+      error: "That recording took too long to read.",
+    });
+
+    expect(await listRecordings(request.id)).toEqual([]);
+    expect(track.mock.calls).toEqual(failedAfter(2, request.id));
+  });
+
+  it("tracks a run that fails partway as failed, with its seconds and dollars", async () => {
+    const request = await createRequest(valid);
+    silenceErrors();
+    described();
+    vi.mocked(summarize).mockRejectedValueOnce(new Error("overloaded"));
+
+    expect(await attachRecording(request.id, {}, upload(video))).toEqual({
+      error: "WorkBot couldn't read the recording. Try again.",
+    });
+
+    expect(track.mock.calls).toEqual(failedAfter(2, request.id));
+  });
+
+  it("tracks a failed save as failed, without blaming a deadline that fires after reading", async () => {
+    const request = await createRequest(valid);
+    silenceErrors();
+    const fire = controlDeadline();
+    scripted();
+    vi.mocked(saveRecording).mockImplementationOnce(async () => {
+      fire();
+      throw new Error("connection lost");
+    });
+
+    expect(await attachRecording(request.id, {}, upload(video))).toEqual({
+      error: "WorkBot couldn't read the recording. Try again.",
+    });
+
+    expect(track.mock.calls).toEqual(failedAfter(3, request.id));
   });
 
   it("refuses an empty or missing file, and one over 4 MB, before any work", async () => {
