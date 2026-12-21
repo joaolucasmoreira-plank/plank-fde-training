@@ -89,6 +89,9 @@ export type GenerateOptions = {
   log?: (...data: unknown[]) => void;
 };
 
+/** The finish reasons that leave a page unfinished. */
+const cutShort = new Set(["length", "content-filter", "error", "other"]);
+
 /**
  * Streams the model's patches back as plain text. A text stream carries no
  * error events, so when the model fails or runs out of tokens partway, the
@@ -127,8 +130,12 @@ export function streamInterface({
           controller.enqueue(part.text);
         } else if (part.type === "error") {
           controller.error(new Error("The interface's model failed"));
-        } else if (part.type === "finish" && part.finishReason === "length") {
-          log(`The interface's model stopped at ${maxOutputTokens} tokens`);
+        } else if (part.type === "finish" && cutShort.has(part.finishReason)) {
+          log(
+            part.finishReason === "length"
+              ? `The interface's model stopped at ${maxOutputTokens} tokens`
+              : `The interface's model stopped early: ${part.finishReason}`,
+          );
           controller.error(new Error("The interface was cut short"));
         }
       },

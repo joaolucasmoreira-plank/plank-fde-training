@@ -70,7 +70,15 @@ const usage = {
  * A model that writes the two patches above, a line each, split mid-line, then
  * ends as `ending` says: a normal stop, the token limit, or an error.
  */
-function patchModel(ending: "stop" | "length" | "error" = "stop") {
+function patchModel(
+  ending:
+    | "stop"
+    | "length"
+    | "error"
+    | "content-filter"
+    | "other"
+    | "finish-error" = "stop",
+) {
   const text = patches.map((line) => `${line}\n`).join("");
   const cut = 30;
   return new MockLanguageModelV4({
@@ -86,7 +94,11 @@ function patchModel(ending: "stop" | "length" | "error" = "stop") {
                 { type: "text-end" as const, id: "t1" },
                 {
                   type: "finish" as const,
-                  finishReason: { unified: ending, raw: undefined },
+                  finishReason: {
+                    unified: (ending === "finish-error" ? "error" : ending) as
+                      "stop" | "length" | "content-filter" | "error" | "other",
+                    raw: undefined,
+                  },
                   usage,
                 },
               ]),
@@ -291,4 +303,27 @@ describe("streamInterface", () => {
       "The interface's model stopped at 8192 tokens",
     );
   });
+
+  it.each(["content-filter", "other", "finish-error"] as const)(
+    "aborts the stream when the model finishes with %s, and logs the reason on one line",
+    async (ending) => {
+      const log = vi.fn();
+      const result = await readAll(
+        streamInterface({
+          prompt: "A dashboard",
+          summary,
+          model: patchModel(ending),
+          log,
+        }),
+      );
+
+      const reason = ending === "finish-error" ? "error" : ending;
+      expect(result.aborted).toBe(true);
+      expect(result.text).not.toContain(reason);
+      expect(log).toHaveBeenCalledTimes(1);
+      expect(log).toHaveBeenCalledWith(
+        `The interface's model stopped early: ${reason}`,
+      );
+    },
+  );
 });
