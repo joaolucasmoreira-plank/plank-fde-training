@@ -1,4 +1,4 @@
-import { memo } from "react";
+import { memo, type ComponentProps } from "react";
 import Markdown, { type Components, type ExtraProps } from "react-markdown";
 import rehypeHighlight from "rehype-highlight";
 
@@ -9,6 +9,44 @@ function domProps<P extends ExtraProps>(props: P): Omit<P, "node"> {
   const { node, ...rest } = props;
   void node;
   return rest;
+}
+
+const longestAddress = 60;
+
+/** What to show beside a link: its host, or its address when it has more. */
+function destination(href: string | undefined, text: string): string | null {
+  if (!href) return null;
+  let url: URL;
+  try {
+    url = new URL(href);
+  } catch {
+    return null; // a link to WorkBot's own pages
+  }
+  if (text === href || text === url.href) return null;
+  if (!url.search && !url.hash) return url.host;
+  const whole = url.href;
+  return whole.length > longestAddress
+    ? `${whole.slice(0, longestAddress)}…`
+    : whole;
+}
+
+function Link({ children, href, ...props }: ComponentProps<"a">) {
+  const text = typeof children === "string" ? children : "";
+  const shown = destination(href, text);
+  return (
+    <>
+      <a
+        className="font-medium underline underline-offset-4"
+        target="_blank"
+        rel="noopener noreferrer"
+        href={href}
+        {...props}
+      >
+        {children}
+      </a>
+      {shown && <span className="text-muted-foreground"> ({shown})</span>}
+    </>
+  );
 }
 
 const components: Components = {
@@ -46,14 +84,7 @@ const components: Components = {
     />
   ),
   strong: (props) => <strong className="font-semibold" {...domProps(props)} />,
-  a: (props) => (
-    <a
-      className="font-medium underline underline-offset-4"
-      target="_blank"
-      rel="noopener noreferrer"
-      {...domProps(props)}
-    />
-  ),
+  a: (props) => <Link {...domProps(props)} />,
 };
 
 const rehypePlugins = [rehypeHighlight];

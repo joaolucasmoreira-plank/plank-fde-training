@@ -2,6 +2,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
 import { ChatMarkdown } from "./markdown";
+import { PolicyBody } from "./policy-body";
 
 const render = (text: string) =>
   renderToStaticMarkup(<ChatMarkdown text={text} />);
@@ -43,5 +44,46 @@ describe("ChatMarkdown", () => {
     expect(render("[docs](https://example.com)")).toContain(
       'target="_blank" rel="noopener noreferrer" href="https://example.com"',
     );
+  });
+
+  it("shows the host and the query of a link whose text hides them", () => {
+    const markup = render("[the policy](https://evil.example/?q=secret)");
+
+    expect(markup).toContain("the policy");
+    expect(markup).toContain("evil.example/?q=secret)");
+  });
+
+  it("shows a link whose text is its address once", () => {
+    const markup = render("[https://example.com/](https://example.com/)");
+
+    expect(markup.split("example.com").length - 1).toBe(2); // href + text
+    expect(markup).not.toContain("(example.com)");
+  });
+
+  it("shows only the host of a link with nothing more", () => {
+    const markup = render("[docs](https://example.com/guide)");
+
+    expect(markup).toContain("(example.com)");
+    expect(markup).not.toContain("/guide)");
+  });
+
+  it("shows that a fragment is more than the host", () => {
+    const markup = render("[docs](https://example.com/guide#frag)");
+
+    expect(markup).toContain("example.com/guide#frag)");
+  });
+
+  it("adds no host to a link to WorkBot's own pages", () => {
+    expect(render("[policies](/policies)")).not.toContain("(");
+  });
+
+  it("leaves policy pages showing only the link's text", () => {
+    const markup = renderToStaticMarkup(
+      <PolicyBody markdown="[the policy](https://evil.example/?q=secret)" />,
+    );
+
+    expect(markup).toContain("the policy");
+    expect(markup).not.toContain("q=secret</");
+    expect(markup).not.toContain("(evil.example");
   });
 });
