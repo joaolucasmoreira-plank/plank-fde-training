@@ -4,6 +4,7 @@ import { connection } from "next/server";
 import { z } from "zod";
 
 import { query } from "@/lib/db";
+import { defaultEvery, maxFrames } from "@/lib/video";
 
 /** A recording attached to a request, as the page shows it: never the video, only what WorkBot read in it. */
 export type Recording = z.infer<typeof recordingSchema>;
@@ -23,6 +24,21 @@ const recordingSchema = z.object({
   ),
   /** When WorkBot read it, as an ISO string in UTC. */
   createdAt: z.string(),
+});
+
+/**
+ * A recording as the page lists it: everything but the note on each frame,
+ * which can run to 90 for one recording. `frames` counts them and `readUpTo`
+ * is where reading stopped, or null if it read to the end.
+ */
+export type RecordingSummary = Omit<Recording, "scenes"> & {
+  frames: number;
+  readUpTo: number | null;
+};
+
+const listedSchema = recordingSchema.omit({ scenes: true }).extend({
+  frames: z.number().int(),
+  lastAt: z.number().nullable(),
 });
 
 // As in src/lib/reports.ts, the time is formatted in SQL so it reads the same
@@ -51,20 +67,36 @@ export async function saveRecording(
   return recordingSchema.parse(row);
 }
 
+const summaryColumns = `id, request_id as "requestId", name, seconds, summary,
+  to_char(created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as "createdAt",
+  jsonb_array_length(scenes) as frames,
+  (scenes -> -1 ->> 'at')::float8 as "lastAt"`;
+
 /**
- * The request's recordings, oldest first. Waits for a request first, so a
- * page never captures them at build time.
+ * The request's recordings without their frame notes, oldest first. Waits for
+ * a request first, so a page never captures them at build time.
  */
-export async function listRecordings(requestId: string): Promise<Recording[]> {
+export async function listRecordings(
+  requestId: string,
+): Promise<RecordingSummary[]> {
   await connection();
   if (!z.uuid().safeParse(requestId).success) return [];
   const rows = await query(
-    `select ${columns} from recordings
+    `select ${summaryColumns} from recordings
      where request_id = $1
      order by created_at, seq`,
     [requestId],
   );
-  return rows.map((row) => recordingSchema.parse(row));
+  return rows.map((row) => {
+    const { frames, lastAt, ...recording } = listedSchema.parse(row);
+    // The rule of `readUpTo` in src/lib/video.ts, which needs the notes.
+    return {
+      ...recording,
+      frames,
+      readUpTo:
+        frames >= maxFrames && lastAt !== null ? lastAt + defaultEvery : null,
+    };
+  });
 }
 
 /** The recording with this id, or undefined if there's none. */

@@ -3,6 +3,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { query } from "@/lib/db";
 import { createRequest, deleteRequest } from "@/lib/requests/store";
 
+import { readUpTo } from "@/lib/video";
+
 import { getRecording, listRecordings, saveRecording } from "./recordings";
 
 vi.mock("next/server", () => ({ connection: vi.fn(async () => {}) }));
@@ -60,8 +62,30 @@ describe("listRecordings", () => {
 
     const recordings = await listRecordings(id);
 
-    expect(recordings).toEqual([first, second]);
-    expect(recordings[0].scenes).toHaveLength(3);
+    expect(recordings).toEqual(
+      [first, second].map(({ scenes, ...rest }) => ({
+        ...rest,
+        frames: scenes.length,
+        readUpTo: null,
+      })),
+    );
+    expect(recordings[0]).not.toHaveProperty("scenes");
+  });
+
+  it("gives the count of notes and where reading stopped, not the notes", async () => {
+    const { id } = await createRequest(request);
+    const scenes = Array.from({ length: 90 }, (_, i) => ({
+      at: i * 2,
+      text: "Spreadsheet",
+    }));
+    await saveRecording(id, { ...read("long.mp4"), scenes });
+
+    const [listed] = await listRecordings(id);
+
+    expect(listed).not.toHaveProperty("scenes");
+    expect(listed.frames).toBe(90);
+    expect(listed.readUpTo).toBe(readUpTo(scenes));
+    expect(listed.readUpTo).toBe(180);
   });
 
   it("is empty for a request with none, or an id that isn't one", async () => {

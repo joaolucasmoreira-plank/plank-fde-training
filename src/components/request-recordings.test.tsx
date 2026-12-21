@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 
 import { RequestRecordings } from "@/components/request-recordings";
-import type { Recording } from "@/lib/recordings";
+import type { RecordingSummary } from "@/lib/recordings";
 
 // The forms' actions are bound to the request's and each recording's id.
 const bind = vi.hoisted(() => vi.fn(() => async () => ({})));
@@ -13,16 +13,13 @@ vi.mock("@/lib/requests/actions", () => ({
 
 const requestId = "5b0c3f1e-6a4d-4a8e-9f2b-1c2d3e4f5a6b";
 
-const recording: Recording = {
+const recording: RecordingSummary = {
   id: "0e1f2a3b-4c5d-4e6f-8a9b-0c1d2e3f4a5b",
   requestId,
   name: "refund-walkthrough.mp4",
   seconds: 74.6,
-  scenes: [
-    { at: 0, text: "Login page" },
-    { at: 2, text: "Login page" },
-    { at: 4, text: "Refund form with an error" },
-  ],
+  frames: 3,
+  readUpTo: null,
   summary: [
     { from: 0, to: 2, text: "Login page" },
     { from: 4, to: 4, text: "Refund form with an error" },
@@ -68,14 +65,10 @@ describe("RequestRecordings", () => {
   });
 
   it("says where reading stopped when the recording gave the most frames", () => {
-    const scenes = Array.from({ length: 90 }, (_, i) => ({
-      at: i * 2,
-      text: "Spreadsheet",
-    }));
     const markup = renderToStaticMarkup(
       <RequestRecordings
         requestId={requestId}
-        recordings={[{ ...recording, seconds: 250, scenes }]}
+        recordings={[{ ...recording, seconds: 250, frames: 90, readUpTo: 180 }]}
       />,
     );
 
