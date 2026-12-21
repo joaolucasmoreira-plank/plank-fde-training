@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { maxPromptLength } from "@/lib/interface-spec";
+import { signInUrl } from "@/lib/auth-paths";
 import type { Submission } from "@/lib/requests/file-from-page";
 
 /** WorkBot's take on the curriculum's 3 scenarios: a dashboard, an intake form, a timeline. */
@@ -42,7 +43,11 @@ const errorMessages: Record<string, string> = {
     "WorkBot couldn't read that description. Change it and try again.",
 };
 
-type Notice = { tone: "info" | "error"; text: string; link?: string };
+type Notice = {
+  tone: "info" | "error";
+  text: string;
+  link?: { href: string; label: string };
+};
 
 /**
  * Builds a page from a description, through /api/generate, and draws it as
@@ -62,7 +67,7 @@ export function Generator() {
   const { spec, isStreaming, send, clear } = useUIStream({
     api: "/api/generate",
     onComplete: (done) => {
-      if (!done.root || !done.elements[done.root]) {
+      if (!done.root || !done.elements?.[done.root]) {
         setNotice({
           tone: "error",
           text: "No page came back. Try describing it another way.",
@@ -96,7 +101,14 @@ export function Generator() {
           ? "WorkBot couldn't read that change. Change the description, or press New page to start over."
           : (errorMessages[error.message] ??
             "Something went wrong. Try again.");
-      setNotice({ tone: "error", text });
+      setNotice({
+        tone: "error",
+        text,
+        link:
+          error.message === "Sign in first"
+            ? { href: signInUrl("/dashboards"), label: "Sign in" }
+            : undefined,
+      });
     },
   });
 
@@ -128,7 +140,9 @@ export function Generator() {
     setNotice({
       tone: submission.status === "failed" ? "error" : "info",
       text: submission.message,
-      link: submission.link ?? undefined,
+      link: submission.link
+        ? { href: submission.link, label: "Open the request" }
+        : undefined,
     });
   }
 
@@ -200,10 +214,10 @@ export function Generator() {
               <>
                 {" "}
                 <Link
-                  href={notice.link}
+                  href={notice.link.href}
                   className="underline underline-offset-4"
                 >
-                  Open the request
+                  {notice.link.label}
                 </Link>
               </>
             ) : null}
