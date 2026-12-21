@@ -116,6 +116,45 @@ describe("FileUpload", () => {
   });
 });
 
+/** Answers the first file with an error, holds the second, then answers it. */
+async function errorClearsWhileReading(...sizes: number[]) {
+  const words = "WorkBot couldn't read this document.";
+  action.mockResolvedValueOnce({ error: words });
+  await choose(...sizes);
+  expect(message()).toBe(words);
+
+  let finish!: (state: UploadState) => void;
+  action.mockReturnValueOnce(new Promise((resolve) => (finish = resolve)));
+  await choose(...sizes);
+  expect(message()).toBe("");
+
+  await act(async () => finish({ error: words }));
+  await settle();
+  expect(message()).toBe(words);
+}
+
+describe("FileUpload while reading a new file", () => {
+  it("clears the earlier error, then shows the new one even with the same words", () =>
+    errorClearsWhileReading(1000));
+
+  it("does the same with several files", async () => {
+    act(() =>
+      root.render(
+        <FileUpload
+          action={action}
+          name="documents"
+          accept=".pdf"
+          multiple={3}
+          label="Upload documents"
+          pending="Uploading…"
+          icon={<FileText aria-hidden />}
+        />,
+      ),
+    );
+    await errorClearsWhileReading(1000, 2000);
+  });
+});
+
 describe("FileUpload with multiple", () => {
   beforeEach(() => {
     act(() =>
