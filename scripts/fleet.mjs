@@ -34,7 +34,7 @@ const issueLimit = 1000;
  * @returns {Task[]}
  */
 export function tasksIn(document) {
-  const [, ...sections] = document.split(/^## /m);
+  const [, ...sections] = document.replaceAll("\r\n", "\n").split(/^## /m);
   return sections.map((section) => {
     const [head, ...parts] = section.split(/^### /m);
     const [title, ...lines] = head.trim().split("\n");
@@ -65,6 +65,15 @@ export function tasksIn(document) {
   });
 }
 
+/**
+ * Whether a path is written the one way the check for shared files compares:
+ * from the repository's root, with no `./`, `..` or backslash.
+ *
+ * @param {string} file
+ */
+const plain = (file) =>
+  path.posix.normalize(file) === file && !/^\/|^\.\.|\/$|\\/.test(file);
+
 /** @param {string[]} values */
 const repeated = (values) =>
   new Set(values.filter((value, at) => values.indexOf(value) !== at));
@@ -91,6 +100,9 @@ export function problems(tasks) {
       ...(task.changes.length
         ? []
         : ["needs one `Changes:` line with each file in backticks"]),
+      ...task.changes
+        .filter((file) => !plain(file))
+        .map((file) => `needs \`${file}\` as a plain path from the root`),
       ...(task.changes.some(
         (file) => /\.test\.tsx?$/.test(file) && test.includes(`\`${file}\``),
       )

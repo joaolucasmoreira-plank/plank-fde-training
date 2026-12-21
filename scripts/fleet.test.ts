@@ -113,10 +113,28 @@ describe("docs/fleet-tasks.md", () => {
   });
 });
 
+describe("tasksIn", () => {
+  it("reads a document with Windows line endings the same", () => {
+    // The real one: its fields run over several lines.
+    const tasks = read("docs/fleet-tasks.md").replaceAll("\r\n", "\n");
+    expect(tasksIn(tasks.replaceAll("\n", "\r\n"))).toEqual(tasksIn(tasks));
+  });
+});
+
 describe("problems", () => {
   it("accepts 50 tasks that change different files", () => {
     expect(problems(tasksIn(document))).toEqual([]);
   });
+
+  it.each(["./src/1.ts", "src//1.ts", "src/a/../1.ts", "/src/1.ts", "../1.ts"])(
+    "names %s, which could hide a shared file",
+    (file) => {
+      const tasks = tasksIn(edited(2, "`src/2.ts`", `\`${file}\``));
+      expect(problems(tasks)).toEqual([
+        `"Task 2" needs \`${file}\` as a plain path from the root.`,
+      ]);
+    },
+  );
 
   it.each([
     [
