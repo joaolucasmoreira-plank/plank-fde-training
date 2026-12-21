@@ -119,6 +119,19 @@ describe("signIn, sending the code", () => {
     log.mockRestore();
   });
 
+  it("answers as if it sent the code when the call throws, logging neither email nor code", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    neon.sendVerificationOtp.mockRejectedValue(new Error("fetch failed"));
+
+    expect(await signIn(start, form({ email: "ana@example.com" }))).toEqual({
+      step: "code",
+      email: "ana@example.com",
+    });
+    expect(log).toHaveBeenCalled();
+    expect(JSON.stringify(log.mock.calls)).not.toContain("ana@example.com");
+    log.mockRestore();
+  });
+
   it("says sign-in isn't set up when Neon Auth isn't", async () => {
     neon.configured = false;
 
@@ -227,6 +240,28 @@ describe("signIn, with the code", () => {
       "Neon Auth didn't check a sign-in code:",
       "Bad gateway",
     );
+    log.mockRestore();
+  });
+
+  it("says sign-in isn't working when checking the code throws, logging neither email nor code", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    neon.emailOtp.mockRejectedValue(new Error("fetch failed"));
+
+    expect(
+      await signIn(
+        codeStep,
+        form({ email: "ana@example.com", code: "123456" }),
+      ),
+    ).toEqual({
+      step: "code",
+      email: "ana@example.com",
+      error: "Sign-in isn't working right now. Try again in a minute.",
+    });
+    expect(log).toHaveBeenCalled();
+    const logged = JSON.stringify(log.mock.calls);
+    expect(logged).not.toContain("ana@example.com");
+    expect(logged).not.toContain("123456");
+    expect(redirect).not.toHaveBeenCalled();
     log.mockRestore();
   });
 
