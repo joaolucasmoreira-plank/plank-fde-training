@@ -1,0 +1,46 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  // OpenCode reads the root AGENTS.md by itself, and these on top of it.
+  "instructions": [
+    "cli/AGENTS.md",
+    "content/knowledge/AGENTS.md",
+    "site/AGENTS.md",
+    "src/app/api/AGENTS.md",
+  ],
+  "mcp": {
+    "servers": {
+      "linear": { "type": "remote", "url": "https://mcp.linear.app/mcp" },
+      "github": {
+        "type": "remote",
+        "url": "https://api.githubcopilot.com/mcp/",
+      },
+      "figma": { "type": "remote", "url": "https://mcp.figma.com/mcp" },
+      "database": {
+        "type": "local",
+        "command": [
+          "node",
+          "--disable-warning=MODULE_TYPELESS_PACKAGE_JSON",
+          "mcp/database.ts",
+        ],
+      },
+      "posthog": {
+        "type": "local",
+        "command": [
+          "node",
+          "--disable-warning=MODULE_TYPELESS_PACKAGE_JSON",
+          "mcp/posthog.ts",
+        ],
+      },
+    },
+  },
+  // The last rule that matches wins.
+  "permissions": [
+    { "action": "edit", "resource": "*", "effect": "allow" },
+    { "action": "shell", "resource": "*", "effect": "ask" },
+    // A grep rule matches the pattern, not the file, so it can't spare env files.
+    { "action": "grep", "resource": "*", "effect": "deny" },
+    { "action": "read", "resource": "*.env", "effect": "deny" },
+    { "action": "read", "resource": "*.env.*", "effect": "deny" },
+    { "action": "read", "resource": "*.env.example", "effect": "allow" },
+  ],
+}

@@ -21,9 +21,9 @@ Start all 4 in one message, so they run in parallel, all in the background:
 
 - **`bug-hunter`, `performance-reviewer` and `security-reviewer`:** give each the same brief, adapted to its own focus:
   - The scope is the whole repository at `main` at that commit, not a diff. Name both apps, the root WorkBot app and `site/`, and the folders that matter.
-  - Read `AGENTS.md` and the folder `CLAUDE.md` files first. This Next.js version differs from training data, so check `node_modules/next/dist/docs/` before claiming an API is misused.
+  - Read the root `AGENTS.md` and the folder `AGENTS.md` files first. This Next.js version differs from training data, so check `node_modules/next/dist/docs/` before claiming an API is misused.
   - Skip `node_modules`, `.next` and `pnpm-lock.yaml`.
-  - Never read secret values: key names only, such as `grep -o "^[A-Z_]*=" .env.local`. Never write to a database or call a service that changes anything. `pnpm test` and `pnpm typecheck` are fine.
+  - Never read secret values: `.env.example` has the key names. Never write to a database or call a service that changes anything. `pnpm test` and `pnpm typecheck` are fine.
   - Report each finding with its file and line, a concrete failure scenario, and its confidence: confirmed or plausible. Rank them by severity, with no style nits, and list the areas checked and found clean.
   - Point each at what has changed since the last review: run `git log --oneline` and name the day's WB tickets.
 - **Codex:** run the codex-companion review with the root commit as its base, saving its output to the scratchpad:

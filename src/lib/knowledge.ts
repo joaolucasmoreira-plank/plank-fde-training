@@ -12,7 +12,7 @@ import { splitFrontMatter } from "./front-matter.ts";
 
 // The only module that reads the knowledge base in content/knowledge. Each
 // document is one file, content/knowledge/<section>/<slug>.md: front matter
-// on top, Markdown below. content/knowledge/CLAUDE.md has the rules.
+// on top, Markdown below. content/knowledge/AGENTS.md has the rules.
 //
 // It also keeps the knowledge base's search index: every document split into
 // chunks, in the database's chunks table (src/lib/schema.ts), searched by
@@ -219,7 +219,7 @@ export function readDocumentFiles(folder: string): DocumentFile[] {
 export function loadKnowledge(
   root = path.join(process.cwd(), "content", "knowledge"),
 ): KnowledgeDocument[] {
-  const expected = ["CLAUDE.md", ...sections].sort();
+  const expected = ["AGENTS.md", "CLAUDE.md", ...sections].sort();
   const found = visible(readdirSync(root)).sort();
   if (found.join() !== expected.join()) {
     throw new Error(

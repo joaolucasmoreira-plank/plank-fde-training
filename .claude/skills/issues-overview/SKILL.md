@@ -23,7 +23,7 @@ Then look for duplicates on GitHub: `gh issue list --state all --limit 100 --jso
 Put every finding in one of 3 groups, each with a one-line reason:
 
 - **Fix now:**
-  - it breaks behaviour, a rule in an `AGENTS.md` or `CLAUDE.md`, or the tooling agents rely on;
+  - it breaks behaviour, a rule in an `AGENTS.md`, or the tooling agents rely on;
   - or it is cheap and safe to fix: a few lines, no design decision.
 - **Fix later:**
   - it is real but doesn't bite at today's scale or data;

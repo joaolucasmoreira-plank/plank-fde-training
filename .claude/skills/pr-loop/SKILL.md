@@ -64,7 +64,7 @@ Build what the spec says, and nothing more.
 
 ## 6. Run the tests
 
-1. Delete the build caches so the run matches CI: `rm -rf .next next-env.d.ts tsconfig.tsbuildinfo`.
+1. Delete the build caches so the run matches CI: `git clean -fdX .next next-env.d.ts tsconfig.tsbuildinfo`.
 2. Run `pnpm check`. If it fails, fix the cause and run it again until it passes. Don't skip or weaken a lint rule or a test to make it pass.
 3. Show the user `git status --short` and `git diff --stat`, plus a one-line commit message in the imperative ("Add …", "Fix …") that says what the change does.
 4. Ask the user, as a question on its own line, to approve committing, pushing the branch, opening the PR and posting the review log as a PR comment. Stop until they answer.
