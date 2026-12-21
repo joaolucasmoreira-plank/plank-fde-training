@@ -1,6 +1,7 @@
 "use client";
 
 import { useActionState } from "react";
+import { useFormStatus } from "react-dom";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -8,6 +9,34 @@ import { Label } from "@/components/ui/label";
 import { signIn, type SignInState } from "@/lib/auth-actions";
 
 const start: SignInState = { step: "email" };
+
+/**
+ * A submit button of one of the forms. Every button waits while any form of the
+ * page does (`busy`), but only the form that sends a code says what it does.
+ */
+function Submit({
+  busy,
+  label,
+  working,
+  link,
+}: {
+  busy: boolean;
+  label: string;
+  working?: string;
+  link?: boolean;
+}) {
+  const { pending } = useFormStatus();
+  return (
+    <Button
+      type="submit"
+      disabled={busy}
+      variant={link ? "link" : undefined}
+      className={link ? "px-0" : undefined}
+    >
+      {pending && working ? working : label}
+    </Button>
+  );
+}
 
 /**
  * Asks for an email, then for the code sent to it. `next` is the page to open
@@ -51,24 +80,18 @@ export function SignInForm({ next }: { next: string }) {
             {error}
           </div>
           <div>
-            <Button type="submit" disabled={pending}>
-              {pending ? "Signing in…" : "Sign in"}
-            </Button>
+            <Submit busy={pending} label="Sign in" working="Signing in…" />
           </div>
         </form>
         <div className="flex flex-wrap gap-x-6">
           <form action={action}>
             <input type="hidden" name="email" value={state.email} />
-            <Button type="submit" variant="link" className="px-0">
-              Send a new code
-            </Button>
+            <Submit busy={pending} label="Send a new code" link />
           </form>
           <form action={action}>
             <input type="hidden" name="email" value={state.email} />
             <input type="hidden" name="change" value="" />
-            <Button type="submit" variant="link" className="px-0">
-              Use a different email
-            </Button>
+            <Submit busy={pending} label="Use a different email" link />
           </form>
         </div>
       </div>
@@ -93,9 +116,7 @@ export function SignInForm({ next }: { next: string }) {
         {error}
       </div>
       <div>
-        <Button type="submit" disabled={pending}>
-          {pending ? "Sending…" : "Send code"}
-        </Button>
+        <Submit busy={pending} label="Send code" working="Sending…" />
       </div>
     </form>
   );
