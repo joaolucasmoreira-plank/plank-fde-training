@@ -2,10 +2,15 @@ import type { User } from "@/lib/auth";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { query } from "@/lib/db";
-import { listInbox, receive, updateItem } from "@/lib/inbox";
+import { discard, listInbox, receive, updateItem } from "@/lib/inbox";
 import { maxUploadBytes } from "@/lib/upload";
 
 import { reviewDocument, runReminders, uploadDocuments } from "./inbox-actions";
+
+vi.mock("@/lib/inbox", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/inbox")>();
+  return { ...actual, discard: vi.fn(actual.discard) };
+});
 
 const refresh = vi.hoisted(() => vi.fn());
 vi.mock("next/cache", () => ({ refresh }));
@@ -129,6 +134,25 @@ describe("uploadDocuments", () => {
 
     expect(send).toHaveBeenCalledOnce();
     expect(await listInbox()).toEqual([]);
+  });
+
+  it("still answers when the cleanup fails too, and logs the ids left behind", async () => {
+    send.mockRejectedValueOnce(new Error("connect failed for secret-a.pdf"));
+    vi.mocked(discard).mockRejectedValueOnce(
+      new Error("delete failed for secret-b.pdf"),
+    );
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    expect(await upload(pdf("secret-a.pdf"), pdf("secret-b.pdf"))).toEqual({
+      error: "WorkBot couldn't start reading these documents. Try again.",
+    });
+
+    const ids = (await listInbox()).map(({ id }) => id);
+    expect(ids).toHaveLength(2);
+    const logged = JSON.stringify(log.mock.calls.at(-1));
+    for (const id of ids) expect(logged).toContain(id);
+    expect(logged).not.toContain("secret-");
+    log.mockRestore();
   });
 
   it("needs an admin before it stores or sends anything", async () => {
