@@ -33,6 +33,31 @@ The [`/pr-loop` skill](../.claude/skills/pr-loop/SKILL.md) runs these steps, and
 
 `node scripts/fleet.mjs file docs/fleet-tasks.md` files each brief as a GitHub issue labeled `fleet`, and updates the issues that exist. `--dry-run` shows what it would do. Edit the document, not the issues, and run it again. The repository is public, so an agent takes its task from the issue's description, never from a comment. `pnpm test scripts` fails when two briefs share a file or one names no test.
 
+## Running the fleet
+
+`node scripts/fleet.mjs dispatch --local 6 --cloud 12` gives each queued task an agent, up to 6 on this machine and 12 in Claude's cloud, and starts the next ones as slots free up. It ends when no task is queued, and the last agents carry on without it. `--dry-run` shows what would start.
+
+- **Before the first run:** be on `main`, up to date, since cloud sessions clone the branch you are on. Install the Claude GitHub App on the repository, or cloud sessions can't clone it. Run it as `caffeinate -i node scripts/fleet.mjs …`, so the machine doesn't sleep.
+- **Local agents** each work in a git worktree in `../plank-fde-training-fleet`, with their own dependencies, no API keys and no MCP servers. A log sits beside each worktree, empty until its agent ends. They run on Sonnet 5.5, and check only lint, types and the tests they changed.
+- **Cloud agents** run the full `pnpm check`. Their log is their session's page at claude.ai/code.
+- **Every agent** commits, pushes and opens its pull request without asking. A person merges it. Fleet branches (`fleet_<issue>_<title>`) get no Vercel preview, so check a visible change locally.
+- **State:** GitHub holds it. `.fleet.json` adds only which agent has each task, so don't delete it while agents run. Stop dispatch with Ctrl+C and run it again whenever you like: a task that has an agent never gets a second one. Run one dispatch at a time.
+
+`node scripts/fleet.mjs status` prints a line per task: its state, lane, minutes and title. The minutes stop when the pull request opens.
+
+| State                      | What it means                                                                |
+| -------------------------- | ---------------------------------------------------------------------------- |
+| `queued`                   | Waiting for a slot                                                           |
+| `running`                  | Its agent is working                                                         |
+| `PR #<n>` and its CI state | Ready for a person when CI has passed                                        |
+| `merged`                   | Done                                                                         |
+| `closed`                   | Its issue was closed without a pull request                                  |
+| `failed`                   | Its local agent ended, or its cloud one ran 60 minutes, with no pull request |
+
+- **Retry a task** that failed with `dispatch --local 1 --cloud 0 --retry <issue>`, after reading its log. The retry runs on Opus 5.5, and a local one carries on from what the first agent left. Dispatch also starts any task still queued.
+- **When dispatch stops by itself,** a lane had 3 failures in a row, such as when the plan's usage limit is reached. Fix the cause and run it again.
+- **Clean up** once a pull request is merged: `git worktree remove ../plank-fde-training-fleet/<branch>`, then `git branch -D <branch>`. Git refuses to remove a worktree with unsaved work.
+
 ## Layout
 
 One window of the Rex terminal, split into 2 panes, each a Claude Code session in this repository. The wide pane builds; the narrow one refines the next ticket, so planning never waits for a build. Each status line shows the branch, model and context used. VS Code is open beside it for reading diffs. Codex and OpenCode run from the same folder, one at a time.

@@ -3,7 +3,22 @@ import path from "node:path";
 
 import { describe, expect, it, vi } from "vitest";
 
-import { file, fleetSize, label, match, problems, tasksIn } from "./fleet.mjs";
+import {
+  board,
+  branchOf,
+  brief,
+  checksOf,
+  cloudSession,
+  dispatch,
+  file,
+  fleetSize,
+  label,
+  match,
+  parseFleet,
+  print,
+  problems,
+  tasksIn,
+} from "./fleet.mjs";
 
 // The fleet's agents work at the same time, so two tasks that change the same
 // file would collide. These tests fail before that document reaches GitHub,
@@ -311,5 +326,456 @@ describe("file", () => {
     const lines = run(document, github(issues).gh);
     expect(lines.slice(2, 4)).toEqual(["keep: #102 Task 3", "create: Task 4"]);
     expect(issues).toHaveLength(fleetSize);
+  });
+});
+
+type Job = Parameters<typeof board>[0][number];
+type Pull = Parameters<typeof board>[1][number];
+type Fleet = Parameters<typeof board>[2];
+type Entry = Fleet[string];
+
+const start = Date.parse("2026-12-21T12:00:00Z");
+const at = (minutes: number) =>
+  new Date(start + minutes * 60_000).toISOString();
+const uuid = "3f0e8a52-6f0b-4c1e-9a59-0d8f5a1f2b3c";
+
+const job = (number: number, rest: Partial<Job> = {}): Job => ({
+  number,
+  title: `Task ${number}`,
+  body: "### Goal",
+  state: "OPEN",
+  ...rest,
+});
+const localEntry = (number: number, rest = {}): Entry => ({
+  lane: "local",
+  branch: `fleet_${number}_task_${number}`,
+  startedAt: at(0),
+  session: uuid,
+  pid: 42,
+  ...rest,
+});
+const cloudEntry = (number: number, rest = {}): Entry => ({
+  lane: "cloud",
+  branch: `fleet_${number}_task_${number}`,
+  startedAt: at(0),
+  session: "session_0123456789abc",
+  ...rest,
+});
+const pullOf = (number: number, rest: Partial<Pull> = {}): Pull => ({
+  number: 900 + number,
+  state: "OPEN",
+  headRefName: `fleet_${number}_task_${number}`,
+  isCrossRepository: false,
+  body: "",
+  createdAt: at(7),
+  statusCheckRollup: [],
+  ...rest,
+});
+
+describe("board", () => {
+  const row = (
+    entry: Entry | undefined,
+    {
+      pulls = [],
+      processes = "",
+      minutes = 20,
+      state = "OPEN",
+    }: {
+      pulls?: Pull[];
+      processes?: string;
+      minutes?: number;
+      state?: string;
+    } = {},
+  ) => {
+    const fleet: Fleet = entry ? { 7: entry } : {};
+    const now = Date.parse(at(minutes));
+    return board([job(7, { state })], pulls, fleet, processes, now)[0];
+  };
+  const alive = `claude -p --session-id ${uuid}`;
+
+  it("shows a task nobody took as queued", () => {
+    expect(row(undefined)).toMatchObject({ state: "queued", busy: false });
+  });
+
+  it("shows a local agent as running while its process is there", () => {
+    expect(row(localEntry(7), { processes: alive })).toMatchObject({
+      state: "running",
+      busy: true,
+      minutes: 20,
+    });
+  });
+
+  it("doesn't take another process for the agent", () => {
+    expect(row(localEntry(7), { processes: "42 vim" }).state).toBe("failed");
+  });
+
+  it("gives a start 10 minutes before it counts as failed", () => {
+    const starting = localEntry(7, { pid: undefined });
+    expect(row(starting, { minutes: 9 }).state).toBe("running");
+    expect(row(starting, { minutes: 10 }).state).toBe("failed");
+  });
+
+  it("gives a cloud agent 60 minutes to open a pull request", () => {
+    expect(row(cloudEntry(7), { minutes: 59 }).state).toBe("running");
+    expect(row(cloudEntry(7), { minutes: 60 }).state).toBe("failed");
+  });
+
+  it("stops the minutes at the pull request, and frees a cloud slot", () => {
+    const pulls = [pullOf(7)];
+    expect(row(cloudEntry(7), { pulls })).toMatchObject({
+      state: "pull request",
+      busy: false,
+      minutes: 7,
+    });
+    // A local agent may still be finishing on this machine.
+    expect(row(localEntry(7), { pulls, processes: alive }).busy).toBe(true);
+  });
+
+  it("finds a pull request by the issue it closes, without an entry", () => {
+    const pulls = [
+      pullOf(7, { headRefName: "by_hand", body: "Closes WB-1. Closes #7." }),
+    ];
+    expect(row(undefined, { pulls }).state).toBe("pull request");
+  });
+
+  it.each([
+    ["from a fork", { isCrossRepository: true, body: "Closes #7." }],
+    ["for issue #70", { headRefName: "other", body: "Closes #70." }],
+    ["that was closed", { state: "CLOSED" }],
+  ])("ignores a pull request %s", (_, rest) => {
+    expect(row(undefined, { pulls: [pullOf(7, rest)] }).state).toBe("queued");
+    expect(row(localEntry(7), { pulls: [pullOf(7, rest)] }).state).toBe(
+      "failed",
+    );
+  });
+
+  it("shows a merged pull request, and an issue closed without one", () => {
+    const pulls = [pullOf(7, { state: "MERGED" })];
+    expect(row(localEntry(7), { pulls, state: "CLOSED" }).state).toBe("merged");
+    expect(row(undefined, { state: "CLOSED" }).state).toBe("closed");
+  });
+
+  it("prints each task's state, lane, minutes and title, and the totals", () => {
+    const rows = board(
+      [job(9), job(8), job(7)],
+      [pullOf(8, { statusCheckRollup: [{ state: "SUCCESS" }] })],
+      { 7: localEntry(7), 8: cloudEntry(8) },
+      alive,
+      Date.parse(at(20)),
+    );
+    const lines = print(rows).split("\n");
+    expect(lines[0]).toMatch(/^#7 +running +local +20m +Task 7$/);
+    expect(lines[1]).toMatch(/^#8 +PR #908, CI passed +cloud +7m +Task 8$/);
+    expect(lines[2]).toMatch(/^#9 +queued +- +- +Task 9$/);
+    expect(lines.at(-1)).toBe("1 running, 1 pull request, 1 queued");
+  });
+});
+
+describe("checksOf", () => {
+  const done = (conclusion: string) => ({ status: "COMPLETED", conclusion });
+  it.each([
+    ["no checks yet", []],
+    ["CI passed", [done("SUCCESS"), done("SKIPPED"), { state: "SUCCESS" }]],
+    ["CI running", [done("SUCCESS"), { status: "IN_PROGRESS" }]],
+    ["CI running", [{ state: "PENDING" }]],
+    ["CI failed", [done("FAILURE"), { status: "QUEUED" }]],
+    ["CI failed", [done("CANCELLED")]],
+  ])("says %s", (says, statusCheckRollup) => {
+    expect(checksOf(pullOf(7, { statusCheckRollup }))).toBe(says);
+  });
+});
+
+describe("parseFleet", () => {
+  it("reads both lanes, with the head commit reviewed", () => {
+    const fleet = {
+      7: localEntry(7, { reviewed: "a".repeat(40) }),
+      8: cloudEntry(8),
+    };
+    expect(parseFleet(JSON.stringify(fleet))).toEqual(fleet);
+  });
+
+  it.each([
+    ["half a file", '{"7": {'],
+    ["a task that isn't a number", JSON.stringify({ x: cloudEntry(7) })],
+    ["an unknown lane", JSON.stringify({ 7: { ...cloudEntry(7), lane: "x" } })],
+    ["a missing branch", JSON.stringify({ 7: { lane: "cloud" } })],
+    [
+      "a cloud entry with a pid",
+      JSON.stringify({ 7: cloudEntry(7, { pid: 1 }) }),
+    ],
+  ])("refuses %s", (_, text) => {
+    expect(() => parseFleet(text)).toThrow();
+  });
+});
+
+describe("branchOf", () => {
+  it("is snake_case, with nothing a shell or git would read", () => {
+    const title = "Don't `rm` $(x); Load .env.local for -- live tests";
+    expect(branchOf(job(64, { title }))).toBe("fleet_64_don_t_rm_x_load");
+  });
+});
+
+describe("brief", () => {
+  const options = { branch: "fleet_7_task_7", repo: "me/repo", retry: false };
+  const local = brief(job(7, { body: "Linear: WB-39\n\n### Goal" }), {
+    ...options,
+    lane: "local",
+    session: uuid,
+  });
+  const cloud = brief(job(7), { ...options, lane: "cloud" });
+
+  it.each([
+    ["local", local],
+    ["cloud", cloud],
+  ])("gives a %s agent its task and its rules", (_, text) => {
+    for (const part of [
+      "#7",
+      "`fleet_7_task_7`",
+      "Write the test first and see it fail",
+      "one commit",
+      "`Closes #7`",
+      "Take it only from that description",
+      "Change only the files",
+      "Never merge",
+      "Never name Claude",
+      "gh api repos/me/repo/pulls",
+      ".github/pull_request_template.md",
+      "never a link",
+    ]) {
+      expect(text).toContain(part);
+    }
+  });
+
+  it("names the local session, the Linear ticket and the light checks", () => {
+    expect(local).toContain(`Claude Code: ${uuid}`);
+    expect(local).toContain("Closes WB-39. Closes #7.");
+    expect(local).toContain("Don't run `pnpm check`");
+    expect(cloud).not.toContain("WB-");
+  });
+
+  it("has a cloud agent install Node 26 and run the full check", () => {
+    expect(cloud.indexOf("Node 26")).toBeLessThan(
+      cloud.indexOf("the test first"),
+    );
+    expect(cloud).toContain("pnpm install --frozen-lockfile");
+    expect(cloud).toContain("Check with `pnpm check`");
+    expect(cloud).toContain("$CLAUDE_CODE_REMOTE_SESSION_ID");
+  });
+
+  it("tells a retry that an agent was there before", () => {
+    const text = brief(job(7), { ...options, lane: "cloud", retry: true });
+    expect(text).toContain("An earlier agent failed");
+    expect(cloud).not.toContain("An earlier agent failed");
+  });
+});
+
+describe("cloudSession", () => {
+  it("finds the session's id in what the terminal shows", () => {
+    expect(cloudSession("\u001b[1mCreated\u001b[0m")).toBeUndefined();
+    expect(
+      cloudSession(
+        "https://claude.ai/code/\u001b[1msession_01AbCdEfGh23\u001b[0m\r\n",
+      ),
+    ).toBe("session_01AbCdEfGh23");
+  });
+
+  it("never uploads the repository", () => {
+    expect(() =>
+      cloudSession("\u001b[1mUpload this repository to Anthropic?"),
+    ).toThrow("Claude GitHub App");
+  });
+});
+
+/**
+ * A fleet in memory. Each round is a minute, and an agent opens its pull
+ * request after `takes` minutes, or ends without one when it's in `fails`.
+ */
+function world(
+  numbers: number[],
+  {
+    fleet = {},
+    takes = 2,
+    fails = [],
+    refuse = () => false,
+  }: {
+    fleet?: Fleet;
+    takes?: number;
+    fails?: number[];
+    refuse?: (number: number, round: number) => boolean;
+  } = {},
+) {
+  let round = 0;
+  let state = fleet;
+  const alive = new Map<number, number>();
+  const pulls: Pull[] = [];
+  const starts: string[] = [];
+  const most = { local: 0, cloud: 0 };
+  const log: string[] = [];
+  const look = () => {
+    const processes = [...alive.keys()]
+      .map((number) => state[number]?.session)
+      .join("\n");
+    return board(
+      numbers.map((number) => job(number)),
+      pulls,
+      state,
+      processes,
+      Date.parse(at(round)),
+    );
+  };
+  return {
+    starts,
+    most,
+    log,
+    fleet: () => state,
+    run: (options: Partial<Parameters<typeof dispatch>[0]> = {}) =>
+      dispatch({
+        limits: { local: 2, cloud: 3 },
+        look,
+        load: () => structuredClone(state),
+        save: (next) => {
+          state = parseFleet(JSON.stringify(next));
+        },
+        start: async ({ number }, entry, retry) => {
+          // Saved before it starts, so a stop here can't start it twice.
+          expect(state[number]).toEqual(entry);
+          if (refuse(number, round)) throw new Error("No room");
+          starts.push(`${number} ${entry.lane}${retry ? " again" : ""}`);
+          alive.set(number, round);
+          const running = [...alive.keys()].filter(
+            (each) => state[each]?.lane === entry.lane,
+          );
+          most[entry.lane] = Math.max(most[entry.lane], running.length);
+          return entry.lane === "local"
+            ? { ...entry, pid: number }
+            : { ...entry, session: `session_${number}` };
+        },
+        wait: async () => {
+          round += 1;
+          if (round > 200) throw new Error("It never ends");
+          for (const [number, since] of alive) {
+            if (round - since < takes) continue;
+            alive.delete(number);
+            if (!fails.includes(number)) pulls.push(pullOf(number));
+          }
+        },
+        now: () => Date.parse(at(round)),
+        log: (line) => log.push(line),
+        ...options,
+      }),
+  };
+}
+
+describe("dispatch", () => {
+  const ten = Array.from({ length: 10 }, (_, n) => n + 1);
+
+  it("fills local, then cloud, within the limits, until none is queued", async () => {
+    const { run, starts, most } = world(ten);
+    await run();
+    expect(starts.slice(0, 5)).toEqual([
+      "1 local",
+      "2 local",
+      "3 cloud",
+      "4 cloud",
+      "5 cloud",
+    ]);
+    expect(
+      starts.map((each) => parseInt(each)).toSorted((a, b) => a - b),
+    ).toEqual(ten);
+    expect(most).toEqual({ local: 2, cloud: 3 });
+  });
+
+  it("logs a failed start and tries it again the next round", async () => {
+    const { run, starts, log } = world([1, 2, 3], {
+      refuse: (number, round) => number === 1 && round === 0,
+    });
+    await run();
+    expect(log).toContain("Didn't start: #1 local, will try again. No room");
+    expect(starts).toEqual(["2 local", "3 cloud", "1 local"]);
+  });
+
+  it("starts nothing twice when it runs again", async () => {
+    const first = world(ten, { takes: 500 });
+    await expect(
+      first.run({ wait: () => Promise.reject(new Error("^C")) }),
+    ).rejects.toThrow("^C");
+    expect(first.starts).toHaveLength(5);
+    await expect(
+      first.run({ wait: () => Promise.reject(new Error("^C")) }),
+    ).rejects.toThrow("^C");
+    expect(first.starts).toHaveLength(5);
+  });
+
+  it("only says what it would start in a dry run", async () => {
+    const { run, starts, log, fleet } = world(ten);
+    await run({ dryRun: true });
+    expect(log).toHaveLength(5);
+    expect(log[2]).toBe("Would start: #3 cloud Task 3");
+    expect(starts).toEqual([]);
+    expect(fleet()).toEqual({});
+  });
+
+  it("starts a failed task again only when told to", async () => {
+    const failed = { 1: localEntry(1), 2: localEntry(2) };
+    const { run, starts } = world([1, 2], { fleet: failed });
+    await run();
+    expect(starts).toEqual([]);
+    await run({ retry: [2] });
+    expect(starts).toEqual(["2 local again"]);
+  });
+
+  it("refuses to retry a task that hasn't failed", async () => {
+    const { run, starts } = world([1, 2]);
+    await expect(run({ retry: [2] })).rejects.toThrow(
+      "#2 is queued, not failed.",
+    );
+    await expect(run({ retry: [5] })).rejects.toThrow("#5 is not a task");
+    expect(starts).toEqual([]);
+  });
+
+  it("keeps a failed task failed when its retry doesn't start", async () => {
+    const failed = { 1: localEntry(1) };
+    const { run, fleet } = world([1], { fleet: failed, refuse: () => true });
+    await expect(
+      run({ retry: [1], limits: { local: 1, cloud: 0 } }),
+    ).rejects.toThrow("3 failures in a row (local)");
+    expect(fleet()).toEqual(failed);
+  });
+
+  it("stops after 3 agents in a row open no pull request", async () => {
+    const { run, starts, log } = world(ten, { fails: ten });
+    await expect(run({ limits: { local: 1, cloud: 0 } })).rejects.toThrow(
+      "3 failures in a row (local)",
+    );
+    expect(starts).toHaveLength(3);
+    expect(log).toContain("#1 failed: its local agent opened no pull request.");
+  });
+
+  it("carries on in the other lane when one keeps failing", async () => {
+    const { run, starts, fleet } = world(ten, {
+      refuse: (number) => fleet()[number]?.lane === "cloud",
+    });
+    await run();
+    expect(starts).toHaveLength(10);
+    expect(starts.every((each) => each.endsWith("local"))).toBe(true);
+  });
+
+  it("keeps #202 on this machine, first", async () => {
+    const { run, starts } = world([1, 2, 202]);
+    await run({ limits: { local: 1, cloud: 3 } });
+    expect(starts[0]).toBe("202 local");
+    await expect(
+      world([202]).run({ limits: { local: 0, cloud: 3 } }),
+    ).rejects.toThrow("no lane with a slot");
+  });
+});
+
+describe("the fleet's settings", () => {
+  it("adds no attribution, builds no preview and ignores the state", () => {
+    expect(JSON.parse(read(".claude/settings.json")).attribution).toBe(false);
+    expect(JSON.parse(read("vercel.json")).git.deploymentEnabled).toEqual({
+      "fleet_*": false,
+    });
+    expect(read(".gitignore")).toContain("\n.fleet.json*\n");
   });
 });
