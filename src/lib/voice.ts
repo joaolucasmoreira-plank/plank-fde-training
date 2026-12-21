@@ -116,7 +116,7 @@ export async function voiceTurn(
   const { team, title } = filed.request;
   return {
     ok: true,
-    say: `${say} It's with the ${team} team as "${title}".`,
+    say: `${say} It's with the ${team === "it" ? "IT" : team} team as "${title}".`,
     request: filed.request,
   };
 }
