@@ -61,6 +61,20 @@ function failure(message: string) {
   };
 }
 
+/** The one thing said about an answer that isn't what PostHog's API promises. */
+const notUnderstood = "PostHog's answer wasn't understood";
+
+/** A query's answer: a list of rows. */
+const queryAnswer = z.object({ results: z.array(z.array(z.unknown())) });
+
+/** The event definitions' answer: a list, and a link to the next page. */
+const definitionsAnswer = z.object({
+  results: z.array(
+    z.object({ name: z.string(), last_seen_at: z.string().nullable() }),
+  ),
+  next: z.string().nullish(),
+});
+
 function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
@@ -106,13 +120,25 @@ export function posthogServer(api: PostHogApi): McpServer {
       },
       signal: AbortSignal.timeout(20_000),
     });
-    const body = (await response.json().catch(() => undefined)) as
-      { detail?: unknown } | undefined;
+    const body: unknown = await response.json().catch(() => undefined);
     if (!response.ok) {
-      const detail = typeof body?.detail === "string" ? `: ${body.detail}` : "";
+      const detail =
+        typeof body === "object" &&
+        body !== null &&
+        "detail" in body &&
+        typeof body.detail === "string"
+          ? `: ${body.detail}`
+          : "";
       throw new Error(`PostHog answered ${response.status}${detail}`);
     }
     return body;
+  }
+
+  /** Checks an answer against its schema; never repeats the answer. */
+  function understood<T extends z.ZodType>(schema: T, body: unknown) {
+    const parsed = schema.safeParse(body);
+    if (!parsed.success) throw new Error(notUnderstood);
+    return parsed.data as z.infer<T>;
   }
 
   /**
@@ -123,11 +149,11 @@ export function posthogServer(api: PostHogApi): McpServer {
     query: string,
     values: Record<string, unknown>,
   ): Promise<unknown[][]> {
-    const body = (await request("/query/", {
+    const body = await request("/query/", {
       method: "POST",
       body: JSON.stringify({ query: { kind: "HogQLQuery", query, values } }),
-    })) as { results?: unknown[][] };
-    return body.results ?? [];
+    });
+    return understood(queryAnswer, body).results;
   }
 
   /**
@@ -215,14 +241,14 @@ export function posthogServer(api: PostHogApi): McpServer {
     },
     async () => {
       try {
-        const body = (await request(
-          "/event_definitions/?event_type=event_custom&limit=200",
-        )) as {
-          results?: { name: string; last_seen_at: string | null }[];
-          next?: string | null;
-        };
+        const body = understood(
+          definitionsAnswer,
+          await request(
+            "/event_definitions/?event_type=event_custom&limit=200",
+          ),
+        );
         return result({
-          definitions: (body.results ?? [])
+          definitions: body.results
             .filter(({ name }) => !name.startsWith("$"))
             .map(({ name, last_seen_at }) => ({
               name,

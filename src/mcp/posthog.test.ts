@@ -286,6 +286,68 @@ describe("the PostHog MCP server", () => {
       expect(fetch).not.toHaveBeenCalled();
     });
   });
+  describe("an answer PostHog's tools can't read", () => {
+    const calls = [
+      ["get-events", {}],
+      ["get-event-definitions", {}],
+      ["check-event-fired", { event: "request_submitted" }],
+    ] as const;
+    const html = "<html><body>Bad gateway page</body></html>";
+
+    it.each(calls)(
+      "%s reports an answer without results as an error",
+      async (name, args) => {
+        answer({});
+
+        const { isError, text } = await call(name, args);
+
+        expect(isError).toBe(true);
+        expect(text).toContain("PostHog's answer wasn't understood");
+        expect(text).not.toMatch(/^No/);
+        expect(text).not.toContain("phx_test");
+      },
+    );
+
+    it.each(calls)(
+      "%s reports an answer that isn't JSON as an error",
+      async (name, args) => {
+        fetch.mockResolvedValueOnce(new Response(html, { status: 200 }));
+
+        const { isError, text } = await call(name, args);
+
+        expect(isError).toBe(true);
+        expect(text).toContain("PostHog's answer wasn't understood");
+        expect(text).not.toContain("Bad gateway");
+        expect(text).not.toContain("phx_test");
+      },
+    );
+
+    it.each(calls)(
+      "%s keeps the whole answer out of its error",
+      async (name, args) => {
+        answer({ results: "secret-body" });
+
+        const { isError, text } = await call(name, args);
+
+        expect(isError).toBe(true);
+        expect(text).toContain("PostHog's answer wasn't understood");
+        expect(text).not.toContain("secret-body");
+      },
+    );
+
+    it("still reads an empty list as no events", async () => {
+      answer({ results: [] });
+      expect((await callJson("get-events")).events).toEqual([]);
+      answer({ results: [] });
+      expect((await callJson("get-event-definitions")).definitions).toEqual([]);
+      answer({ results: [] });
+      const { isError, text } = await call("check-event-fired", {
+        event: "request_submitted",
+      });
+      expect(isError).toBe(false);
+      expect(text).toMatch(/^No: /);
+    });
+  });
 });
 
 describe("apiHost", () => {
