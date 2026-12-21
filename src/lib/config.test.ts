@@ -277,21 +277,21 @@ describe.each([
     expect((await loadConfig())[key]).toEqual([]);
   });
 
-  it("takes emails and @domains, trimmed and lowercased", async () => {
-    vi.stubEnv(name, " Ana@Example.com , @Plank.example ");
+  it("takes emails, trimmed and lowercased", async () => {
+    vi.stubEnv(name, " Ana@Example.com , Bo@Plank.example ");
 
     expect((await loadConfig())[key]).toEqual([
       "ana@example.com",
-      "@plank.example",
+      "bo@plank.example",
     ]);
   });
 
   it("skips the empty entry a trailing or doubled comma leaves", async () => {
-    vi.stubEnv(name, "ana@example.com,, @plank.example,");
+    vi.stubEnv(name, "ana@example.com,, bo@plank.example,");
 
     expect((await loadConfig())[key]).toEqual([
       "ana@example.com",
-      "@plank.example",
+      "bo@plank.example",
     ]);
   });
 
@@ -301,6 +301,35 @@ describe.each([
       vi.stubEnv(name, entry);
 
       await expect(loadConfig()).rejects.toThrow(`Invalid ${name} entry`);
+    },
+  );
+});
+
+describe("config.allowedEmails domains", () => {
+  it("takes @domains beside emails", async () => {
+    vi.stubEnv("AUTH_ALLOWED_EMAILS", " Ana@Example.com , @Plank.example ,");
+
+    expect((await loadConfig()).allowedEmails).toEqual([
+      "ana@example.com",
+      "@plank.example",
+    ]);
+  });
+});
+
+describe("config.adminEmails domains", () => {
+  it.each(["@example.com", "ana@example.com, @Example.com"])(
+    "refuses %s, naming the variable and the entry and asking for emails",
+    async (value) => {
+      vi.stubEnv("ADMIN_EMAILS", value);
+
+      const error = await loadConfig().catch((e: Error) => e);
+
+      expect(error).toBeInstanceOf(Error);
+      const message = (error as Error).message;
+      expect(message).toContain("ADMIN_EMAILS");
+      expect(message).toContain('"@example.com"');
+      expect(message).toContain("emails only");
+      expect(message).not.toContain("or a domain");
     },
   );
 });
