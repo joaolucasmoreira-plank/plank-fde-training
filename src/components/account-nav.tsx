@@ -2,6 +2,7 @@ import { cn } from "cn";
 import Link from "next/link";
 
 import { AccountMenu } from "@/components/account-menu";
+import { SignOutForm } from "@/components/sign-out-form";
 import { buttonVariants } from "@/components/ui/button";
 import { currentUser } from "@/lib/auth";
 import { signOut } from "@/lib/auth-actions";
@@ -60,11 +61,11 @@ export async function AccountNav() {
         Settings
       </Link>
       <div role="separator" className="-mx-1 my-1 h-px bg-border" />
-      <form action={signOut}>
+      <SignOutForm action={signOut} email={user.email}>
         <button type="submit" className={menuItem}>
           Sign out
         </button>
-      </form>
+      </SignOutForm>
     </AccountMenu>
   );
 }
