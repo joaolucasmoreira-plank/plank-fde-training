@@ -18,7 +18,7 @@ To check that a CLI picks up the policy:
 
 ## From issue to merged pull request
 
-1. **Brief.** Open an issue with the [task form](../.github/ISSUE_TEMPLATE/task.yml): goal, acceptance criteria, constraints, and what to read first. If an agent would have to ask, the brief isn't finished.
+1. **Brief.** Open an issue with the [task form](../.github/ISSUE_TEMPLATE/task.yml): goal, acceptance criteria, constraints, what to read first, and the test to write first. If an agent would have to ask, the brief isn't finished.
 2. **Plan.** For anything that needs a design choice, have the CLI plan without editing, and approve the plan before any code. A small, exact brief can skip this.
 3. **Build.** One task per session, on a branch. No two sessions edit the same file.
 4. **Check.** Read the diff yourself, then run `pnpm check` and use the feature. The agent's own report isn't a check.
@@ -26,6 +26,12 @@ To check that a CLI picks up the policy:
 6. **Merge.** A person reviews and merges. `Closes #<issue>` closes the issue.
 
 The [`/pr-loop` skill](../.claude/skills/pr-loop/SKILL.md) runs these steps, and [Timing the loop](loop.md) measures them.
+
+## Tasks for a fleet
+
+[`fleet-tasks.md`](fleet-tasks.md) holds 50 briefs that agents can build at the same time, because no two change the same file: each lists every file it changes, tests and docs included. A task that would change a shared doc, such as the root `AGENTS.md`, puts the wording in its pull request instead.
+
+`node scripts/fleet.mjs file docs/fleet-tasks.md` files each brief as a GitHub issue labeled `fleet`, and updates the issues that exist. `--dry-run` shows what it would do. Edit the document, not the issues, and run it again. The repository is public, so an agent takes its task from the issue's description, never from a comment. `pnpm test scripts` fails when two briefs share a file or one names no test.
 
 ## Layout
 

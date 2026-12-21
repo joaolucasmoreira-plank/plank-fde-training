@@ -31,6 +31,13 @@ body:
     attributes:
       label: Related code and docs
       description: Files, notes in brain/, and other issues to read first.
+  - type: textarea
+    id: test
+    attributes:
+      label: Test
+      description: The test file to write first, and what it asserts for each criterion.
+    validations:
+      required: true
   - type: input
     id: session
     attributes:
