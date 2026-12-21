@@ -109,10 +109,6 @@ export const schema: readonly string[] = [
   // page can say when a report predates an edit (src/lib/reports.ts).
   `alter table reports
     add column if not exists question text not null default ''`,
-  // Findings saved as one JSON string, before saveReport sent them as text,
-  // become the list they encode, so every report reads as an array.
-  `update reports set findings = (findings #>> '{}')::jsonb
-    where jsonb_typeof(findings) = 'string'`,
   // Recordings attached to a request (src/lib/recordings.ts), deleted with
   // it. The video itself is never stored: `scenes` holds the model's note on
   // each frame, `summary` the timeline merged from them, and later questions

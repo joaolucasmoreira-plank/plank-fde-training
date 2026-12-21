@@ -1,7 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { query } from "@/lib/db";
-import { schema } from "@/lib/schema";
 import { createRequest, deleteRequest } from "@/lib/requests/store";
 
 import {
@@ -124,26 +123,6 @@ it("refuses findings that aren't a JSON array", async () => {
       [id, "[]"],
     ),
   ).rejects.toThrow(/check constraint/);
-});
-
-it("repairs findings saved as one JSON string when the schema runs", async () => {
-  const { id } = await createRequest(request);
-  await query("alter table reports drop constraint reports_findings_check");
-  await query(
-    `insert into reports (request_id, question, report, findings, dollars)
-     values ($1, 'Q', 'R', to_jsonb($2::text), 0)`,
-    [id, JSON.stringify([{ text: "A fact.", source: "faq/returns" }])],
-  );
-
-  for (const statement of schema) await query(statement);
-
-  expect((await latestReport(id))?.findings).toEqual([
-    { text: "A fact.", source: "faq/returns" },
-  ]);
-  await query(
-    `alter table reports add constraint reports_findings_check
-       check (jsonb_typeof(findings) = 'array')`,
-  );
 });
 
 describe("reportIsCurrent", () => {
