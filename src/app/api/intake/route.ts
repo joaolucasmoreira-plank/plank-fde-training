@@ -1,3 +1,5 @@
+import { after } from "next/server";
+
 import { requestProperties, track } from "@/lib/analytics";
 import { currentUser } from "@/lib/auth";
 import { chatAvailable, chatModel } from "@/lib/chat";
@@ -82,7 +84,7 @@ export async function POST(request: Request) {
 
   let result;
   try {
-    result = await withTrace({ tenant: "api" }, () =>
+    result = await withTrace({ tenant: "api", keepAlive: after }, () =>
       intake(parsed.data.message, chatModel("small"), request.signal),
     );
   } catch (error) {
