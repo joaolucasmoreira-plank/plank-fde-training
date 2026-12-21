@@ -516,7 +516,13 @@ describe("branchOf", () => {
 });
 
 describe("brief", () => {
-  const options = { branch: "fleet_7_task_7", repo: "me/repo", retry: false };
+  const author = { name: "me", email: "1+me@users.noreply.github.com" };
+  const options = {
+    branch: "fleet_7_task_7",
+    repo: "me/repo",
+    author,
+    retry: false,
+  };
   const local = brief(job(7, { body: "Linear: WB-39\n\n### Goal" }), {
     ...options,
     lane: "local",
@@ -540,6 +546,7 @@ describe("brief", () => {
       "Never name Claude",
       "gh api repos/me/repo/pulls",
       ".github/pull_request_template.md",
+      "`## Brief`, `## Plan`, `## Session` and `## Checks`, in that order, and no other",
       "never a link",
     ]) {
       expect(text).toContain(part);
@@ -562,11 +569,27 @@ describe("brief", () => {
     expect(cloud).toContain("$CLAUDE_CODE_REMOTE_SESSION_ID");
   });
 
+  it("has a cloud agent commit as the person and drop the Generated line", () => {
+    expect(cloud).toContain(
+      'git -c user.name="me" -c user.email="1+me@users.noreply.github.com" commit',
+    );
+    expect(cloud).toContain('If your session added a "Generated" line');
+    expect(local).not.toContain("user.name");
+    expect(local).not.toContain('a "Generated" line');
+  });
+
+  it("has #202 reproduce the race on Postgres first", () => {
+    const race = brief(job(202), { ...options, lane: "local", session: uuid });
+    expect(race).toContain("reproduce the failure the task describes");
+    expect(local).not.toContain("reproduce the failure");
+  });
+
   it("has a cloud retry start from the branch the first agent pushed", () => {
     const cloud = {
       lane: "cloud",
       branch: "fleet_7_x",
       repo: "me/repo",
+      author,
     } as const;
     expect(brief(job(7), { ...cloud, retry: true })).toContain(
       "made from `origin/fleet_7_x` if it exists",

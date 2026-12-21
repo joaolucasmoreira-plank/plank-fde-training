@@ -39,7 +39,7 @@ The [`/pr-loop` skill](../.claude/skills/pr-loop/SKILL.md) runs these steps, and
 
 - **Before the first run:** be on `main`, up to date, since cloud sessions clone the branch you are on. Install the Claude GitHub App on the repository, or cloud sessions can't clone it. Run it as `caffeinate -i node scripts/fleet.mjs …`, so the machine doesn't sleep.
 - **Local agents** each work in a git worktree in `../plank-fde-training-fleet`, with their own dependencies, no API keys and no MCP servers. A log sits beside each worktree, empty until its agent ends. They run on Sonnet 5.5, and check only lint, types and the tests they changed.
-- **Cloud agents** run the full `pnpm check`. Their log is their session's page at claude.ai/code.
+- **Cloud agents** run the full `pnpm check`. Their log is their session's page at claude.ai/code. A cloud session's git names Claude, so their brief has them commit as the GitHub account dispatch runs as, at its no-reply address, and remove the "Generated" line their session adds to the pull request.
 - **Every agent** commits, pushes and opens its pull request without asking. A person merges it. Fleet branches (`fleet_<issue>_<title>`) get no Vercel preview, so check a visible change locally.
 - **State:** GitHub holds it. `.fleet.json` adds only which agent has each task, so don't delete it while agents run. Stop dispatch with Ctrl+C and run it again whenever you like: a task that has an agent never gets a second one. Run one dispatch at a time.
 
