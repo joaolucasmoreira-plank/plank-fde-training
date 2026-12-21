@@ -64,3 +64,13 @@ describe("evaluate", () => {
     expect(evaluate(nested)).toBe(1);
   });
 });
+
+describe("a percentage", () => {
+  it.each(["200 * 15% + 10", "1200 - 10% - 5", "15%", "(15%)", "7 % -3"])(
+    "is refused for %s",
+    (expression) => {
+      expect(() => evaluate(expression)).toThrow(CalculatorError);
+      expect(() => evaluate(expression)).toThrow("0.15");
+    },
+  );
+});
