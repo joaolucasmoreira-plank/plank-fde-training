@@ -232,6 +232,20 @@ describe("POST /api/transcribe", () => {
     });
   });
 
+  it.each([
+    ["ffmpeg can't start", "ffmpeg couldn't run."],
+    ["the conversion runs out of time", "ffmpeg took too long."],
+  ])("answers 503 when %s", async (_, message) => {
+    vi.mocked(transcribe).mockRejectedValue(new TranscriberError(message));
+
+    const response = await upload(clip());
+
+    expect(response.status).toBe(503);
+    expect(UnavailableTranscribeResponse.parse(await response.json())).toEqual({
+      error: "The transcriber didn't answer",
+    });
+  });
+
   it("answers 502 when Cohere's answer isn't a transcript", async () => {
     vi.mocked(transcribe).mockRejectedValue(new BadTranscriptError("no text"));
 
