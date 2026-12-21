@@ -43,14 +43,22 @@ export async function signIn(
   const rawCode = formData.get("code");
   if (rawCode === null) {
     if (emailAllowed(email)) {
-      const { error } = await auth.emailOtp.sendVerificationOtp({
-        email,
-        type: "sign-in",
-      });
       // Logged, but answered like a sent code: a different answer here would
       // tell anyone probing the form that this email is on the list.
-      if (error) {
-        console.error("Neon Auth didn't send a sign-in code:", error.message);
+      try {
+        const { error } = await auth.emailOtp.sendVerificationOtp({
+          email,
+          type: "sign-in",
+        });
+        if (error) {
+          console.error("Neon Auth didn't send a sign-in code:", error.message);
+        }
+      } catch (error) {
+        // Only the error's name: a thrown message could carry the request.
+        console.error(
+          "Neon Auth didn't send a sign-in code:",
+          error instanceof Error ? error.name : "unknown error",
+        );
       }
     }
     return { step: "code", email };
@@ -68,17 +76,28 @@ export async function signIn(
   // No code went out to an email that isn't allowed, so none can work.
   if (!emailAllowed(email)) return wrongCode;
 
-  const { error } = await auth.signIn.emailOtp({ email, otp: code });
-  if (error) {
+  const broken = {
+    step: "code",
+    email,
+    error: "Sign-in isn't working right now. Try again in a minute.",
+  } as const;
+  let failure: { message?: string; status?: number } | null;
+  try {
+    ({ error: failure } = await auth.signIn.emailOtp({ email, otp: code }));
+  } catch (error) {
+    // Only the error's name: a thrown message could carry the request.
+    console.error(
+      "Neon Auth didn't check a sign-in code:",
+      error instanceof Error ? error.name : "unknown error",
+    );
+    return broken;
+  }
+  if (failure) {
     // A 4xx is the code; anything else is Neon Auth failing, and retyping a
     // right code wouldn't help.
-    if (error.status !== undefined && error.status < 500) return wrongCode;
-    console.error("Neon Auth didn't check a sign-in code:", error.message);
-    return {
-      step: "code",
-      email,
-      error: "Sign-in isn't working right now. Try again in a minute.",
-    };
+    if (failure.status !== undefined && failure.status < 500) return wrongCode;
+    console.error("Neon Auth didn't check a sign-in code:", failure.message);
+    return broken;
   }
 
   redirect(safeNext(formData.get("next")));
