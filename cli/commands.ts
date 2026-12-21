@@ -508,12 +508,15 @@ function shown(text: string, length = 200): string {
 // characters, such as escape sequences that clear the screen or fake a prompt,
 // show as \u escapes instead of reaching the terminal. With keepLines, line
 // breaks and tabs stay, for text read as paragraphs, such as a research answer
-// that can quote a web page.
+// that can quote a web page. Characters that reverse the direction of text or
+// break lines in some terminals (U+200E, U+200F, U+202A to U+202E, U+2066 to
+// U+2069, U+2028, U+2029) are escaped too, so an address can't read as another.
+// U+200D stays: joined emoji need it.
 export function printable(text: string, { keepLines = false } = {}): string {
   return text.replace(
     keepLines
-      ? /[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g
-      : /[\u0000-\u001f\u007f-\u009f]/g,
+      ? /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u200e\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069]/g
+      : /[\u0000-\u001f\u007f-\u009f\u200e\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069]/g,
     (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`,
   );
 }
