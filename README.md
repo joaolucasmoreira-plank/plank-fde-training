@@ -139,6 +139,10 @@ Outside Postgres:
 [`docs/architecture.md`](docs/architecture.md) explains how WorkBot fits
 together: what runs, where the state is, which model does what, and why.
 
+[`docs/agentic-development.md`](docs/agentic-development.md) explains how we
+build it with Claude Code, Codex and OpenCode, from a brief to a merged pull
+request.
+
 [`docs/design/brief-b.md`](docs/design/brief-b.md) designs a contract analyzer for
 a law firm from the same parts, with its build plan, costs and pitch. It's a design
 only: nothing in it is built.
