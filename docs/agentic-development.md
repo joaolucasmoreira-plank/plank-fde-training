@@ -40,23 +40,51 @@ The [`/pr-loop` skill](../.claude/skills/pr-loop/SKILL.md) runs these steps, and
 - **Before the first run:** be on `main`, up to date, since cloud sessions clone the branch you are on. Install the Claude GitHub App on the repository, or cloud sessions can't clone it. Run it as `caffeinate -i node scripts/fleet.mjs …`, so the machine doesn't sleep.
 - **Local agents** each work in a git worktree in `../plank-fde-training-fleet`, with their own dependencies, no API keys and no MCP servers. A log sits beside each worktree, empty until its agent ends. They run on Sonnet 5.5, and check only lint, types and the tests they changed.
 - **Cloud agents** run the full `pnpm check`. Their log is their session's page at claude.ai/code. A cloud session's git names Claude, so their brief has them commit as the GitHub account dispatch runs as, at its no-reply address, and remove the "Generated" line their session adds to the pull request.
-- **Every agent** commits, pushes and opens its pull request without asking. A person merges it. Fleet branches (`fleet_<issue>_<title>`) get no Vercel preview, so check a visible change locally.
+- **Every agent** commits, pushes and opens its pull request without asking. The review queue or a person merges it. Fleet branches (`fleet_<issue>_<title>`) get no Vercel preview, so check a visible change locally.
 - **State:** GitHub holds it. `.fleet.json` adds only which agent has each task, so don't delete it while agents run. Stop dispatch with Ctrl+C and run it again whenever you like: a task that has an agent never gets a second one. Run one dispatch at a time.
 
 `node scripts/fleet.mjs status` prints a line per task: its state, lane, minutes and title. The minutes stop when the pull request opens.
 
-| State                      | What it means                                                                |
-| -------------------------- | ---------------------------------------------------------------------------- |
-| `queued`                   | Waiting for a slot                                                           |
-| `running`                  | Its agent is working                                                         |
-| `PR #<n>` and its CI state | Ready for a person when CI has passed                                        |
-| `merged`                   | Done                                                                         |
-| `closed`                   | Its issue was closed without a pull request                                  |
-| `failed`                   | Its local agent ended, or its cloud one ran 60 minutes, with no pull request |
+| State                        | What it means                                                                |
+| ---------------------------- | ---------------------------------------------------------------------------- |
+| `queued`                     | Waiting for a slot                                                           |
+| `running`                    | Its agent is working                                                         |
+| `PR #<n>` and its CI state   | Ready for review when CI has passed                                          |
+| `PR #<n>, approved`          | The next round merges it                                                     |
+| `needs a fix`, `being fixed` | Its one fix session is next, or running                                      |
+| `needs a person`             | The queue can't settle it: the reason is after the title                     |
+| `merged, unchecked`          | In the fleet branch, before its batch was checked                            |
+| `merged`                     | Done                                                                         |
+| `closed`                     | Its issue was closed without a pull request                                  |
+| `failed`                     | Its local agent ended, or its cloud one ran 60 minutes, with no pull request |
 
 - **Retry a task** that failed with `dispatch --local 1 --cloud 0 --retry <issue>`, after reading its log. The retry runs on Opus 5.5, and a local one carries on from what the first agent left. Dispatch also starts any task still queued.
 - **When dispatch stops by itself,** a lane had 3 failures in a row, such as when the plan's usage limit is reached. Fix the cause and run it again.
 - **Clean up** once a pull request is merged: `git worktree remove ../plank-fde-training-fleet/<branch>`, then `git branch -D <branch>`. Git refuses to remove a worktree with unsaved work.
+
+## Reviewing and merging the fleet
+
+`node scripts/fleet.mjs merge --batch 6` reviews up to 6 pull requests and merges the approved ones into `agent_fleet`, the fleet's shared branch, which it creates from `main`. It never merges into `main` or pushes to it. `node scripts/fleet.mjs run --local 6 --cloud 12 --batch 6` does everything: it dispatches, merges and prints the status every 2 minutes until each task is merged or waiting for a person, then prints a report. Run only one of `dispatch`, `merge` and `run` at a time, with `caffeinate -i`.
+
+1. **Review.** A pull request is ready when it's open, its CI passed and its head commit hasn't been reviewed. `/pr-review <n>` runs 4 reviewers on it: `brief-reviewer` compares it with its issue, and the others look for bugs, slow code and security holes. The session can't edit, push or merge, or read a file outside its folder: `scripts/fleet-review-guard.mjs` decides on each command it runs. The queue posts the review as a comment, with its verdict and commit.
+2. **Merge.** **Approve** and **Approve with comments** are squash-merged, only at the commit that was reviewed. A push after the review needs a new one. The branch gets what's new on `main` first. `run` waits for a full batch while other tasks are on their way, so it checks less often.
+3. **Check.** After each batch, the whole branch gets `pnpm check`, without keys, then `pnpm eval --only answer`, which needs a mean of 0.5. The eval is the only step that gets the Anthropic key, and it gets no other. It shows that the chat still answers, not that it's as good as before: a change to a prompt needs the full `pnpm eval`.
+4. **Revert.** A failed check runs once more, with no fix session running. If it fails again, the newest change comes out, then the next, until the check passes, and those that weren't the cause go back in. If it fails with the whole batch out, nothing is reverted and the queue stops.
+5. **Fix.** **Request changes**, a failed CI and a revert each start a fix session on Opus 5.5, on the same branch, with the review or the log as its brief. A task gets one. After a second failure, it waits for a person. Fix sessions run on this machine and count against `--local`, but one always may run.
+
+**What waits for a person,** in `status` and in the report, with the reason. Read the review on the pull request, then do one of these:
+
+- **Push to its branch,** and the queue reviews it again. If its brief was wrong, correct the issue first.
+- **Merge it into `agent_fleet` yourself,** with a squash. The next round checks the branch.
+- **Close its issue,** and the queue leaves it alone.
+
+A review that finds a security hole in code already on `main` says only that a person needs to look, since the repository is public. The details are in `../plank-fde-training-fleet/reviews/<pull request>-<commit>.md`. The log of every check is in `checks` beside it.
+
+**When it stops,** by Ctrl+C or with an error, fix what it says and run it again: it carries on without reviewing or merging anything twice. A review or merge that failed 3 times waits for a person, and gets another chance when you start the queue again. It stops by itself after 3 reviews in a row that couldn't run, such as when the plan's usage limit is reached, and when `agent_fleet` has a commit that came from no pull request.
+
+**What it doesn't guard against:** `pnpm check` runs approved code as you, on this machine, as the local agents do with their own. Its environment has no keys, but the code could still read your files or use your GitHub login.
+
+**At the end,** a person opens one pull request from `agent_fleet` into `main` and merges it with a merge commit, not a squash, so each task keeps its own commit. That merge closes the issues. A task that was reverted and never fixed is closed too, so reopen it: the report names it.
 
 ## Layout
 
