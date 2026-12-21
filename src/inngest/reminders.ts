@@ -49,7 +49,7 @@ export const reminders = inngest.createFunction(
             `${item.id}:remind:${waiting.today}:${admin}`,
           );
         }
-        return true;
+        return config.adminEmails.length > 0;
       });
       if (sent) reminded++;
     }
