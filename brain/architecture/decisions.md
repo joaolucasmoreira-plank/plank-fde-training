@@ -1,0 +1,121 @@
+# Decisions
+
+What we decided while building WorkBot from Day 5 to Day 21, why, and what it would take to go back. Cite one by its number, such as D8.
+
+- A number is never reused, and never changes.
+- A decision is never deleted. When one is reversed, it stays here with "Reversed by D<n>, Day <n>" under its heading, and the new decision gets the next number.
+- "To reverse" starts with how hard it is: easy is a few lines, medium is a ticket or two, hard is a project.
+
+[`docs/architecture.md`](../../docs/architecture.md) shows how the pieces fit together today.
+
+## D1. Postgres holds the app's state
+
+- **Day:** 5
+- **Decision:** Requests, vectors, counters and everything else the server keeps are in one Postgres database: Neon when deployed, or an embedded one when `DATABASE_URL` isn't set.
+- **Why:** One database to run, back up and query. A vector store and Redis would each be another service that can fail. The price: when Postgres is down, everything that needs it stops, and each limited call costs a query.
+- **To reverse:** Hard. The SQL is written by hand for Postgres in every module that stores something, and D9 needs pgvector. Moving only the vectors or the rate limits out is a smaller job: one module each.
+- **Code:** [`src/lib/db.ts`](../../src/lib/db.ts), [`src/lib/schema.ts`](../../src/lib/schema.ts), [`src/lib/rate-limit.ts`](../../src/lib/rate-limit.ts)
+
+## D2. Coding agents read the database through a read-only role
+
+- **Day:** 5
+- **Decision:** The `database` MCP server logs in with its own role, which can only read and can't see people's memories. The server won't start if its role could change anything.
+- **Why:** Agents need real rows to understand a problem, and a mistaken query must not be able to change them. The database enforces it, not the prompt.
+- **To reverse:** Easy to do, risky to live with: grant the role more in the SQL file and remove the server's startup check. Any agent on the team could then change data.
+- **Code:** [`mcp/database-role.sql`](../../mcp/database-role.sql), [`src/mcp/database.ts`](../../src/mcp/database.ts)
+
+## D3. Claude serves the deployed app; Qwen runs only in the terminal
+
+- **Day:** 6
+- **Decision:** The models that chat, read and reason in the deployed app are all Anthropic's, on Haiku unless `CHAT_MODEL` says otherwise. Only transcription (Cohere) and embeddings (Voyage) go elsewhere. Qwen runs through Ollama, for the terminal chat only.
+- **Why:** Ollama runs on our machines, which the deployed app can't reach. Haiku is the default because Sonnet costs 20 times as much. The price: weaker answers on hard questions, and no fallback when Anthropic is down.
+- **To reverse:** Medium. Changing between Claude models is one setting. Another provider needs its models and prices in the list, a key, a check of every prompt with `pnpm eval`, and new handling for the parts that use Anthropic's own features, such as prompt caching.
+- **Code:** [`src/lib/models.ts`](../../src/lib/models.ts), [`src/lib/providers.ts`](../../src/lib/providers.ts), [`src/lib/config.ts`](../../src/lib/config.ts)
+
+## D4. Conversations stay in the browser
+
+- **Day:** 8
+- **Decision:** The web chat keeps its conversations in the browser's `localStorage`, one list per signed-in person. The server stores no transcripts.
+- **Why:** We don't hold what people said in the chat, so there is no transcript to leak or to delete on request. The price: a conversation doesn't follow a person to another device, and support can't read it.
+- **To reverse:** Medium. Add a table and routes to read, write and delete conversations, decide how long to keep them, and tell people before the first one is stored. Old conversations stay in each browser unless the page uploads them.
+- **Code:** [`src/lib/conversations.ts`](../../src/lib/conversations.ts)
+
+## D5. Sign-in with an allowlist guards every request
+
+- **Day:** 8
+- **Decision:** People sign in through Neon Auth, and only emails in `AUTH_ALLOWED_EMAILS` get in. Every page, action and route that reads or changes requests checks it itself.
+- **Why:** The app was open to anyone with the link, and requests hold internal matters. Neon Auth keeps accounts beside the database. Each check sits where the data is read, because a layout doesn't guard what renders under it.
+- **To reverse:** Medium. The checks all go through one module, so another provider changes that module, the sign-in pages and the proxy. Accounts would have to move, and D7 keys memory by their email, so emails must stay the same.
+- **Code:** [`src/lib/auth.ts`](../../src/lib/auth.ts), [`src/proxy.ts`](../../src/proxy.ts)
+
+## D6. Generated screens use only a fixed catalog of components
+
+- **Day:** 9
+- **Decision:** When a model builds a dashboard, form or timeline, it picks from a catalog of our own components and fills in typed props. It never writes HTML or code.
+- **Why:** A model's output is untrusted. With a catalog, anything outside it is refused, and every screen looks like the rest of the app. The price: people can only get what the catalog can draw.
+- **To reverse:** Medium. Adding a component to the catalog is easy and needs no reversal. Letting the model write code would need a sandbox to run it in and a security review.
+- **Code:** [`src/lib/catalog.ts`](../../src/lib/catalog.ts), [`src/lib/generate.ts`](../../src/lib/generate.ts)
+
+## D7. Memory belongs to the signed-in account
+
+- **Day:** 10
+- **Decision:** What WorkBot remembers about a person is filed under their account's email, not under a browser cookie. Someone who isn't signed in gets no memory.
+- **Why:** One person has a different cookie in each browser, and a shared bucket would mix strangers' facts. The account follows the person, who can see and delete all of it.
+- **To reverse:** Medium. The key is chosen in one place, but the rows already saved hold emails. They would need moving to the new key, or deleting.
+- **Code:** [`src/lib/asker.ts`](../../src/lib/asker.ts), [`src/lib/memory.ts`](../../src/lib/memory.ts)
+
+## D8. Our own agent loop, with step, dollar and time limits
+
+- **Day:** 11
+- **Decision:** Agents in the deployed app run on our own loop, which stops at a number of steps, an amount of dollars or a length of time, whichever comes first.
+- **Why:** An agent that doesn't stop costs money without limit, and we wanted to stop on dollars as well as steps. The price: we maintain the loop. The terminal's reply pipeline, from Day 12, is the exception: it uses the Claude Agent SDK.
+- **To reverse:** Medium. One agent uses the loop, the research analyst with its specialists. Moving it to a framework means rebuilding the three limits and the cost count there, then running the live tests again.
+- **Code:** [`src/lib/agent.ts`](../../src/lib/agent.ts), [`src/lib/investigate.ts`](../../src/lib/investigate.ts), [`src/lib/reply.ts`](../../src/lib/reply.ts)
+
+## D9. Knowledge is Markdown in git, searched with pgvector
+
+- **Day:** 13
+- **Decision:** The knowledge base is a folder of Markdown files, indexed into Postgres. Models explore it with 4 tools: `find`, `ls`, `cat` and `grep`. The web chat sees only the FAQ and the policies.
+- **Why:** A change to a document is reviewed like code, and a test checks each one. The sections are limited in the tools, so no prompt can talk the chat into reading the rest. The price: an edit needs a pull request, and the index must be rebuilt after it.
+- **To reverse:** Medium. Moving to a document system means replacing the module that reads the folder and finding another home for the checks. Changing the embedding model means indexing everything again. Opening more sections to the chat is one line, but read them first for anything a customer mustn't see.
+- **Code:** [`src/lib/knowledge.ts`](../../src/lib/knowledge.ts), [`src/lib/knowledge-tools.ts`](../../src/lib/knowledge-tools.ts), [`src/lib/embeddings.ts`](../../src/lib/embeddings.ts)
+
+## D10. The browser agent runs only locally, within set bounds
+
+- **Day:** 14
+- **Decision:** Agents can drive the Chrome installed on our own machines, from the terminal. Every request it makes must go to the site it started on or to a public address. The deployed app never starts a browser.
+- **Why:** A web page is untrusted, and text on it can tell the model to open a private address. The bounds block that. Running locally keeps the risk, and a browser's weight, out of production.
+- **To reverse:** Hard. Production would need a browser service, limits on who can start one and what it costs, and a new review of the bounds, since the private network there is different.
+- **Code:** [`src/lib/browser-agent.ts`](../../src/lib/browser-agent.ts), [`src/lib/bounds.ts`](../../src/lib/bounds.ts)
+
+## D11. A person reviews inbox documents WorkBot is unsure of
+
+- **Day:** 17
+- **Decision:** WorkBot scores each field it reads from 0 to 1. In the admin inbox, a document with any field under 0.7 waits for an admin, for up to 3 days. The scores came on Day 17 and the wait on Day 18.
+- **Why:** A wrong amount on an invoice costs more than a short delay. Asking about every document would remove the point of reading them. The price: up to 3 days' delay. Documents sent from the new-request page skip the wait: they are filed at once, with a Check badge on the doubtful fields.
+- **To reverse:** Easy. The threshold and the wait are one constant each. To file everything, remove the review step from the workflow. Run `pnpm extract:eval` before lowering the threshold.
+- **Code:** [`src/lib/extract.ts`](../../src/lib/extract.ts), [`src/inngest/document-approval.ts`](../../src/inngest/document-approval.ts)
+
+## D12. Long jobs run on Inngest
+
+- **Day:** 18
+- **Decision:** Document approval, reminders and the hourly watch are durable workflows on Inngest. Each step's result is saved, and a failed step is retried.
+- **Why:** A review can take days, and no request can stay open that long. Inngest waits without a running server and carries on after a restart. The price: one more service, with no fallback when it is down.
+- **To reverse:** Medium. The 3 workflows would be rewritten for another engine. Their state is in our own tables, so nothing is lost, but runs that are waiting must finish or be started again.
+- **Code:** [`src/inngest/client.ts`](../../src/inngest/client.ts), [`src/inngest/functions.ts`](../../src/inngest/functions.ts), [`src/lib/inbox.ts`](../../src/lib/inbox.ts)
+
+## D13. Traces never hold what was asked or answered
+
+- **Day:** 19
+- **Decision:** Every traced model call saves who it was for, its prompt version, tokens, dollars, time and how it ended. It never saves the text.
+- **Why:** People write private things to WorkBot, and cost and errors can be watched without them. The price: a bad answer can't be replayed.
+- **To reverse:** Easy to build, hard to undo. Adding the text is a column and a few lines, but it needs a limit on how long we keep it and on who can read it, and it would undercut D4.
+- **Code:** [`src/lib/tracing.ts`](../../src/lib/tracing.ts)
+
+## D14. The web chat's prompt versions live in the database
+
+- **Day:** 19
+- **Decision:** The web chat's system prompt is a numbered version in the `prompts` table, each with a share of traffic. An admin changes the split without a deploy. The other prompts stay in the code.
+- **Why:** A bad prompt can be rolled back from the next message, and a new one tried on a few people first. The price: the live prompt isn't in git, and the chat can't answer when it can't read the table.
+- **To reverse:** Easy. Copy the live version's text into the code, and have the chat use the code's prompt as the terminal does. The split and the comparison by version would be lost.
+- **Code:** [`src/lib/prompts.ts`](../../src/lib/prompts.ts), [`src/lib/system-prompt.ts`](../../src/lib/system-prompt.ts)

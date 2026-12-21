@@ -32,6 +32,15 @@ In this project, the tasks are divided in days specified at the FDE course websi
 - Validate at every boundary (requests, model output, files, the database). Fail loudly; don't salvage malformed input.
 - Type things so that invalid states can't be written, or are rejected when parsed.
 
+## Company brain
+
+`brain/` holds short, reviewed notes on the product, our decisions, the customer and our style, for the people and agents who build WorkBot.
+
+- Before you work, read the index, `brain/README.md`, then the notes your task touches.
+- Cite the note you relied on in your spec, pull request or answer, and a decision by its number, such as "`brain/architecture/decisions.md`, D8".
+- When a note and the code disagree, trust the code, and say so, so the note gets fixed.
+- It isn't the knowledge base. `content/knowledge/` holds the customer's documents, which WorkBot's assistant answers from. The assistant never reads the brain, so nothing in `src/` or `cli/` may.
+
 ## Where each CLI reads the policy
 
 Claude Code, Codex and OpenCode follow the same rules. The `AGENTS.md` files, here and in the folders, are the only place to write them, and `.claude/skills` is the only place for skills. The rest points there:
@@ -96,7 +105,7 @@ Some folders have their own `AGENTS.md` with the rules for working there. Read i
 
 ## Architecture
 
-How the pieces connect. Solid arrows run on Vercel; the dotted Qwen path and everything under "Local machine only" never run in the deployed app. Every channel that files a request (form, chat, voice, documents) goes through `intake.ts`. Update this diagram when a change adds or removes a route, a module in `src/lib` that others depend on, a table or an external service. [`docs/architecture.md`](docs/architecture.md) is the short version for people, with the reasons behind each choice: update both when a change affects them.
+How the pieces connect. Solid arrows run on Vercel; the dotted Qwen path and everything under "Local machine only" never run in the deployed app. A voice call and `POST /api/intake` file a request through `intake.ts`, where a model picks its team, priority and title; the form and `POST /api/requests` save what the person chose, a document is filed by `documents.ts`, and the chat files none. Update this diagram when a change adds or removes a route, a module in `src/lib` that others depend on, a table or an external service. [`docs/architecture.md`](docs/architecture.md) is the short version for people, with the reasons behind each choice: update both when a change affects them.
 
 ```mermaid
 flowchart TB
@@ -200,11 +209,10 @@ flowchart TB
   RChat --> Chat --> Tools --> Knowledge
   Chat --> Providers
   RIntake --> Intake
-  RReq --> Intake
-  ACrud --> Intake
+  RReq --> Neon
+  ACrud --> Neon
   RDocs --> Docs
   ADoc --> Docs
-  Docs --> Intake
   RVoice --> Voice --> Intake
   RTrans --> Transcribe --> Cohere
   AInv --> Investigate --> Research --> Web
@@ -290,7 +298,8 @@ Every change must follow these rules.
 - `src/inngest/`: the Inngest client, its events and the functions `/api/inngest` serves.
 - `src/mcp/`: MCP servers, each a function that takes its dependencies (such as a `query` function) and returns the server, so tests can run it in process. Node also runs these files directly, so they import packages and relative paths only, never `@/`.
 - `cli/`: terminal programs run with Node (`pnpm chat`, `pnpm knowledge:index`), each a thin loop over plain functions that tests can call. Like `src/mcp/`, they import relative paths only, never `@/`.
-- `scripts/`: the sync of OpenCode's commands and the test that keeps the CLIs' configs in step.
+- `scripts/`: the sync of OpenCode's commands, the test that keeps the CLIs' configs in step and the test of the company brain.
+- `brain/`: the company brain, notes for the people and agents who build WorkBot. No app or terminal code reads it.
 - `mcp/`: the entry points `.mcp.json` starts. Each one connects to the real service and serves a server from `src/mcp/` on stdio. The SQL that sets up their database roles sits next to them.
 
 ### Server Components by default
