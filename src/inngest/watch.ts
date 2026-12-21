@@ -2,7 +2,7 @@ import { cron } from "inngest";
 
 import { config } from "@/lib/config";
 import { notify } from "@/lib/notify";
-import { traceSummary } from "@/lib/tracing";
+import { traceTotals } from "@/lib/tracing";
 
 import { inngest } from "./client";
 
@@ -22,17 +22,14 @@ export const watch = inngest.createFunction(
     // The time is read inside a step, so a retried run keeps the hour it found.
     const found = await step.run("read-traces", async () => {
       const now = new Date().toISOString();
-      const [hour, day] = await Promise.all([
-        traceSummary(1),
-        traceSummary(24),
-      ]);
+      const totals = await traceTotals();
       return {
         hour: now.slice(0, 13),
         day: now.slice(0, 10),
-        calls: hour.calls,
-        errors: hour.errors,
+        calls: totals.calls,
+        errors: totals.errors,
         // A sum of floats can land just above the limit it equals.
-        dollars: Number(day.dollars.toFixed(6)),
+        dollars: Number(totals.dollars.toFixed(6)),
       };
     });
 

@@ -333,13 +333,16 @@ const percentile = (share: number) =>
 const spend = `count(*)::int as calls,
   coalesce(sum(dollars), 0)::float8 as dollars`;
 
+// A stopped call is `ok`, so it counts as a call and never as a failure.
+const failed = "not ok";
+
 /** What the model calls of the last `hours` cost, how long they took and how many failed. */
 export async function traceSummary(hours: number): Promise<TraceSummary> {
   const recent = `from traces
     where created_at > now() - make_interval(hours => $1::int)`;
   const [[totals], tenants, prompts, latest] = await Promise.all([
     query(
-      `select ${spend}, (count(*) filter (where not ok))::int as errors,
+      `select ${spend}, (count(*) filter (where ${failed}))::int as errors,
          coalesce(sum(cached), 0)::float8 as cached,
          ${percentile(0.5)} as p50, ${percentile(0.95)} as p95
        ${recent}`,
@@ -366,4 +369,19 @@ export async function traceSummary(hours: number): Promise<TraceSummary> {
     ),
   ]);
   return TraceSummary.parse({ ...totals, tenants, prompts, latest });
+}
+
+/** What the hourly watch compares: the last hour's calls and failures, and the last 24 hours' dollars. */
+export async function traceTotals() {
+  const [row] = await query(
+    `select
+       (count(*) filter (where created_at > now() - interval '1 hour'))::int as calls,
+       (count(*) filter (where ${failed} and created_at > now() - interval '1 hour'))::int as errors,
+       coalesce(sum(dollars), 0)::float8 as dollars
+     from traces
+     where created_at > now() - interval '24 hours'`,
+  );
+  return z
+    .object({ calls: z.number(), errors: z.number(), dollars: z.number() })
+    .parse(row);
 }

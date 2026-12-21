@@ -5,7 +5,13 @@ import { z } from "zod";
 
 import * as db from "./db.ts";
 import { query } from "./db.ts";
-import { recordTrace, traced, traceSummary, withTrace } from "./tracing.ts";
+import {
+  recordTrace,
+  traced,
+  traceSummary,
+  traceTotals,
+  withTrace,
+} from "./tracing.ts";
 
 type Options = NonNullable<
   ConstructorParameters<typeof MockLanguageModelV4>[0]
@@ -438,5 +444,29 @@ describe("traceSummary", () => {
     expect(summary.calls).toBe(21);
     expect(summary.latest).toHaveLength(20);
     expect(summary.latest[0].ms).toBe(22);
+  });
+});
+
+describe("traceTotals", () => {
+  const trace = { ...chat, model: "claude-haiku-5-5", ms: 1 };
+
+  it("counts the last hour's calls and failures and the last 24 hours' dollars", async () => {
+    await recordTrace({ ...trace, dollars: 0.5 });
+    await recordTrace({ ...trace, error: new Error("overloaded") });
+    await recordTrace({ ...trace, stopped: true });
+    await recordTrace({ ...trace, dollars: 1, error: new Error("late") });
+    await query(
+      "update traces set created_at = now() - interval '2 hours' where dollars = 1",
+    );
+    await recordTrace({ ...trace, dollars: 7 });
+    await query(
+      "update traces set created_at = now() - interval '25 hours' where dollars = 7",
+    );
+
+    const totals = await traceTotals();
+
+    expect(totals).toMatchObject({ calls: 3, errors: 1 });
+    expect(totals.dollars).toBeCloseTo(1.5, 10);
+    expect((await traceSummary(24)).dollars).toBeCloseTo(totals.dollars, 10);
   });
 });

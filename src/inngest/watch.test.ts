@@ -1,6 +1,7 @@
 import { InngestTestEngine } from "@inngest/test";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import * as db from "@/lib/db";
 import { query } from "@/lib/db";
 import { listNotifications } from "@/lib/notify";
 
@@ -92,6 +93,18 @@ describe("watch", () => {
     expect(error).toBeUndefined();
     expect(result).toEqual({ failing: false, overspent: false });
     expect(await listNotifications()).toEqual([]);
+  });
+
+  it("reads the traces in at most 2 queries", async () => {
+    await traces(3, { dollars: 1 });
+    const spy = vi.spyOn(db, "query");
+
+    await run();
+
+    const reads = spy.mock.calls.filter(([sql]) => /\btraces\b/.test(sql));
+    spy.mockRestore();
+    expect(reads.length).toBeGreaterThan(0);
+    expect(reads.length).toBeLessThanOrEqual(2);
   });
 
   it("says how far over the limit, to the fraction of a cent", async () => {
