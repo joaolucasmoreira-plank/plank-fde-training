@@ -51,6 +51,20 @@ const parallelCalls = 3;
 /** How long one model call may take, in milliseconds. */
 const modelTimeoutMs = 120_000;
 
+/**
+ * How long reading a recording may take from a request's page
+ * (src/lib/requests/actions.ts), ffmpeg and every model call together, in
+ * milliseconds: under the page's maxDuration of 300 seconds, with time left
+ * to save what it read.
+ */
+export const pageRecordingTime = 240_000;
+
+/** Fires at a model call's own time limit, or when `signal` does, if sooner. */
+function callSignal(signal?: AbortSignal): AbortSignal {
+  const timeout = AbortSignal.timeout(modelTimeoutMs);
+  return signal ? AbortSignal.any([signal, timeout]) : timeout;
+}
+
 /** A time in the recording as m:ss. */
 export function clock(seconds: number): string {
   const whole = Math.floor(seconds);
@@ -63,17 +77,26 @@ export function clock(seconds: number): string {
  */
 export const ffmpeg: string = bundledFfmpeg ?? "ffmpeg";
 
-/** Runs ffmpeg to the end, giving its stdout and stderr, or throws its error. */
+/**
+ * Runs ffmpeg to the end, giving its stdout and stderr, or throws its error.
+ * When `signal` fires, ffmpeg is killed, and this throws the signal's reason
+ * once it has exited.
+ */
 export function runFfmpeg(
   args: string[],
+  signal?: AbortSignal,
 ): Promise<{ out: Buffer; err: string }> {
   return new Promise((resolve, reject) => {
+    signal?.throwIfAborted();
     // The binary ships with the request page and /api/transcribe through
     // next.config.ts's outputFileTracingIncludes, so the build needn't trace
     // this call.
     const child = spawn(/*turbopackIgnore: true*/ ffmpeg, args, {
       stdio: ["ignore", "pipe", "pipe"],
     });
+    // SIGKILL, since a busy ffmpeg can be slow to heed SIGTERM.
+    const kill = () => child.kill("SIGKILL");
+    signal?.addEventListener("abort", kill, { once: true });
     const out: Buffer[] = [];
     let err = "";
     child.stdout.on("data", (chunk: Buffer) => out.push(chunk));
@@ -88,7 +111,9 @@ export function runFfmpeg(
       ),
     );
     child.on("close", (code) => {
+      signal?.removeEventListener("abort", kill);
       if (code === 0) return resolve({ out: Buffer.concat(out), err });
+      if (signal?.aborted) return reject(signal.reason);
       const last = err.trim().split("\n").at(-1);
       reject(new Error(last || `ffmpeg exited with code ${code}.`));
     });
@@ -151,28 +176,35 @@ async function mustBeFile(file: string) {
  */
 export async function extractFrames(
   file: string,
-  { every = defaultEvery, limit = maxFrames } = {},
+  {
+    every = defaultEvery,
+    limit = maxFrames,
+    signal,
+  }: { every?: number; limit?: number; signal?: AbortSignal } = {},
 ): Promise<Frame[]> {
   await mustBeFile(file);
-  const { out: stream } = await runFfmpeg([
-    "-nostdin",
-    "-v",
-    "error",
-    ...localOnly,
-    "-i",
-    file,
-    "-vf",
-    // round=up takes the first picture at or after each time, so the frame
-    // said to be at 0:02 is the one shown at 0:02, not the nearest one.
-    `fps=1/${every}:round=up,scale=w='min(${maxFrameWidth},iw)':h=-2`,
-    "-frames:v",
-    String(limit),
-    "-f",
-    "image2pipe",
-    "-c:v",
-    "png",
-    "pipe:1",
-  ]);
+  const { out: stream } = await runFfmpeg(
+    [
+      "-nostdin",
+      "-v",
+      "error",
+      ...localOnly,
+      "-i",
+      file,
+      "-vf",
+      // round=up takes the first picture at or after each time, so the frame
+      // said to be at 0:02 is the one shown at 0:02, not the nearest one.
+      `fps=1/${every}:round=up,scale=w='min(${maxFrameWidth},iw)':h=-2`,
+      "-frames:v",
+      String(limit),
+      "-f",
+      "image2pipe",
+      "-c:v",
+      "png",
+      "pipe:1",
+    ],
+    signal,
+  );
   const frames = splitPngs(stream).map((png, i) => ({ at: i * every, png }));
   if (frames.length === 0) throw new Error(`${file} has no frames.`);
   return frames;
@@ -184,23 +216,29 @@ export async function extractFrames(
  * last frame, which ffmpeg reports after copying the video stream through,
  * without decoding it, so it's quick. Null when neither says.
  */
-export async function duration(file: string): Promise<number | null> {
+export async function duration(
+  file: string,
+  { signal }: { signal?: AbortSignal } = {},
+): Promise<number | null> {
   await mustBeFile(file);
-  const { err } = await runFfmpeg([
-    "-nostdin",
-    "-hide_banner",
-    ...localOnly,
-    "-i",
-    file,
-    "-map",
-    "0:v:0",
-    "-c",
-    "copy",
-    "-stats",
-    "-f",
-    "null",
-    "-",
-  ]);
+  const { err } = await runFfmpeg(
+    [
+      "-nostdin",
+      "-hide_banner",
+      ...localOnly,
+      "-i",
+      file,
+      "-map",
+      "0:v:0",
+      "-c",
+      "copy",
+      "-stats",
+      "-f",
+      "null",
+      "-",
+    ],
+    signal,
+  );
   // The input's own line, indented 2 spaces: metadata values sit deeper,
   // so a title that reads "Duration: …" can't stand in for it.
   const line = /^  Duration: ([^,]+),/m.exec(err)?.[1];
@@ -278,13 +316,16 @@ const describeInstructions = `You describe frames from a screen or phone recordi
 /**
  * One note per frame, `batch` frames per model call, each frame after a
  * text part with its time, 3 calls at a time. A call that answers with a
- * note missing, extra or at another time throws.
+ * note missing, extra or at another time throws, and so does `signal` firing.
  */
 export async function describeFrames(
   frames: Frame[],
   model: LanguageModel,
   spent: Usage[],
-  { batch = defaultBatch } = {},
+  {
+    batch = defaultBatch,
+    signal,
+  }: { batch?: number; signal?: AbortSignal } = {},
 ): Promise<Scene[]> {
   const groups: Frame[][] = [];
   for (let i = 0; i < frames.length; i += batch) {
@@ -294,7 +335,7 @@ export async function describeFrames(
   for (let i = 0; i < groups.length; i += parallelCalls) {
     const wave = groups.slice(i, i + parallelCalls);
     for (const notes of await Promise.all(
-      wave.map((group) => describeGroup(group, model, spent)),
+      wave.map((group) => describeGroup(group, model, spent, signal)),
     )) {
       scenes.push(...notes);
     }
@@ -307,6 +348,7 @@ async function describeGroup(
   group: Frame[],
   model: LanguageModel,
   spent: Usage[],
+  signal?: AbortSignal,
 ): Promise<Scene[]> {
   const answer = await counted(
     spent,
@@ -332,7 +374,7 @@ async function describeGroup(
         ],
         output: Output.object({ schema: Notes }),
         maxOutputTokens: 300 * group.length,
-        abortSignal: AbortSignal.timeout(modelTimeoutMs),
+        abortSignal: callSignal(signal),
       }),
     ),
   );
@@ -379,6 +421,7 @@ export async function summarize(
   scenes: Scene[],
   model: LanguageModel,
   spent: Usage[],
+  { signal }: { signal?: AbortSignal } = {},
 ): Promise<Span[]> {
   const answer = await counted(
     spent,
@@ -391,7 +434,7 @@ export async function summarize(
           prompt: noteLines(scenes),
           output: Output.object({ schema: Timeline }),
           maxOutputTokens: 4_000,
-          abortSignal: AbortSignal.timeout(modelTimeoutMs),
+          abortSignal: callSignal(signal),
         }),
     ),
   );
@@ -438,7 +481,7 @@ export async function askRecording(
         instructions: askInstructions,
         prompt: `Notes:\n${noteLines(scenes)}\n${stopNote(scenes)}\nQuestion: ${question}`,
         maxOutputTokens: 1_000,
-        abortSignal: AbortSignal.timeout(modelTimeoutMs),
+        abortSignal: callSignal(),
       }),
     ),
   );

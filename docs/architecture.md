@@ -131,7 +131,7 @@ A document sent through the new-request page or `POST /api/documents` skips the 
 
 **What exists**
 
-- **Limits.** Per person: 20 chat and voice turns every 5 minutes; every 10 minutes, 10 new requests, 20 generated dashboards, 30 voice clips, 5 investigations and 5 recordings. Agents also stop on steps, and some on dollars and time.
+- **Limits.** Per person: 20 chat and voice turns every 5 minutes; every 10 minutes, 10 new requests, 20 generated dashboards, 30 voice clips, 5 investigations and 5 recordings. Agents also stop on steps, and some on dollars and time. Reading a recording stops at 240 seconds.
 - **Retries.** The app's model calls retry twice, and intake and voice once. Extraction gets 3 tries to fit its schema. Each workflow step retries 3 times; then a document not yet stored, rejected or expired is marked `failed`.
 - **Guards.** Every page and route that reads or changes requests checks sign-in. `read_url` opens only public addresses, and in the chat only links from the conversation. Keys on messages and one run per item stop duplicates.
 - **Alerts.** An hourly check messages operations if over 10% of the hour's calls failed, out of at least 10, or if 24 hours' spend passed $5 (`ALERT_DAILY_DOLLARS`): at most one failure alert an hour and one spend alert a day.

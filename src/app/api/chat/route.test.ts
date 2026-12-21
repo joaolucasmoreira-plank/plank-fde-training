@@ -289,6 +289,40 @@ describe("/api/chat", () => {
     ]);
   });
 
+  it.each([
+    { type: "data-note", data: "A note" },
+    { type: "text", text: " \t\n " },
+  ])("POST rejects blank turns ($type) before quota", async (part) => {
+    vi.mocked(takeRateLimit).mockClear();
+    const response = await post({
+      ...valid,
+      messages: [...valid.messages, { id: "m2", role: "user", parts: [part] }],
+    });
+
+    expect(await issues(response)).toEqual([
+      {
+        path: ["messages", 1, "parts"],
+        message: "The last message must include text",
+      },
+    ]);
+    expect(takeRateLimit).not.toHaveBeenCalled();
+    expect(anthropic.modelIds).toEqual([]);
+  });
+
+  it("POST answers text alongside data even when an earlier message has no text", async () => {
+    const data = { type: "data-note", data: "A note" };
+    const response = await post({
+      ...valid,
+      messages: [
+        { id: "m1", role: "assistant", parts: [data] },
+        { id: "m2", role: "user", parts: [data, ...valid.messages[0].parts] },
+      ],
+    });
+
+    expect(response.status).toBe(200);
+    expect(await response.text()).toContain("It's 42.");
+  });
+
   it("POST answers 400 to a tool part in the wrong shape, naming the field", async () => {
     const response = await post({
       id: "chat-1",

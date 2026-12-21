@@ -1,0 +1,38 @@
+name: Task
+description: A brief that a person or an agent can work from without asking
+body:
+  - type: markdown
+    attributes:
+      value: This repository is public. Leave out secrets, personal data and links to session transcripts.
+  - type: textarea
+    id: goal
+    attributes:
+      label: Goal
+      description: What is wrong or missing today, and what is true once this is done. Say why, not how.
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance-criteria
+    attributes:
+      label: Acceptance criteria
+      description: One per line, each something a test, the preview or production can show.
+      placeholder: |
+        - [ ] …;
+        - [ ] …
+    validations:
+      required: true
+  - type: textarea
+    id: constraints
+    attributes:
+      label: Constraints
+      description: What must not change, what is out of scope, and any limit to respect.
+  - type: textarea
+    id: related
+    attributes:
+      label: Related code and docs
+      description: Files, notes in brain/, and other issues to read first.
+  - type: input
+    id: session
+    attributes:
+      label: Session
+      description: The CLI and session ID that found or drafted this, if one did. Never a transcript.

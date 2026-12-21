@@ -14,6 +14,7 @@ import {
   ffmpeg,
   extractFrames,
   readUpTo,
+  runFfmpeg,
   splitPngs,
   summarize,
   type Frame,
@@ -161,6 +162,26 @@ describe("extractFrames", () => {
   });
 });
 
+describe("runFfmpeg", () => {
+  // A test pattern with no end: ffmpeg runs until it's killed.
+  const endless = "-v error -f lavfi -i testsrc -f null -".split(" ");
+  const reason = new DOMException("Too long", "TimeoutError");
+
+  it("kills ffmpeg when the signal fires, and throws its reason", async () => {
+    const stop = new AbortController();
+    setTimeout(() => stop.abort(reason), 200);
+
+    // It settles only once ffmpeg has exited, which it never does by itself.
+    await expect(runFfmpeg(endless, stop.signal)).rejects.toBe(reason);
+  });
+
+  it("throws the reason of a signal that has already fired", async () => {
+    await expect(runFfmpeg(endless, AbortSignal.abort(reason))).rejects.toBe(
+      reason,
+    );
+  });
+});
+
 describe("splitPngs", () => {
   it("throws on bytes that aren't a whole PNG", () => {
     expect(() => splitPngs(Buffer.from("not a png"))).toThrow(/isn't a PNG/);
@@ -216,6 +237,27 @@ function scripted(answers: unknown[]) {
         },
         warnings: [],
       };
+    },
+  });
+}
+
+/**
+ * A model whose calls after the first `answered` never answer: like a real
+ * request, each ends only when its signal fires. `onSilence` runs at each.
+ */
+function silentAfter(answered: unknown[], onSilence: () => void) {
+  const answering = scripted(answered);
+  let calls = 0;
+  return new MockLanguageModelV4({
+    doGenerate: async (options) => {
+      if (calls++ < answered.length) return answering.doGenerate(options);
+      return new Promise((_, reject) => {
+        const { abortSignal } = options;
+        abortSignal?.addEventListener("abort", () =>
+          reject(abortSignal.reason),
+        );
+        onSilence();
+      });
     },
   });
 }
@@ -310,6 +352,24 @@ describe("describeFrames", () => {
     expect(scenes).toEqual(notesFor([0, 2, 4, 6, 8, 10, 12]).notes);
   });
 
+  it("stops a model that never answers when the signal fires, counting the calls that did", async () => {
+    const stop = new AbortController();
+    // The first wave of 3 answers, the second goes silent, and the 7th
+    // frame's call never starts.
+    const model = silentAfter(
+      [notesFor([0]), notesFor([2]), notesFor([4])],
+      () => setTimeout(() => stop.abort(), 10),
+    );
+    const spent: Usage[] = [];
+
+    await expect(
+      describeFrames(frames, model, spent, { batch: 1, signal: stop.signal }),
+    ).rejects.toThrow();
+
+    expect(model.doGenerateCalls).toHaveLength(6);
+    expect(spent).toHaveLength(3);
+  });
+
   it("sends 8 frames a call by default", async () => {
     const model = scripted([notesFor([0, 2, 4, 6, 8, 10, 12])]);
 
@@ -350,6 +410,17 @@ describe("summarize", () => {
     const timeline = await summarize(scenes, model, []);
 
     expect(timeline).toEqual(spans);
+  });
+
+  it("stops a model that never answers when the signal fires", async () => {
+    const stop = new AbortController();
+    const model = silentAfter([], () => stop.abort());
+
+    await expect(
+      summarize(scenes, model, [], { signal: stop.signal }),
+    ).rejects.toThrow();
+
+    expect(model.doGenerateCalls).toHaveLength(1);
   });
 
   it.each([

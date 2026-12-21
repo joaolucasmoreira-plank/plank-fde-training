@@ -9,7 +9,7 @@ Ship this: `$ARGUMENTS`
 
 If nothing was given, ask for a ticket ID or a description and stop.
 
-The user approves every commit, push and pull request, and merges every PR. Never add yourself as a commit author or co-author, and never add a `Co-Authored-By` trailer or Claude attribution to a commit or PR.
+The user approves every commit, push and pull request, and merges every PR. Never add yourself as a commit author or co-author, and never add a `Co-Authored-By` trailer or Claude attribution to a commit or PR. The PR's Session section is the one place that names the CLI.
 
 ## 1. Pick the Linear ticket
 
@@ -77,11 +77,11 @@ After the user approves:
 2. Run `git push -u origin <branch>`.
 3. Run `gh pr create --fill`. Its title and description come from the commit.
    Then set the title to the ticket's ID and name, as `WB-<n>: <ticket title>` (for example `WB-22: Anthropic model provider`), with `gh pr edit <n> --title`. Without a ticket, keep the commit's title.
-4. Write the description in a `mktemp` file and set it with `gh pr edit <n> --body-file <file>`. Use this shape, as PRs #45 and #47 do:
-   - `Closes WB-<n>.` on the first line, so Linear links the PR to the ticket. If the ticket links a GitHub issue, add it on the same line (`Closes WB-<n>. Closes #<issue>.`), so merging the PR closes the issue too.
-   - **## What**: what the change does, as bullets that each start with the piece in bold and name its files.
-   - **## Tests**: the tests added or changed and what each checks, and that `pnpm check` passes from a clean state, with the test count.
-   - **## How to check**: what the reviewer does to see it working. For a screen, the direct preview links, built as `https://plank-fde-training-git-<branch without underscores>-plank-fde-training.vercel.app/<path>`, and what to see at desktop and phone widths. With nothing visible, the commands to run locally and what they print, and say there's no UI change.
+4. Write the description in a `mktemp` file and set it with `gh pr edit <n> --body-file <file>`. Use the sections of `.github/pull_request_template.md`, in its order:
+   - **## Brief**: starts with `Closes WB-<n>.`, so Linear links the PR to the ticket. If the ticket links a GitHub issue, add it on the same line (`Closes WB-<n>. Closes #<issue>.`), so merging the PR closes the issue too. Then the goal, the acceptance criteria and the constraints, as approved in the spec.
+   - **## Plan**: what the change does, as bullets that each start with the piece in bold and name its files.
+   - **## Session**: a line for each session that produced the work, with the CLI's name and session ID only, such as `Claude Code: <session ID>`. In Claude Code the ID is `$CLAUDE_CODE_SESSION_ID`. Never link or paste a transcript, since the repository is public.
+   - **## Checks**: the tests added or changed and what each checks, and that `pnpm check` passes from a clean state, with the test count. Then **How to check**: what the reviewer does to see it working. For a screen, the direct preview links, built as `https://plank-fde-training-git-<branch without underscores>-plank-fde-training.vercel.app/<path>`, and what to see at desktop and phone widths. With nothing visible, the commands to run locally and what they print, and say there's no UI change.
 5. Run the Codex plugin's review of the branch against `main`. It's the same review as `/codex:review`:
 
    ```
