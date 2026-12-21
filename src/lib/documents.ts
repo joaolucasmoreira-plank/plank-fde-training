@@ -230,6 +230,29 @@ const columns = `id, request_id as "requestId", kind, name, data, confidence, re
 /** What ingest filed: the request, and the document it was read from. */
 export type Ingested = { request: WorkRequest; document: StoredDocument };
 
+/** A NUL, or half of a surrogate pair: Postgres refuses both in `jsonb` and `text`. */
+const refused =
+  /\0|[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
+
+/**
+ * The value with the characters Postgres refuses removed from every string,
+ * and every key, in it. Nothing else changes, so a record that doesn't fit
+ * its schema still fails.
+ */
+export function stripRefused<T>(value: T): T {
+  if (typeof value === "string") return value.replace(refused, "") as T;
+  if (Array.isArray(value)) return value.map(stripRefused) as T;
+  if (value && typeof value === "object") {
+    return Object.fromEntries(
+      Object.entries(value).map(([key, item]) => [
+        key.replace(refused, ""),
+        stripRefused(item),
+      ]),
+    ) as T;
+  }
+  return value;
+}
+
 /**
  * Files the request and saves the document read for it, in one statement,
  * so both are saved or neither is. Given an inbox item's id, the same
@@ -242,8 +265,10 @@ export async function saveDocument(
     Pick<StoredDocument, "name" | "confidence" | "review">,
   { itemId = null }: { itemId?: string | null } = {},
 ): Promise<Ingested> {
-  const { title, details, team, priority } = requestInputSchema.parse(input);
-  const { kind, data } = DocumentRecord.parse(document);
+  const { title, details, team, priority } = requestInputSchema.parse(
+    stripRefused(input),
+  );
+  const { kind, data } = stripRefused(DocumentRecord.parse(document));
   // The objects go as text and Postgres parses them, as in recordings.ts.
   const [row] = await query(
     `with request as (
@@ -268,10 +293,10 @@ export async function saveDocument(
       team,
       priority,
       kind,
-      clip(document.name, maxNameChars) || "Document",
+      clip(stripRefused(document.name), maxNameChars) || "Document",
       JSON.stringify(data),
-      JSON.stringify(document.confidence),
-      JSON.stringify(document.review),
+      JSON.stringify(stripRefused(document.confidence)),
+      JSON.stringify(stripRefused(document.review)),
       itemId,
     ],
   );

@@ -368,6 +368,32 @@ describe("saveDocument", () => {
     expect(await query("select id from documents")).toEqual([]);
   });
 
+  it("saves a record with a NUL or half an emoji, without them, and keeps whole emoji and accents", async () => {
+    const { document } = await saveDocument(
+      { title: "Pay\0 Acme", details: "Pay it." },
+      {
+        kind: "email",
+        data: {
+          ...email,
+          subject: "Café 😀 a\0b \ud83d half \ude00 end",
+          actions: ["Send\0 chairs", "Résumé 🎉"],
+        },
+        name: "x\0.pdf",
+        confidence: { subject: 0.9 },
+        review: ["su\0bject"],
+      },
+    );
+
+    expect(document.data).toMatchObject({
+      subject: "Café 😀 ab  half  end",
+      actions: ["Send chairs", "Résumé 🎉"],
+    });
+    expect(document.review).toEqual(["subject"]);
+    expect(document.name).toBe("x.pdf");
+    const [saved] = await query("select data from documents");
+    expect(saved.data).toEqual(document.data);
+  });
+
   it("is deleted with its request", async () => {
     const { request } = await ingest(
       { kind: "text", text: "Invoice" },
