@@ -1,6 +1,6 @@
 import type { User } from "@/lib/auth";
 import { renderToStaticMarkup } from "react-dom/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { Inbox } from "@/components/inbox";
 import { query } from "@/lib/db";
@@ -104,6 +104,64 @@ describe("Inbox", () => {
     expect(stored).not.toContain("Approve");
     expect(row(markup, "recipe.pdf")).toContain("Rejected");
     expect(markup.match(/>Approve</g)).toHaveLength(1);
+  });
+
+  describe("times", () => {
+    afterEach(() => vi.useRealTimers());
+
+    async function timed(name: string, updatedAt: string) {
+      const id = await item(name, {});
+      await query("update inbox set updated_at = $2 where id = $1", [
+        id,
+        updatedAt,
+      ]);
+    }
+
+    it("shows the day only for a time that isn't from today, in UTC", async () => {
+      await timed("today.pdf", "2026-12-21T09:15:00Z");
+      await timed("yesterday.pdf", "2026-12-20T09:15:00Z");
+      await timed("midnight.pdf", "2026-12-20T23:59:00Z");
+      await timed("old.pdf", "2026-12-19T09:15:00Z");
+      vi.useFakeTimers({
+        toFake: ["Date"],
+        now: new Date("2026-12-21T00:30:00Z"),
+      });
+
+      const markup = await render();
+
+      const today = row(markup, "today.pdf")!;
+      expect(today).toContain(">09:15 UTC<");
+      expect(today).toContain('title="2026-12-21T09:15:00.000Z"');
+      const yesterday = row(markup, "yesterday.pdf")!;
+      expect(yesterday).toContain(">20 Dec, 09:15 UTC<");
+      expect(yesterday).toContain('title="2026-12-20T09:15:00.000Z"');
+      const midnight = row(markup, "midnight.pdf")!;
+      expect(midnight).toContain(">20 Dec, 23:59 UTC<");
+      expect(midnight).toContain('title="2026-12-20T23:59:00.000Z"');
+      expect(row(markup, "old.pdf")).toContain(">19 Dec, 09:15 UTC<");
+    });
+
+    it("follows the same rule in the outbox", async () => {
+      await notify("team:it", "Today note", "/requests/a");
+      await notify("team:it", "Old note", "/requests/b");
+      await query(
+        "update notifications set created_at = '2026-12-20T23:59:00Z' where message = 'Old note'",
+      );
+      await query(
+        "update notifications set created_at = '2026-12-21T09:15:00Z' where message = 'Today note'",
+      );
+      vi.useFakeTimers({
+        toFake: ["Date"],
+        now: new Date("2026-12-21T12:00:00Z"),
+      });
+
+      const markup = await render();
+
+      expect(markup).toContain(">09:15 UTC<");
+      expect(markup).toContain('title="2026-12-21T09:15:00.000Z"');
+      expect(markup).toContain(">20 Dec, 23:59 UTC<");
+      expect(markup).toContain('title="2026-12-20T23:59:00.000Z"');
+    });
   });
 
   it("lists the outbox with each message's recipient and link", async () => {
