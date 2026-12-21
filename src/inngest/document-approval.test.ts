@@ -342,6 +342,37 @@ describe("document-approval", () => {
     ]);
   });
 
+  it("tells the uploader of a refusal the step saved before it stopped, once, without calling the model", async () => {
+    await updateItem(itemId, {
+      status: "rejected",
+      error: "This doesn't look like one.",
+    });
+    const model = scripted("{}");
+    small.model = model;
+
+    const first = await engine({ real: true }).execute();
+    const second = await engine({ real: true }).execute();
+
+    expect(first.result).toEqual({ status: "rejected" });
+    expect(second.result).toEqual({ status: "rejected" });
+    expect(model.doGenerateCalls).toHaveLength(0);
+    expect(await listNotifications(uploader)).toEqual([
+      expect.objectContaining({
+        message: expect.stringContaining("This doesn't look like one."),
+      }),
+    ]);
+  });
+
+  it("leaves an item a reviewer rejected alone", async () => {
+    await updateItem(itemId, { status: "rejected", kind: "invoice" });
+    small.model = scripted("{}");
+
+    const { result } = await engine({ real: true }).execute();
+
+    expect(result).toEqual({ status: "skipped" });
+    expect(await listNotifications()).toEqual([]);
+  });
+
   it("marks the item failed with the error once the retries are spent", async () => {
     await markFailed({
       event: { data: { event: { data: { itemId } } } },
