@@ -153,3 +153,164 @@ A document sent through the new-request page or `POST /api/documents` skips the 
 - **Circuit breaker:** stop calling a failing service for a while.
 - **Response cache:** answer a repeated question without paying again. Only the prompt and tool definitions are cached today.
 - **Server-side transcripts:** keep conversations across devices, and let a bad answer be looked into.
+
+## The code in detail
+
+How the pieces connect. Solid arrows run on Vercel; the dotted Qwen path and everything under "Local machine only" never run in the deployed app. A voice call and `POST /api/intake` file a request through `intake.ts`, where a model picks its team, priority and title; the form and `POST /api/requests` save what the person chose, a document is filed by `documents.ts`, and the chat files none.
+
+```mermaid
+flowchart TB
+  subgraph Clients["Clients"]
+    Browser["Browser (signed-in employee)"]
+    Visitor["Public visitor"]
+    Terminal["Terminal: pnpm chat / scrape / browse / video / extract / eval / knowledge:index"]
+    ClaudeCode["Claude Code (.mcp.json)"]
+  end
+
+  subgraph Vercel["Vercel"]
+    Site["site/ (workbot-site)<br/>public landing page"]
+
+    subgraph App["WorkBot app (Next.js App Router)"]
+      Proxy["proxy: session-cookie redirect"]
+      Auth["lib/auth.ts<br/>Neon Auth · AUTH_ALLOWED_EMAILS · ADMIN_EMAILS<br/>requireUser / requireAdmin"]
+      RateLimit["lib/rate-limit.ts"]
+
+      subgraph Pages["Pages (Server Components)"]
+        PReq["/requests · /requests/new · /requests/[id] · edit"]
+        PChat["/chat"]
+        PVoice["/voice"]
+        PKnow["/knowledge · /policies (public)"]
+        PAdmin["/admin · overview · inbox · traces · prompts · assistant · settings"]
+        PDash["/dashboards · /settings"]
+      end
+
+      subgraph Actions["Server Actions (lib/requests/actions.ts)"]
+        AInv["investigateRequest"]
+        ARec["attachRecording / askAboutRecording"]
+        ADoc["submitDocument"]
+        ACrud["create / edit / status / delete"]
+      end
+
+      subgraph API["API routes (/api/*)"]
+        RChat["/chat"]
+        RIntake["/intake"]
+        RReq["/requests"]
+        RDocs["/documents"]
+        RVoice["/voice"]
+        RTrans["/transcribe"]
+        RGen["/generate"]
+        RHealth["/health"]
+        RInngest["/inngest"]
+      end
+
+      subgraph Core["Domain libs (src/lib)"]
+        Chat["chat.ts · reply.ts · context.ts<br/>memory.ts · conversations.ts"]
+        Tools["tools.ts: customerTools / employeeTools<br/>knowledge-tools.ts: find · ls · cat · grep"]
+        Intake["intake.ts → team, priority, title"]
+        Investigate["investigate.ts<br/>research analyst + specialists"]
+        Research["research.ts · web.ts · scrape.ts"]
+        Docs["documents.ts: ingest<br/>extract.ts · document-model.ts<br/>classify → fittingKind → toRequest"]
+        Video["video.ts: ffmpeg frames → notes → timeline"]
+        Voice["voice-model.ts (reducer) · voice.ts<br/>recorder.ts (client)"]
+        Transcribe["transcribe.ts: ffmpeg → 16 kHz FLAC"]
+        Knowledge["knowledge.ts · embeddings.ts<br/>content/knowledge"]
+        Providers["providers.ts · models.ts · catalog.ts"]
+        Analytics["analytics (PostHog events)"]
+        Prompts["prompts.ts: promptOf<br/>versions · split"]
+        Tracing["tracing.ts: withTrace · traced<br/>traceSummary"]
+      end
+
+      subgraph Inngest["src/inngest"]
+        IClient["client.ts (workbot)"]
+        IEvents["events.ts: document/received<br/>document/reviewed · reminders/requested"]
+        IFuncs["functions.ts: document-approval · reminders · watch<br/>inbox.ts · notify.ts"]
+      end
+    end
+  end
+
+  subgraph Local["Local machine only"]
+    BrowserAgent["browser-agent.ts + browse.ts<br/>Chrome via playwright-core"]
+    Bounds["bounds.ts + boundsProxy"]
+    Ollama["Ollama · Qwen"]
+    IDev["pnpm inngest (dev server :8288)"]
+    McpDb["mcp/database.ts → src/mcp/database.ts<br/>read-only role"]
+    McpPh["mcp/posthog.ts → src/mcp/posthog.ts"]
+  end
+
+  subgraph External["External services"]
+    Neon[("Neon Postgres + pgvector<br/>requests · notes · memories · memory_resets<br/>chunks · reports · recordings · documents · rate_limits<br/>inbox · notifications · traces · prompts")]
+    Anthropic["Anthropic API"]
+    Cohere["Cohere cohere-transcribe-2.0"]
+    Voyage["Voyage voyage-3.5 embeddings"]
+    PostHog["PostHog"]
+    InngestCloud["Inngest Cloud"]
+    Web["Public web"]
+  end
+
+  Visitor --> Site
+  Visitor --> PKnow
+  Browser --> Proxy --> Pages
+  Pages --> Auth
+  Pages --> Actions
+  Browser --> API
+  API --> Auth
+  API --> RateLimit
+  Actions --> RateLimit
+
+  RChat --> Chat --> Tools --> Knowledge
+  Chat --> Providers
+  RIntake --> Intake
+  RReq --> Neon
+  ACrud --> Neon
+  RDocs --> Docs
+  ADoc --> Docs
+  RVoice --> Voice --> Intake
+  RTrans --> Transcribe --> Cohere
+  AInv --> Investigate --> Research --> Web
+  Investigate --> Tools
+  ARec --> Video
+
+  Intake --> Providers
+  Docs --> Providers
+  Video --> Providers
+  Investigate --> Providers
+  Voice --> Providers
+  Providers --> Anthropic
+  Providers --> Tracing --> Neon
+  PAdmin --> Tracing
+  PAdmin --> Prompts --> Neon
+  RChat --> Prompts
+  Providers -.terminal only.-> Ollama
+
+  Knowledge --> Voyage
+  Knowledge --> Neon
+  Intake --> Neon
+  Docs --> Neon
+  Video --> Neon
+  Investigate --> Neon
+  Chat --> Neon
+  RateLimit --> Neon
+
+  Actions --> Analytics
+  API --> Analytics
+  Analytics --> PostHog
+
+  RInngest --> IClient --> IEvents --> IFuncs
+  IClient -- "cloud mode (Vercel)" --> InngestCloud
+  IClient -- "dev mode" --> IDev
+  PAdmin -- "inbox-actions.ts: send events" --> IClient
+  IFuncs --> Docs
+  IFuncs --> Neon
+  IFuncs -- "watch" --> Tracing
+
+  Terminal --> Chat
+  Terminal --> Research
+  Terminal --> Prompts
+  Terminal --> Docs
+  Terminal --> Video
+  Terminal --> Knowledge
+  Terminal --> BrowserAgent --> Bounds --> Web
+
+  ClaudeCode --> McpDb --> Neon
+  ClaudeCode --> McpPh --> PostHog
+```

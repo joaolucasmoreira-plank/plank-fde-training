@@ -6,6 +6,7 @@
     "content/knowledge/AGENTS.md",
     "site/AGENTS.md",
     "src/app/api/AGENTS.md",
+    "src/inngest/AGENTS.md",
   ],
   "mcp": {
     "servers": {
