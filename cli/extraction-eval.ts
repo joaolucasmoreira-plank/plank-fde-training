@@ -24,11 +24,19 @@ const isDate = (value: string) => /^\d{4}-\d{2}-\d{2}$/.test(value);
 const plain = (value: string) =>
   value.toLowerCase().replace(/\s+/g, " ").trim();
 
+/** Whether `part` is in `text` starting and ending at a word's edge. */
+const inWords = (text: string, part: string) =>
+  new RegExp(
+    `(?<![\\p{L}\\p{N}])${part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\p{L}\\p{N}])`,
+    "u",
+  ).test(text);
+
 /**
  * Whether the model's value counts as the expected one. Numbers, dates and
  * choices match exactly; text matches regardless of case and spacing, and
- * when one holds the other, so "Harbor Light Electrical" matches "Accounts
- * receivable, Harbor Light Electrical"; a list matches with the same items
+ * when one holds the other as whole words, so "Harbor Light Electrical"
+ * matches "Accounts receivable, Harbor Light Electrical" but "INV-118"
+ * doesn't match "INV-1184" and "Jos" doesn't match "José"; a list matches with the same items
  * in any order; an object matches on the keys the expected one names; a
  * null matches only a null.
  */
@@ -39,7 +47,7 @@ export function same(expected: unknown, actual: unknown): boolean {
     if (isDate(expected) || isDate(actual)) return expected === actual;
     const [a, b] = [plain(expected), plain(actual)];
     return (
-      a === b || (a !== "" && b !== "" && (a.includes(b) || b.includes(a)))
+      a === b || (a !== "" && b !== "" && (inWords(a, b) || inWords(b, a)))
     );
   }
   if (Array.isArray(expected)) {

@@ -33,6 +33,16 @@ describe("same", () => {
     expect(same("Barista", "")).toBe(false);
   });
 
+  it("matches whole words only, accented letters included", () => {
+    expect(same("INV-2026-118", "INV-2026-1184")).toBe(false);
+    expect(same("5521", "55")).toBe(false);
+    expect(same("Remote", "e")).toBe(false);
+    expect(same("Jos", "José")).toBe(false);
+    expect(same("José", "Jos")).toBe(false);
+    expect(same("José", "Sr. José Ruiz")).toBe(true);
+    expect(same(["INV-2026-118"], ["INV-2026-1184"])).toBe(false);
+  });
+
   it("matches a list with the same items in any order", () => {
     expect(same(["a@x.test", "b@x.test"], ["B@x.test", "a@x.test"])).toBe(true);
     expect(same(["a@x.test", "b@x.test"], ["a@x.test"])).toBe(false);
