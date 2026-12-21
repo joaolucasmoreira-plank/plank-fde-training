@@ -13,15 +13,22 @@ function domProps<P extends ExtraProps>(props: P): Omit<P, "node"> {
 
 const longestAddress = 60;
 
+/**
+ * Stands in for WorkBot's own origin, so a relative link resolves as the
+ * browser would: `/policies` stays here, `//evil.example` leaves.
+ */
+const ownOrigin = "https://workbot.invalid";
+
 /** What to show beside a link: its host, or its address when it has more. */
 function destination(href: string | undefined, text: string): string | null {
   if (!href) return null;
   let url: URL;
   try {
-    url = new URL(href);
+    url = new URL(href, ownOrigin);
   } catch {
-    return null; // a link to WorkBot's own pages
+    return null; // an address the browser can't resolve leads nowhere
   }
+  if (url.origin === ownOrigin) return null; // a link to WorkBot's own pages
   if (text === href || text === url.href) return null;
   if (!url.search && !url.hash) return url.host;
   const whole = url.href;

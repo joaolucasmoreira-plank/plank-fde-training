@@ -73,6 +73,12 @@ describe("ChatMarkdown", () => {
     expect(markup).toContain("example.com/guide#frag)");
   });
 
+  it("shows the host and the query of a protocol-relative link", () => {
+    const markup = render("[the policy](//evil.example/?q=secret)");
+
+    expect(markup).toContain("(https://evil.example/?q=secret)");
+  });
+
   it("adds no host to a link to WorkBot's own pages", () => {
     expect(render("[policies](/policies)")).not.toContain("(");
   });
