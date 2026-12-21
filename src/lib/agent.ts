@@ -236,8 +236,13 @@ export async function runAgent({
       // A reply cut at the step's own cap may stop mid-sentence: keep it,
       // but don't pass it off as a finished answer. A cut step with tool
       // calls goes on: the calls that came through whole still run.
+      // A blank reply says why the model stopped instead of passing as one.
+      const answer =
+        step.text.trim() === ""
+          ? `The model returned no answer (it stopped: ${step.finishReason}).`
+          : step.text;
       return end(step.finishReason === "length" ? "cut" : "answered", {
-        answer: step.text,
+        answer,
       });
     }
     if (step.text.trim() !== "") on.thought?.(step.text);
