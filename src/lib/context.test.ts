@@ -202,6 +202,46 @@ describe("transcriptOf", () => {
   });
 });
 
+describe("transcriptOf, emoji at a cut", () => {
+  it("drops half an emoji at the end of a cut tool text, one unit short", () => {
+    const input = `${"a".repeat(maxToolChars - 1)}😀tail`;
+    const message: UIMessage = {
+      id: "t1",
+      role: "assistant",
+      parts: [
+        {
+          type: "tool-read_url",
+          toolCallId: "c1",
+          state: "input-available",
+          input,
+        },
+      ],
+    };
+
+    const transcript = transcriptOf([message]);
+
+    expect(transcript.isWellFormed()).toBe(true);
+    expect(transcript).toContain(`${"a".repeat(maxToolChars - 1)}…`);
+  });
+
+  it("drops half an emoji at the start of a cut transcript, one unit short", () => {
+    const transcript = transcriptOf(
+      [say("user", `${"x".repeat(5)}😀${"y".repeat(399)}`)],
+      100,
+    );
+    const kept = transcript.slice(omitted.length + 2);
+
+    expect(transcript.isWellFormed()).toBe(true);
+    expect(kept).toBe("y".repeat(399));
+  });
+
+  it("cuts text without emoji at the same length as before", () => {
+    const transcript = transcriptOf([say("user", "z".repeat(900))], 100);
+
+    expect(transcript.slice(omitted.length + 2)).toHaveLength(400);
+  });
+});
+
 describe("summarize", () => {
   it("asks the model for a summary of the transcript under 150 words", async () => {
     const model = summarizer(" Ana works on Atlas. ");
