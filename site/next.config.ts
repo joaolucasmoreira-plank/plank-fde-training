@@ -11,6 +11,20 @@ const nextConfig: NextConfig = {
       workspace: { path: "../node_modules" },
     },
   },
+  // Every path answers with these, so no other site can frame the app.
+  // Only frame-ancestors: a full content security policy needs its own ticket.
+  async headers() {
+    return [
+      {
+        source: "/:path*",
+        headers: [
+          { key: "Content-Security-Policy", value: "frame-ancestors 'none'" },
+          { key: "X-Content-Type-Options", value: "nosniff" },
+          { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+        ],
+      },
+    ];
+  },
   turbopack: {
     // Turbopack takes the folder with the lockfile, the repository root, as
     // its root by default, and then compiles the WorkBot app's src/proxy.ts
