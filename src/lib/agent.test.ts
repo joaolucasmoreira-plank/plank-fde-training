@@ -294,6 +294,26 @@ describe("runAgent", () => {
     });
   });
 
+  it.each(["content-filter", "stop"] as const)(
+    "says the model returned no answer, and why it stopped (%s)",
+    async (reason) => {
+      const model = scripted({
+        ...reply([say("  ")]),
+        finishReason: { unified: reason, raw: undefined },
+      });
+
+      const result = await run(model);
+
+      expect(model.doGenerateCalls).toHaveLength(1);
+      expect(result.stopped).toBe("answered");
+      expect(result.answer?.trim()).not.toBe("");
+      expect(result.answer).toContain(reason);
+      expect(result.usage.inputTokens).toBe(10);
+      expect(result.usage.outputTokens).toBe(5);
+      expect(result.usage.dollars).toBeGreaterThan(0);
+    },
+  );
+
   it("runs the tool calls of a step cut at its own cap, and goes on", async () => {
     const model = scripted(
       cut([say("Looking it up."), call("c1", "lookup", { topic: "vacation" })]),

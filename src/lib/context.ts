@@ -76,7 +76,17 @@ export function fitContext(
 }
 
 function clip(text: string, max = maxToolChars): string {
-  return text.length > max ? `${text.slice(0, max)}…` : text;
+  if (text.length <= max) return text;
+  const end = isHighSurrogate(text.charCodeAt(max - 1)) ? max - 1 : max;
+  return `${text.slice(0, end)}…`;
+}
+
+function isHighSurrogate(unit: number): boolean {
+  return unit >= 0xd800 && unit <= 0xdbff;
+}
+
+function isLowSurrogate(unit: number): boolean {
+  return unit >= 0xdc00 && unit <= 0xdfff;
 }
 
 function asText(value: unknown): string {
@@ -111,7 +121,9 @@ export function transcriptOf(
   const transcript = blocks.join("\n\n");
   const maxChars = maxTokens * charsPerToken;
   if (transcript.length <= maxChars) return transcript;
-  return `${omitted}\n\n${transcript.slice(-maxChars)}`;
+  const start = transcript.length - maxChars;
+  const from = isLowSurrogate(transcript.charCodeAt(start)) ? start + 1 : start;
+  return `${omitted}\n\n${transcript.slice(from)}`;
 }
 
 /** The summary's instructions. */

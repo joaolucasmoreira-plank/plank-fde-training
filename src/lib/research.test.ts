@@ -241,7 +241,7 @@ describe("research", () => {
     await expect(
       research("Refunds?", provider, on, {
         policies,
-        braveSearchApiKey: null,
+        braveSearchApiKey: "brave-key",
       }),
     ).rejects.toThrow("chose no policies and no searches after 2 tries");
     expect(steps[1]).toBe("The plan chose nothing to read, so asking again");
@@ -267,13 +267,18 @@ describe("research", () => {
 
   it("fails, naming why, when the plan's searches can't run or find nothing", async () => {
     const plans = () => ({ plans: ['{"searches": ["refund law"]}'] });
-    const { provider: withoutKey } = scriptedProvider(plans());
+    const { provider: withoutKey, requests: planned } = scriptedProvider({
+      plans: ['{"searches": ["refund law"]}', '{"searches": ["refund law"]}'],
+    });
     await expect(
       research("Refunds?", withoutKey, recorder().on, {
         policies,
         braveSearchApiKey: null,
       }),
-    ).rejects.toThrow("BRAVE_SEARCH_API_KEY isn't set");
+    ).rejects.toThrow(
+      "web search is off because BRAVE_SEARCH_API_KEY isn't set",
+    );
+    expect(planned.map(({ step }) => step)).toEqual(["plan", "plan"]);
 
     const { provider: withKey, requests } = scriptedProvider(plans());
     await expect(
@@ -284,6 +289,40 @@ describe("research", () => {
       }),
     ).rejects.toThrow("None of the searches found a page to read");
     expect(requests.map(({ step }) => step)).toEqual(["plan"]);
+  });
+
+  it("tells the planner search is off without a key, and asks again for a plan of only searches", async () => {
+    const { provider, requests } = scriptedProvider({
+      plans: ['{"searches": ["refund law"]}', refundsPlan],
+    });
+
+    const result = await research("Refunds?", provider, recorder().on, {
+      policies,
+      braveSearchApiKey: null,
+    });
+
+    expect(result.answer).toContain("$200");
+    const plans = requests.filter(({ step }) => step === "plan");
+    expect(plans).toHaveLength(2);
+    expect(plans[0].completion.system).toContain("Web search is off");
+    expect(plans[1].completion.messages.at(-1)!.content).toContain(
+      "web search is off",
+    );
+  });
+
+  it("accepts a plan of only searches with a key, and doesn't say search is off", async () => {
+    const { provider, requests } = scriptedProvider({
+      plans: ['{"searches": ["refund law"]}'],
+    });
+
+    await research("Refunds?", provider, recorder().on, {
+      policies,
+      braveSearchApiKey: "brave-key",
+      fetch: async () => Response.json({ web: { results: [] } }),
+    }).catch(() => undefined);
+
+    expect(requests.map(({ step }) => step)).toEqual(["plan"]);
+    expect(requests[0].completion.system).not.toContain("Web search is off");
   });
 
   it("keeps a note that starts with the word none", async () => {

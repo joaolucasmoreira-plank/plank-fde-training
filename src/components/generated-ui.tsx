@@ -692,9 +692,17 @@ function pressAction(on: unknown) {
  * filing a request always takes the person pressing a Button.
  */
 export function safeSpec(spec: Spec): Spec {
+  const held: unknown = spec.elements;
+  const entries =
+    held && typeof held === "object" && !Array.isArray(held)
+      ? Object.entries(held).filter(
+          ([, element]) => element && typeof element === "object",
+        )
+      : [];
   const elements = Object.fromEntries(
-    Object.entries(spec.elements).map(([key, element]) => {
-      const { type, props, children, visible, repeat, on } = element;
+    entries.map(([key, element]) => {
+      const { type, props, children, visible, repeat, on } =
+        element as Spec["elements"][string];
       const press = type === "Button" ? pressAction(on) : undefined;
       return [
         key,

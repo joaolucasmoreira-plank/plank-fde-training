@@ -29,13 +29,76 @@ const constraintTypes: Record<string, string> = {
   x: "exclusion",
 };
 
-// Postgres drivers return int8 columns as bigint, which JSON can't hold.
-function toJson(value: unknown): string {
+/** The most characters an answer holds before it is cut. */
+export const MAX_ANSWER = 100_000;
+
+/** A list of numbers, or a vector's text, longer than this is cut. */
+const MAX_VALUES = 16;
+
+/** How many of a long list's first values stay in the cut. */
+const KEPT_VALUES = 4;
+
+function cutList(values: readonly unknown[]): string {
+  const kept = values.slice(0, KEPT_VALUES).join(", ");
+  return `[${kept}, ... ${values.length} values]`;
+}
+
+// Bytes show as their size, and long lists of numbers, such as embeddings
+// (an array, or pgvector's text), as their first values and their length.
+function shrink(value: unknown): unknown {
+  if (value instanceof Uint8Array) return `${value.byteLength} bytes`;
+  if (Array.isArray(value)) {
+    return value.length > MAX_VALUES &&
+      value.every((v) => typeof v === "number")
+      ? cutList(value)
+      : value.map(shrink);
+  }
+  if (typeof value === "string" && /^\[[-+\d.eE, ]+\]$/.test(value)) {
+    const values = value.slice(1, -1).split(",");
+    return values.length > MAX_VALUES
+      ? cutList(values.map((v) => v.trim()))
+      : value;
+  }
+  if (typeof value === "object" && value !== null && !(value instanceof Date)) {
+    // Not toJSON: a Buffer's would turn its bytes into a list of numbers.
+    return Object.fromEntries(
+      Object.entries(value).map(([key, v]) => [key, shrink(v)]),
+    );
+  }
+  return value;
+}
+
+function stringify(value: unknown): string {
   return JSON.stringify(
-    value,
+    shrink(value),
+    // Postgres drivers return int8 columns as bigint, which JSON can't hold.
     (_, v: unknown) => (typeof v === "bigint" ? v.toString() : v),
     2,
   );
+}
+
+// An answer over MAX_ANSWER is cut and wrapped, so it stays valid JSON. The
+// wrapping escapes the text again, so the cut leaves room for that too.
+function toJson(value: unknown): string {
+  const text = stringify(value);
+  if (text.length <= MAX_ANSWER) return text;
+  const wrap = (length: number) =>
+    JSON.stringify(
+      {
+        truncated: true,
+        message: `The answer was ${text.length} characters, over the ${MAX_ANSWER} limit, so it was cut. Select fewer columns or rows, or aggregate.`,
+        start: text.slice(0, length),
+      },
+      null,
+      2,
+    );
+  let length = MAX_ANSWER;
+  let answer = wrap(length);
+  while (answer.length > MAX_ANSWER) {
+    length = Math.floor((length * MAX_ANSWER) / answer.length) - 1;
+    answer = wrap(length);
+  }
+  return answer;
 }
 
 function result(value: unknown) {

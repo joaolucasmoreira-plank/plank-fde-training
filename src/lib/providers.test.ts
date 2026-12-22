@@ -4,7 +4,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   anthropic,
   anthropicModels,
-  defaultMaxTokens,
   contextTokens,
   maxRounds,
   qwen,
@@ -379,7 +378,7 @@ describe("anthropic", () => {
 
     expect(bodies[0]).toMatchObject({
       model: anthropicModels[0].id,
-      max_tokens: defaultMaxTokens,
+      max_tokens: 2000,
     });
     expect(bodies[0]).not.toHaveProperty("system");
     expect(bodies[0]).not.toHaveProperty("output_config");
@@ -757,7 +756,7 @@ describe("qwen", () => {
     expect(requests[0].body).toMatchObject({
       model: qwenModels[0].id,
       messages: [{ role: "user", content: "Hi" }],
-      options: { num_predict: defaultMaxTokens },
+      options: { num_predict: 2000 },
     });
     expect(requests[0].body.options).not.toHaveProperty("temperature");
   });

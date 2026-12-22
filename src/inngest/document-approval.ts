@@ -72,9 +72,14 @@ export const documentApproval = inngest.createFunction(
     // reason, and not retried, since asking again won't change the answer.
     // An item past received belongs to an earlier run, such as when a second
     // event for it comes after the 24 hours idempotency covers: this run
-    // leaves it alone.
+    // leaves it alone, except a refusal this step saved before the function
+    // stopped: it goes on to tell the uploader, without asking the model again.
+    // A reviewer's rejection has a kind and no error, so it stays alone.
     const kind: Kind | null | "taken" = await step.run("classify", async () => {
       const item = await itemOf(itemId);
+      if (item.status === "rejected" && item.kind === null && item.error) {
+        return null;
+      }
       if (item.status !== "received") return "taken" as const;
       const file = await fileOf(itemId);
       try {

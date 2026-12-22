@@ -76,8 +76,18 @@ export async function uploadDocuments(
       ),
     );
   } catch (error) {
-    console.error("Starting the inbox's runs failed:", reasonOf(error));
-    await discard(stored.map(({ id }) => id));
+    // Only the error's type: its message could hold a file's name.
+    console.error(
+      "Starting the inbox's runs failed:",
+      error instanceof Error ? error.name : typeof error,
+    );
+    const ids = stored.map(({ id }) => id);
+    try {
+      await discard(ids);
+    } catch {
+      // Only the ids, for the same reason.
+      console.error("Discarding the inbox items failed; left behind:", ids);
+    }
     return {
       error: "WorkBot couldn't start reading these documents. Try again.",
     };

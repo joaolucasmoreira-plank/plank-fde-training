@@ -35,6 +35,20 @@ const nextConfig: NextConfig = {
     // So does transcribing a voice line clip.
     "/api/transcribe": ["./node_modules/ffmpeg-static/ffmpeg"],
   },
+  // Every path answers with these, so no other site can frame the app.
+  // Only frame-ancestors: a full content security policy needs its own ticket.
+  async headers() {
+    return [
+      {
+        source: "/:path*",
+        headers: [
+          { key: "Content-Security-Policy", value: "frame-ancestors 'none'" },
+          { key: "X-Content-Type-Options", value: "nosniff" },
+          { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+        ],
+      },
+    ];
+  },
   turbopack: {
     rules: {
       "*.css": {

@@ -1,7 +1,9 @@
 import { MockLanguageModelV4 } from "ai/test";
+import { after } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { currentUser } from "@/lib/auth";
+import { withTrace } from "@/lib/tracing";
 import { chatAvailable } from "@/lib/chat";
 import { query } from "@/lib/db";
 import {
@@ -50,6 +52,12 @@ vi.mock("@/lib/requests/store", async (importOriginal) => {
 vi.mock("@/lib/rate-limit", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/rate-limit")>();
   return { ...actual, takeRateLimit: vi.fn(actual.takeRateLimit) };
+});
+
+vi.mock("next/server", () => ({ after: vi.fn() }));
+vi.mock("@/lib/tracing", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/tracing")>();
+  return { ...actual, withTrace: vi.fn(actual.withTrace) };
 });
 
 const track = vi.hoisted(() => vi.fn(async () => {}));
@@ -133,6 +141,7 @@ beforeEach(async () => {
   script({ say: question.text, done: false });
   small.sizes = [];
   track.mockClear();
+  vi.mocked(withTrace).mockClear();
   vi.spyOn(console, "error").mockImplementation(() => {});
 });
 
@@ -141,6 +150,14 @@ afterEach(() => {
 });
 
 describe("POST /api/voice", () => {
+  it("holds the trace open until it is saved, so a cancelled call keeps its trace", async () => {
+    await post({ turns: [report] });
+
+    expect(vi.mocked(withTrace).mock.calls[0]?.[0]).toMatchObject({
+      keepAlive: after,
+    });
+  });
+
   it("answers 200 with WorkBot's question, on the small model, filing nothing", async () => {
     const response = await post({ turns: [report] });
 

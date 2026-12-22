@@ -12,6 +12,7 @@ import {
   generateText,
   jsonSchema,
   NoObjectGeneratedError,
+  NoOutputGeneratedError,
   Output,
   type LanguageModel,
   type Schema,
@@ -335,8 +336,22 @@ async function readRecords<T>(
       outputTokens: error.usage?.outputTokens ?? 0,
     };
   }
+  let output;
+  try {
+    output = answer.output;
+  } catch (error) {
+    if (!NoOutputGeneratedError.isInstance(error)) throw error;
+    return {
+      url: page.url,
+      found: 0,
+      dropped: 0,
+      error: "The model gave no answer for this page.",
+      inputTokens: answer.usage.inputTokens ?? 0,
+      outputTokens: answer.usage.outputTokens ?? 0,
+    };
+  }
   let found = 0;
-  for (const record of answer.output) {
+  for (const record of output) {
     const checked = Item.safeParse(record);
     if (checked.success) {
       items.push(checked.data);
@@ -346,7 +361,7 @@ async function readRecords<T>(
   return {
     url: page.url,
     found,
-    dropped: answer.output.length - found,
+    dropped: output.length - found,
     inputTokens: answer.usage.inputTokens ?? 0,
     outputTokens: answer.usage.outputTokens ?? 0,
   };

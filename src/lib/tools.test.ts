@@ -2,13 +2,17 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 
 import { query } from "./db";
+import { tool } from "./tool";
 import {
   calculator,
   customerTools,
   employeeTools,
   limitedReadUrl,
+  limitLinks,
+  searchLinks,
   linksIn,
   maxLinkLength,
   readUrl,
@@ -331,5 +335,38 @@ describe("limitedReadUrl", () => {
     expect(limitedReadUrl(allowed).description).toContain(
       "only links the user wrote in this conversation or that web_search found",
     );
+  });
+});
+
+describe("limitLinks", () => {
+  it("limits read_url and lets web_search add what it finds", async () => {
+    undiciFetch.mockImplementation(async () => new Response("Found"));
+    const found = JSON.stringify([{ url: "https://found.example/a" }]);
+    const search = tool({
+      name: "web_search",
+      description: "Searches.",
+      input: z.object({}),
+      run: async () => found,
+    });
+    const allowed = new Set<string>();
+    const [limited, searching, other] = limitLinks(
+      [readUrl, search, calculator],
+      allowed,
+    );
+
+    await expect(
+      limited.run({ url: "https://found.example/a" }),
+    ).rejects.toThrow("Ask the user for the link.");
+    expect(await searching.run({})).toBe(found);
+    expect(await limited.run({ url: "https://found.example/a" })).toBe("Found");
+    expect(other).toBe(calculator);
+  });
+
+  it("takes the links of a search's answer, and none from anything else", () => {
+    expect(searchLinks('[{"url":"https://a.example"},{"title":"x"}]')).toEqual([
+      "https://a.example",
+    ]);
+    expect(searchLinks("not json")).toEqual([]);
+    expect(searchLinks({ url: "https://a.example" })).toEqual([]);
   });
 });

@@ -18,6 +18,7 @@ import {
   getConversations,
   getServerConversations,
   isBehind,
+  lastSignOut,
   saveConversation,
   subscribe,
   upsertConversation,
@@ -27,9 +28,16 @@ import {
 /**
  * The chat with the person's saved conversations beside it: a sidebar on
  * wider screens, a select and a New chat button on a phone. The page opens on
- * a new, empty conversation, which is saved once its first reply ends.
+ * a new, empty conversation, which is saved once its first reply ends. A
+ * sign-out, in this tab or another, starts it afresh: a chat still in memory
+ * would otherwise save again what the sign-out cleared.
  */
 export function Conversations({ owner }: { owner: string }) {
+  const signOut = useSyncExternalStore(subscribe, lastSignOut, () => null);
+  return <OpenConversations key={signOut} owner={owner} />;
+}
+
+function OpenConversations({ owner }: { owner: string }) {
   // Keep the new id out of the prerendered page: the build would otherwise
   // bake one id into the HTML that every visitor shares.
   use(io());
@@ -56,6 +64,12 @@ export function Conversations({ owner }: { owner: string }) {
   const [chats] = useState(
     () => new Map<string, ReturnType<typeof createChat>>(),
   );
+  // The chat kept for the open conversation may be behind the stored copy,
+  // when another tab saved more of it. Drop it as `open` does, so the newer
+  // messages show; the box keeps its text, since the same component shows
+  // the new chat.
+  if (isStale(chats.get(activeId), conversations, activeId))
+    chats.delete(activeId);
   let chat = chats.get(activeId);
   if (!chat) {
     const id = activeId;
@@ -84,14 +98,7 @@ export function Conversations({ owner }: { owner: string }) {
     // replying, drop it, so the stored messages show and a new question
     // doesn't save over them. A reply that couldn't be stored is the newest
     // copy, so its chat stays.
-    const kept = chats.get(id);
-    if (
-      kept &&
-      kept.status !== "submitted" &&
-      kept.status !== "streaming" &&
-      isBehind(conversations, id, kept.messages)
-    )
-      chats.delete(id);
+    if (isStale(chats.get(id), conversations, id)) chats.delete(id);
     setActiveId(id);
   }
 
@@ -175,5 +182,19 @@ function UnsavedNotice() {
     <p role="status" className="px-2.5 text-xs text-muted-foreground">
       History couldn&apos;t be saved in this browser.
     </p>
+  );
+}
+
+/** Whether a kept chat is idle and behind its conversation's newest copy. */
+function isStale(
+  kept: ReturnType<typeof createChat> | undefined,
+  conversations: readonly Conversation[],
+  id: string,
+): boolean {
+  return (
+    kept !== undefined &&
+    kept.status !== "submitted" &&
+    kept.status !== "streaming" &&
+    isBehind(conversations, id, kept.messages)
   );
 }

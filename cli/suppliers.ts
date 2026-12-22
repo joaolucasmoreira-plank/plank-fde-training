@@ -6,6 +6,7 @@ import { z } from "zod";
 
 import { findModel, requestCost } from "../src/lib/models.ts";
 import { maxScrapePages, type Scrape } from "../src/lib/scrape.ts";
+import { printable } from "./commands.ts";
 
 /** The model `pnpm scrape` reads pages with. */
 export const scrapeModel = "claude-haiku-5-5";
@@ -67,9 +68,20 @@ export function parseScrapeArgs(argv: string[]): ScrapeArgs {
   return { url: url as string, pages };
 }
 
-/** The records as JSON, for stdout. */
+/**
+ * The records as JSON, for stdout. JSON escapes the controls below U+0020 but
+ * not U+007F to U+009F, which some terminals act on: those show as \u escapes
+ * too, which parse back to the same characters.
+ */
 export function formatRecords(result: Scrape<Supplier>): string {
-  return JSON.stringify(result.items, null, 2);
+  return printable(JSON.stringify(result.items, null, 2), { keepLines: true });
+}
+
+/** An error's message for stderr, its control characters escaped. */
+export function printedError(error: unknown): string {
+  return printable(error instanceof Error ? error.message : String(error), {
+    keepLines: true,
+  });
 }
 
 /** A line for each page read, then the tokens and dollars, for stderr. */
@@ -77,10 +89,14 @@ export function formatReport(result: Scrape<Supplier>): string {
   const lines = result.pages.map((page, index) => {
     const dropped =
       page.dropped > 0 ? `, ${page.dropped} left out for not fitting` : "";
+    // The address and the error can come from the page: one line each, with
+    // nothing a terminal would act on.
     if (page.error !== undefined) {
-      return `Page ${index + 1}: ${page.url}: no records. ${page.error}`;
+      return printable(
+        `Page ${index + 1}: ${page.url}: no records. ${page.error}`,
+      );
     }
-    return `Page ${index + 1}: ${page.url}: ${page.found} ${page.found === 1 ? "record" : "records"}${dropped}`;
+    return `Page ${index + 1}: ${printable(page.url)}: ${page.found} ${page.found === 1 ? "record" : "records"}${dropped}`;
   });
   const model = findModel(scrapeModel);
   let inputTokens = 0;

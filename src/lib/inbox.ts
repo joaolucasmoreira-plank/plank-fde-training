@@ -4,6 +4,7 @@ import { z } from "zod";
 
 import { query } from "@/lib/db";
 import { kinds } from "@/lib/document-model";
+import { stripRefused } from "@/lib/documents";
 import { mediaTypes, type Source } from "@/lib/extract";
 import { inboxStatuses, type InboxStatus } from "@/lib/inbox-options";
 import { maxUploadBytes } from "@/lib/upload";
@@ -129,7 +130,7 @@ export async function updateItem(
     if (value === undefined) continue;
     // Objects go as text and Postgres parses them, as in recordings.ts.
     const json = jsonColumns.has(key) && value !== null;
-    params.push(json ? JSON.stringify(value) : value);
+    params.push(json ? JSON.stringify(stripRefused(value)) : value);
     sets.push(`${column} = $${params.length}${json ? "::text::jsonb" : ""}`);
   }
   const [row] = z.uuid().safeParse(id).success

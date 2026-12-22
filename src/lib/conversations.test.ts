@@ -8,8 +8,10 @@ import {
   parseConversations,
   saveConversation,
   saveConversations,
+  clearConversations,
   differs,
   isBehind,
+  lastSignOut,
   storageKey,
   subscribe,
   titleFrom,
@@ -328,6 +330,14 @@ describe("isBehind", () => {
     expect(isBehind(list, "a", first)).toBe(true);
   });
 
+  it("keeps a chat that holds the stored messages and a question that failed", () => {
+    saveConversation(owner, "a", first, 1);
+    const list = getConversations(owner);
+
+    expect(isBehind(list, "a", [...first, ask("3", "More?")])).toBe(false);
+    expect(isBehind(list, "a", first.slice(0, 1))).toBe(true);
+  });
+
   it("keeps a chat for a conversation not in the list", () => {
     expect(isBehind([], "a", first)).toBe(false);
   });
@@ -356,5 +366,34 @@ describe("saveConversation", () => {
     expect(saveConversation("ana@example.com", "a", [ask("1", "A?")])).toBe(
       false,
     );
+  });
+});
+
+describe("clearConversations", () => {
+  it("removes one email's conversations and leaves another's", () => {
+    saveConversations("ana@example.com", [conversation("a", "One")]);
+    saveConversations("bo@example.com", [conversation("b", "Two")]);
+    clearConversations("Ana@Example.com");
+    expect(storage.items.has(storageKey("ana@example.com"))).toBe(false);
+    expect(storage.items.has(storageKey("bo@example.com"))).toBe(true);
+  });
+
+  it("marks the sign-out even when storage is full until it has cleared it", () => {
+    saveConversations("ana@example.com", [conversation("a", "One")]);
+    const set = storage.setItem;
+    storage.setItem = (key, value) => {
+      if (storage.items.size > 0) throw new Error("QuotaExceededError");
+      set(key, value);
+    };
+    const before = lastSignOut();
+    clearConversations("ana@example.com");
+    expect(lastSignOut()).not.toBe(before);
+  });
+
+  it("doesn't throw when the storage does", () => {
+    storage.removeItem = () => {
+      throw new Error("SecurityError");
+    };
+    expect(() => clearConversations("ana@example.com")).not.toThrow();
   });
 });

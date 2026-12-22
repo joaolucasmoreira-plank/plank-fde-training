@@ -1,4 +1,4 @@
-import { memo } from "react";
+import { memo, type ComponentProps } from "react";
 import Markdown, { type Components, type ExtraProps } from "react-markdown";
 import rehypeHighlight from "rehype-highlight";
 
@@ -9,6 +9,57 @@ function domProps<P extends ExtraProps>(props: P): Omit<P, "node"> {
   const { node, ...rest } = props;
   void node;
   return rest;
+}
+
+/** The most characters shown of what follows an address's host. */
+const longestRest = 60;
+
+/**
+ * Stands in for WorkBot's own origin, so a relative link resolves as the
+ * browser would: `/policies` stays here, `//evil.example` leaves.
+ */
+const ownOrigin = "https://workbot.invalid";
+
+/**
+ * What to show beside a link: its host, or its address when it has more. The
+ * host always shows whole, and a user name before it, which can pass for
+ * one, never does.
+ */
+function destination(href: string | undefined, text: string): string | null {
+  if (!href) return null;
+  let url: URL;
+  try {
+    url = new URL(href, ownOrigin);
+  } catch {
+    return null; // an address the browser can't resolve leads nowhere
+  }
+  if (url.origin === ownOrigin) return null; // a link to WorkBot's own pages
+  if ((text === href || text === url.href) && !url.username) return null;
+  if (!url.search && !url.hash) return url.host;
+  const site = url.host ? `${url.protocol}//${url.host}` : url.protocol;
+  const rest = `${url.pathname}${url.search}${url.hash}`;
+  return rest.length > longestRest
+    ? `${site}${rest.slice(0, longestRest)}…`
+    : `${site}${rest}`;
+}
+
+function Link({ children, href, ...props }: ComponentProps<"a">) {
+  const text = typeof children === "string" ? children : "";
+  const shown = destination(href, text);
+  return (
+    <>
+      <a
+        className="font-medium underline underline-offset-4"
+        target="_blank"
+        rel="noopener noreferrer"
+        href={href}
+        {...props}
+      >
+        {children}
+      </a>
+      {shown && <span className="text-muted-foreground"> ({shown})</span>}
+    </>
+  );
 }
 
 const components: Components = {
@@ -46,14 +97,7 @@ const components: Components = {
     />
   ),
   strong: (props) => <strong className="font-semibold" {...domProps(props)} />,
-  a: (props) => (
-    <a
-      className="font-medium underline underline-offset-4"
-      target="_blank"
-      rel="noopener noreferrer"
-      {...domProps(props)}
-    />
-  ),
+  a: (props) => <Link {...domProps(props)} />,
 };
 
 const rehypePlugins = [rehypeHighlight];

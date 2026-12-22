@@ -2,13 +2,28 @@ import { ArrowLeft } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { connection } from "next/server";
 import { Suspense } from "react";
 
 import { PolicyBody } from "@/components/policy-body";
-import { requireUser } from "@/lib/auth";
+import { currentUser, requireUser } from "@/lib/auth";
 import { getDocument } from "@/lib/knowledge";
 
-export const metadata: Metadata = { title: "Knowledge base" };
+/**
+ * Titles the page after its document, but only for someone signed in: signed
+ * out, the title would say what a document is called.
+ */
+export async function generateMetadata({
+  params,
+}: PageProps<"/knowledge/[section]/[slug]">): Promise<Metadata> {
+  await connection();
+  if (!(await currentUser())) return { title: "Knowledge base" };
+  const { section, slug } = await params;
+  const document = getDocument(`${section}/${slug}`);
+  return document
+    ? { title: document.title, description: document.summary }
+    : { title: "Document not found" };
+}
 
 /**
  * The document, once the person is signed in. An unknown path shows the

@@ -114,6 +114,28 @@ describe("voiceTurn", () => {
     expect(await listRequests()).toHaveLength(1);
   });
 
+  it.each([
+    ["it", "the IT team"],
+    ["finance", "the finance team"],
+  ] as const)(
+    "names the %s team as %s in its last line",
+    async (team, name) => {
+      const model = scriptedModel(
+        { say: "Thanks.", done: true },
+        { ...triaged, team },
+      );
+
+      const result = await voiceTurn([report], model);
+
+      expect(result).toMatchObject({
+        ok: true,
+        say: `Thanks. It's with ${name} as "${triaged.title}".`,
+        request: { team },
+      });
+      expect((await listRequests())[0]).toMatchObject({ team });
+    },
+  );
+
   it("files nothing when the filing limit refuses", async () => {
     const model = scriptedModel({ say: "Thanks.", done: true }, triaged);
     const canFile = vi.fn(async () => ({ allowed: false, retryAfter: 42 }));

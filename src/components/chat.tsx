@@ -9,6 +9,7 @@ import { ChatInput } from "@/components/chat-input";
 import { Message } from "@/components/message";
 import { chatErrorMessage, isNearBottom } from "@/lib/chat-view";
 import { signInUrl } from "@/lib/auth-paths";
+import { lastSignOut } from "@/lib/conversations";
 
 const transport = new DefaultChatTransport({ api: "/api/chat" });
 
@@ -17,7 +18,8 @@ const transport = new DefaultChatTransport({ api: "/api/chat" });
  * It hands its messages to `onMessages` once each request ends (finished,
  * stopped or failed), not once per streamed chunk. It lives apart from the
  * component that shows it, so a reply goes on streaming into its own
- * conversation while another one is open.
+ * conversation while another one is open. After a sign-out, in this tab or
+ * another, it hands over nothing more: its messages were cleared.
  */
 export function createChat({
   id,
@@ -28,11 +30,14 @@ export function createChat({
   messages?: UIMessage[];
   onMessages: (messages: UIMessage[]) => void;
 }): ChatState<UIMessage> {
+  const signOut = lastSignOut();
   return new ChatState({
     id,
     messages,
     transport,
-    onFinish: ({ messages }) => onMessages(messages),
+    onFinish: ({ messages }) => {
+      if (lastSignOut() === signOut) onMessages(messages);
+    },
   });
 }
 

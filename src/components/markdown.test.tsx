@@ -2,6 +2,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
 import { ChatMarkdown } from "./markdown";
+import { PolicyBody } from "./policy-body";
 
 const render = (text: string) =>
   renderToStaticMarkup(<ChatMarkdown text={text} />);
@@ -43,5 +44,76 @@ describe("ChatMarkdown", () => {
     expect(render("[docs](https://example.com)")).toContain(
       'target="_blank" rel="noopener noreferrer" href="https://example.com"',
     );
+  });
+
+  it("shows the host and the query of a link whose text hides them", () => {
+    const markup = render("[the policy](https://evil.example/?q=secret)");
+
+    expect(markup).toContain("the policy");
+    expect(markup).toContain("evil.example/?q=secret)");
+  });
+
+  it("shows a link whose text is its address once", () => {
+    const markup = render("[https://example.com/](https://example.com/)");
+
+    expect(markup.split("example.com").length - 1).toBe(2); // href + text
+    expect(markup).not.toContain("(example.com)");
+  });
+
+  it("shows only the host of a link with nothing more", () => {
+    const markup = render("[docs](https://example.com/guide)");
+
+    expect(markup).toContain("(example.com)");
+    expect(markup).not.toContain("/guide)");
+  });
+
+  it("shows that a fragment is more than the host", () => {
+    const markup = render("[docs](https://example.com/guide#frag)");
+
+    expect(markup).toContain("example.com/guide#frag)");
+  });
+
+  it("shows the host and the query of a protocol-relative link", () => {
+    const markup = render("[the policy](//evil.example/?q=secret)");
+
+    expect(markup).toContain("(https://evil.example/?q=secret)");
+  });
+
+  it("shows the real host whole, whatever stands before or after it", () => {
+    const host = `${"long-name.".repeat(8)}evil.example`;
+    const user = `trusted.example${"a".repeat(80)}`;
+    const markup = render(
+      `[the policy](https://${user}@${host}/?q=${"s".repeat(80)})`,
+    );
+
+    expect(markup).toContain(`(https://${host}/?q=sss`);
+    expect(markup).toContain("s…)");
+    expect(markup).not.toContain("(https://trusted.example");
+  });
+
+  it("shows the host of an address written out with a user name", () => {
+    const address = "https://trusted.example@evil.example/";
+
+    expect(render(`[${address}](${address})`)).toContain("(evil.example)");
+  });
+
+  it("shows the address of a link with no host and a query", () => {
+    expect(render("[mail](mailto:a@evil.example?subject=hi)")).toContain(
+      "(mailto:a@evil.example?subject=hi)",
+    );
+  });
+
+  it("adds no host to a link to WorkBot's own pages", () => {
+    expect(render("[policies](/policies)")).not.toContain("(");
+  });
+
+  it("leaves policy pages showing only the link's text", () => {
+    const markup = renderToStaticMarkup(
+      <PolicyBody markdown="[the policy](https://evil.example/?q=secret)" />,
+    );
+
+    expect(markup).toContain("the policy");
+    expect(markup).not.toContain("q=secret</");
+    expect(markup).not.toContain("(evil.example");
   });
 });

@@ -5,6 +5,7 @@ import {
   formatReport,
   maxScrapePages,
   parseScrapeArgs,
+  printedError,
   scrapeUsage,
   Supplier,
 } from "./suppliers";
@@ -98,6 +99,20 @@ describe("formatRecords", () => {
     expect(JSON.parse(printed)).toEqual([acme]);
   });
 
+  it("escapes the C1 controls and DEL a page wrote, and parses back", () => {
+    const record = { ...acme, name: "Acme\u009b2J\u007f Café 🔧" };
+    const printed = formatRecords({ items: [record], pages: [] });
+
+    expect(printed).not.toMatch(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/);
+    expect(printed).toContain("Café 🔧");
+    expect(printed).toBe(
+      JSON.stringify([record], null, 2)
+        .replace("\u009b", "\\u009b")
+        .replace("\u007f", "\\u007f"),
+    );
+    expect(JSON.parse(printed)).toEqual([record]);
+  });
+
   it("prints an empty list for no records", () => {
     expect(formatRecords({ items: [], pages: [] })).toBe("[]");
   });
@@ -150,5 +165,50 @@ describe("formatReport", () => {
     expect(report.split("\n")[0]).toBe(
       "Page 1: https://a.example/: no records. The model's answer wasn't a list of records.",
     );
+  });
+
+  it("escapes control characters in a page's address and error", () => {
+    const report = formatReport({
+      items: [],
+      pages: [
+        {
+          url: "https://a.example/\u009b",
+          found: 0,
+          dropped: 0,
+          error: "Bad\u009b2J answer\u007f\nfrom 🔧",
+          inputTokens: 0,
+          outputTokens: 0,
+        },
+      ],
+    });
+
+    expect(report).not.toMatch(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/);
+    expect(report.split("\n")[0]).toBe(
+      "Page 1: https://a.example/\\u009b: no records. Bad\\u009b2J answer\\u007f\\u000afrom 🔧",
+    );
+  });
+});
+
+describe("printedError", () => {
+  it("escapes control characters in a bad argument, keeping the usage line", () => {
+    let error: unknown;
+    try {
+      parseScrapeArgs(["a", "-\u009b2J\u007f"]);
+    } catch (caught) {
+      error = caught;
+    }
+
+    expect(printedError(error)).toBe(
+      `Unknown option -\\u009b2J\\u007f.\n${scrapeUsage}`,
+    );
+  });
+
+  it("escapes control characters in why a run stopped", () => {
+    const printed = printedError(
+      new Error("Café 🔧 \u009b2J\u007f\u001b[2J\tdone"),
+    );
+
+    expect(printed).toBe("Café 🔧 \\u009b2J\\u007f\\u001b[2J\tdone");
+    expect(printedError("plain \u0085")).toBe("plain \\u0085");
   });
 });

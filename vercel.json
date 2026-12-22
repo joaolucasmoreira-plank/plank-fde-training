@@ -3,6 +3,9 @@
   "git": { "deploymentEnabled": { "fleet_*": false } },
   "functions": {
     "src/app/api/chat/route.ts": { "supportsCancellation": true },
-    "src/app/api/generate/route.ts": { "supportsCancellation": true }
+    "src/app/api/generate/route.ts": { "supportsCancellation": true },
+    "src/app/api/intake/route.ts": { "supportsCancellation": true },
+    "src/app/api/transcribe/route.ts": { "supportsCancellation": true },
+    "src/app/api/voice/route.ts": { "supportsCancellation": true }
   }
 }

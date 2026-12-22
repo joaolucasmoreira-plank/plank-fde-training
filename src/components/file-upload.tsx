@@ -42,6 +42,16 @@ function PickButton({
   );
 }
 
+/** The reason the file was refused, hidden while the next file is being read. */
+function Message({ children }: { children?: string }) {
+  const { pending } = useFormStatus();
+  return (
+    <p aria-live="polite" className="text-sm text-destructive empty:hidden">
+      {pending ? undefined : children}
+    </p>
+  );
+}
+
 const idle: UploadState = {};
 
 /**
@@ -112,9 +122,7 @@ export function FileUpload({
         onChange={picked}
       />
       <PickButton {...labels} onPick={() => input.current?.click()} />
-      <p aria-live="polite" className="text-sm text-destructive empty:hidden">
-        {refusal ?? state.error}
-      </p>
+      <Message>{refusal ?? state.error}</Message>
     </form>
   );
 }

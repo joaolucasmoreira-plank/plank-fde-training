@@ -311,6 +311,28 @@ describe("printable", () => {
       "a\\u001b[2Jb\nc\td\\u0007",
     );
   });
+
+  it("escapes characters that reverse text or break lines, with and without keepLines", () => {
+    const codes = [
+      0x200e,
+      0x200f,
+      ...Array.from({ length: 5 }, (_, i) => 0x202a + i),
+      ...Array.from({ length: 4 }, (_, i) => 0x2066 + i),
+      0x2028,
+      0x2029,
+    ];
+    for (const code of codes) {
+      const escape = `\\u${code.toString(16).padStart(4, "0")}`;
+      const text = `a${String.fromCharCode(code)}b`;
+      expect(printable(text)).toBe(`a${escape}b`);
+      expect(printable(text, { keepLines: true })).toBe(`a${escape}b`);
+    }
+  });
+
+  it("leaves accents, joined emoji and right-to-left words alone", () => {
+    const text = "café 👨‍👩‍👧 مرحبا שלום\n\t";
+    expect(printable(text, { keepLines: true })).toBe(text);
+  });
 });
 
 describe("/research", () => {

@@ -99,7 +99,10 @@ export async function research(
     let text = "";
     const maxTokens = researchMaxTokens[step];
     const { stop } = await withTrace(
-      { name: `research-${step}`, prompt: `workbot/research-${step}@1` },
+      {
+        name: `research-${step}`,
+        prompt: `workbot/research-${step}@${step === "plan" ? 2 : 1}`,
+      },
       () =>
         provider.stream(
           { model: model.id, system, messages, maxTokens },
@@ -117,7 +120,14 @@ export async function research(
 
   // 1. Plan.
   on.step(`Planning what to read and search, with ${small.id}`);
-  const plan = await makePlan(question, policies, small, ask, on);
+  const plan = await makePlan(
+    question,
+    policies,
+    small,
+    ask,
+    on,
+    Boolean(apiKey),
+  );
 
   // 2. Gather.
   const searches = apiKey ? plan.searches : [];
@@ -216,27 +226,33 @@ async function makePlan(
   model: Model,
   ask: Ask,
   on: ResearchEvents,
+  canSearch: boolean,
 ): Promise<Plan> {
+  const system = planSystem(canSearch);
   const messages: Message[] = [
     { role: "user", content: planPrompt(question, policies) },
   ];
   let problem = "";
   for (let attempt = 1; attempt <= 2; attempt++) {
-    const { text } = await ask(model, planSystem, messages, "plan");
+    const { text } = await ask(model, system, messages, "plan");
     let empty = false;
     try {
       const plan = parsePlan(text, policies);
-      if (plan.policies.length > 0 || plan.searches.length > 0) return plan;
+      if (plan.policies.length > 0) return plan;
+      if (canSearch && plan.searches.length > 0) return plan;
       empty = true;
-      problem =
-        "it chose no policies from the list and no searches, so there's nothing to read";
+      problem = canSearch
+        ? "it chose no policies from the list and no searches, so there's nothing to read"
+        : "it chose no policies from the list, and web search is off, so there's nothing to read";
     } catch (error) {
       problem = (error as Error).message;
     }
     if (attempt === 2) {
       throw new Error(
         empty
-          ? `The research plan chose no policies and no searches after 2 tries, so there's nothing to answer from.`
+          ? canSearch
+            ? `The research plan chose no policies and no searches after 2 tries, so there's nothing to answer from.`
+            : `The research plan chose no policies after 2 tries, and web search is off because BRAVE_SEARCH_API_KEY isn't set, so there's nothing to answer from.`
           : `The research plan wasn't valid JSON after 2 tries: ${problem}.`,
       );
     }
@@ -381,7 +397,9 @@ function findModel(
   return model;
 }
 
-const planSystem = `You plan research for WorkBot, a company's internal assistant. Given a question and the company's policies, choose up to ${maxPlanned} policies that could answer it, by slug, and up to ${maxPlanned} web searches for what the policies may not cover. Choose no searches when the policies are enough.
+const planSystem = (
+  canSearch: boolean,
+) => `You plan research for WorkBot, a company's internal assistant. Given a question and the company's policies, choose up to ${maxPlanned} policies that could answer it, by slug, and up to ${maxPlanned} web searches for what the policies may not cover. Choose no searches when the policies are enough.${canSearch ? "" : " Web search is off: choose no searches, and at least one policy."}
 
 Reply with only a JSON object, with no code fence and nothing before or after it:
 {"policies": ["<slug>", ...], "searches": ["<query>", ...]}`;

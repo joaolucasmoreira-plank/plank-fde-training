@@ -86,11 +86,22 @@ const clock = new Intl.DateTimeFormat("en-GB", {
   timeZone: "UTC",
 });
 
-/** A time as HH:MM UTC, with the full time on hover. */
+const dayOf = new Intl.DateTimeFormat("en-GB", {
+  day: "numeric",
+  month: "short",
+  timeZone: "UTC",
+});
+
+/** A time as HH:MM UTC, with the day first when it isn't today (UTC), and the full time on hover. */
 function Time({ iso }: { iso: string }) {
+  const date = new Date(iso);
+  const day = dayOf.format(date);
+  const today = day === dayOf.format(new Date());
+  const sameYear = date.getUTCFullYear() === new Date().getUTCFullYear();
   return (
     <time dateTime={iso} title={iso}>
-      {clock.format(new Date(iso))} UTC
+      {today && sameYear ? "" : `${day}, `}
+      {clock.format(date)} UTC
     </time>
   );
 }

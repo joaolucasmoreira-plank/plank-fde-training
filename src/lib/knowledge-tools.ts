@@ -35,6 +35,15 @@ export const customerSections = [
   "policies",
 ] as const satisfies readonly Section[];
 
+/**
+ * The most characters of a document cat returns whole; a longer one comes as
+ * its list of sections. The longest document in content/knowledge today is
+ * about 1,600 characters, so 6,000 (about 1,500 tokens) leaves room for
+ * documents several times that, and still keeps one cat from filling a
+ * model's context, which it pays for again on every later step.
+ */
+export const MAX_CAT_CHARACTERS = 6000;
+
 /** What the knowledge tools tell their caller, and what they search with. */
 export type KnowledgeToolOptions = {
   /** Hears the slug of each document a find returns. */
@@ -177,6 +186,20 @@ export function knowledgeTools(
       const { path, anchor } = parsePath(input.path);
       const document = view.documentAt(path);
       if (anchor === undefined) {
+        // Never cut a document in the middle: a list of its sections is
+        // not a read, so onRead stays silent and nothing can cite it.
+        if (document.body.trim().length > MAX_CAT_CHARACTERS) {
+          return [
+            `# ${document.title}`,
+            `Path: ${path}`,
+            `This document is too long to return whole (${document.body.trim().length} characters). Its sections:`,
+            ...chunksOf(document).map(
+              (chunk) =>
+                `${chunk.path}#${anchorOf(chunk.heading)}  ${chunk.heading ?? "Introduction"}`,
+            ),
+            "To read it, cat one of these sections by its path#anchor.",
+          ].join("\n");
+        }
         onRead?.(document.slug);
         return `# ${document.title}\nPath: ${path}\nOwner: ${document.owner}. Updated ${document.updated}.\n\n${document.body.trim()}`;
       }

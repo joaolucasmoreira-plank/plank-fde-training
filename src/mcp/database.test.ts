@@ -7,6 +7,7 @@ import { createRequest } from "@/lib/requests/store";
 
 import {
   databaseServer,
+  MAX_ANSWER,
   MAX_ROWS,
   type Query,
   SAMPLE_ROWS,
@@ -298,5 +299,95 @@ describe("the database MCP server", () => {
     it("refuses a superuser, such as the app's own login", async () => {
       expect(await writeAccess(as(db))).toContain("It is a superuser.");
     });
+  });
+});
+
+describe("what an answer holds", () => {
+  /** Calls `tool` on a server whose database answers `rows`. */
+  async function answerWith(
+    rows: Record<string, unknown>[],
+    tool: "query" | "describe-table" = "query",
+  ) {
+    const fake: Query = async (text) =>
+      text.includes("information_schema.tables")
+        ? [{ name: "inbox" }]
+        : text.includes("count(*)")
+          ? [{ count: rows.length }]
+          : text.includes("information_schema.columns")
+            ? []
+            : rows;
+    const [clientTransport, serverTransport] =
+      InMemoryTransport.createLinkedPair();
+    await databaseServer(fake).connect(serverTransport);
+    const fakeClient = new Client({ name: "test", version: "1.0.0" });
+    await fakeClient.connect(clientTransport);
+    const response = (await fakeClient.callTool({
+      name: tool,
+      arguments: tool === "query" ? { sql: "select 1" } : { table: "inbox" },
+    })) as ToolResult;
+    await fakeClient.close();
+    return JSON.parse(response.content[0]?.text ?? "");
+  }
+
+  it.each([
+    ["a Buffer", () => Buffer.alloc(4_000_000, 7)],
+    ["a Uint8Array", () => new Uint8Array(4_000_000).fill(7)],
+  ])("shows %s as its size, from both tools", async (_, file) => {
+    const rows = [{ name: "a.pdf", file: file() }];
+
+    const queried = await answerWith(rows, "query");
+    const described = await answerWith(rows, "describe-table");
+
+    expect(queried.rows[0]).toEqual({ name: "a.pdf", file: "4000000 bytes" });
+    expect(described.sampleRows[0]).toEqual({
+      name: "a.pdf",
+      file: "4000000 bytes",
+    });
+  });
+
+  it("cuts a long embedding and shows its length", async () => {
+    const vector = Array.from({ length: 1024 }, (_, i) => i / 1000);
+    const asText = `[${vector.join(",")}]`;
+
+    const answer = await answerWith([
+      { as_array: vector, as_text: asText, short: [1, 2, 3] },
+    ]);
+
+    const [row] = answer.rows;
+    expect(row.as_array).toContain("1024 values");
+    expect(row.as_text).toContain("1024 values");
+    expect(row.as_array.length).toBeLessThan(200);
+    expect(row.as_text.length).toBeLessThan(200);
+    expect(row.short).toEqual([1, 2, 3]);
+  });
+
+  it("still returns a bigint as a string", async () => {
+    const answer = await answerWith([{ n: BigInt("9007199254740993") }]);
+
+    expect(answer.rows[0]).toEqual({ n: "9007199254740993" });
+  });
+
+  it("cuts an answer over the set size, says so, and stays valid JSON", async () => {
+    const rows = Array.from({ length: 100 }, (_, i) => ({
+      i,
+      text: "x".repeat(5_000),
+    }));
+
+    const answer = await answerWith(rows);
+
+    expect(answer.truncated).toBe(true);
+    expect(answer.message).toMatch(/cut/i);
+    expect(JSON.stringify(answer, null, 2).length).toBeLessThanOrEqual(
+      MAX_ANSWER,
+    );
+  });
+
+  it("keeps a cut answer full of quotes within the size, and still useful", async () => {
+    const answer = await answerWith([{ text: '"\\'.repeat(MAX_ANSWER) }]);
+
+    expect(answer.truncated).toBe(true);
+    const { length } = JSON.stringify(answer, null, 2);
+    expect(length).toBeLessThanOrEqual(MAX_ANSWER);
+    expect(length).toBeGreaterThan(MAX_ANSWER * 0.8);
   });
 });

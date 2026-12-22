@@ -1,11 +1,18 @@
 import { describe, expect, it } from "vitest";
 
-import type { BrowseResult } from "../src/lib/browse";
+import {
+  describeStep,
+  type BrowseResult,
+  type BrowseStep,
+} from "../src/lib/browse";
 import {
   browseModel,
   browseUsage,
   formatBrowseReport,
   parseBrowseArgs,
+  resultLine,
+  stepLine,
+  stoppedLine,
 } from "./browsing";
 
 const task = "Find the payment status of invoice INV-4411.";
@@ -111,5 +118,64 @@ describe("formatBrowseReport", () => {
     expect(formatBrowseReport(run("stopped", 10))).toMatch(
       /^Stopped after 10 steps, /,
     );
+  });
+});
+
+describe("the lines the terminal prints", () => {
+  const hostile = "a\x1b[2Kb\x1b]0;x\x07c\u009bd\x7f";
+  // Nothing below U+0020 but a line break, and nothing from U+007F to U+009F.
+  const clean = (text: string) =>
+    expect(text).not.toMatch(/[\u0000-\u0009\u000b-\u001f\u007f-\u009f]/);
+
+  const step = (over: Partial<BrowseStep>): BrowseStep => ({
+    number: 1,
+    action: { action: "wait", ms: 500, why: "ok" },
+    inputTokens: 0,
+    outputTokens: 0,
+    ...over,
+  });
+
+  it("cleans a step's reason", () => {
+    const line = stepLine(
+      step({ action: { action: "wait", ms: 500, why: hostile } }),
+    );
+    clean(line);
+    expect(line).toContain("\\u001b[2K");
+  });
+
+  it("cleans the address of a goto", () => {
+    clean(
+      stepLine(step({ action: { action: "goto", url: hostile, why: "go" } })),
+    );
+  });
+
+  it("cleans a step's error", () => {
+    clean(stepLine(step({ error: hostile })));
+    clean(stepLine(step({ action: undefined, error: hostile })));
+  });
+
+  it("cleans the result of done and keeps its line breaks", () => {
+    const line = resultLine(`${hostile}\nsecond line`);
+    clean(line);
+    expect(line).toContain("\nsecond line");
+  });
+
+  it("cleans the reason of give_up", () => {
+    clean(resultLine(hostile));
+  });
+
+  it("cleans an error that ends the run", () => {
+    clean(stoppedLine(new Error(hostile)));
+    clean(stoppedLine(hostile));
+  });
+
+  it("prints ordinary text, accents and emoji as they are", () => {
+    expect(resultLine("Pago em dia ✅ café 日本")).toBe(
+      "Pago em dia ✅ café 日本",
+    );
+    expect(stoppedLine(new Error("Não deu 🙁"))).toBe(
+      "The run stopped: Não deu 🙁",
+    );
+    expect(describeStep(step({}))).toBe(stepLine(step({})));
   });
 });

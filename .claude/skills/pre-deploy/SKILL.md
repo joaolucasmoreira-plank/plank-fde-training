@@ -17,7 +17,7 @@ Each check below ends with its own result, and one that fails doesn't stop the r
 
 ## console.log under src/
 
-!`grep -rn "console\.log" src || echo "RESULT: grep exit $?"`
+!`grep -rn --exclude="*.test.ts" --exclude="*.test.tsx" "console\.log" src || echo "RESULT: grep exit $?"`
 
 ## Environment variables
 

@@ -400,21 +400,46 @@ export async function indexKnowledge(
   const embeddings = embedder
     ? await embedder.embed(all.map(chunkText), "document")
     : undefined;
+  const columns =
+    "(path, position, section, slug, title, heading, text, hash, embedding)";
+  const values =
+    "$1, c.position, $2, $3, $4, c.heading, c.text, $5, c.embedding::vector";
+  const given = `select * from unnest($6::int[], $7::text[], $8::text[], $9::text[])
+    as given(position, heading, text, embedding)`;
   let next = 0;
   for (const { path, chunks, hash } of changed) {
     const vectors = chunks.map(() => embeddings?.[next++]);
     // An upsert, then deleting the positions past the last chunk: two syncs
     // running at once write the same rows instead of adding twice as many.
+    // A chunk written without an embedding keeps the stored one while its
+    // title, heading and text, which it's made from, are the same. The first
+    // search (`onlyMissing`) only adds, and only the run whose first chunk
+    // lands adds the rest: one that waited for another run's first chunk
+    // adds nothing, so two versions of a document never mix.
     await query(
-      `insert into chunks (path, position, section, slug, title, heading, text, hash, embedding)
-       select $1, c.position, $2, $3, $4, c.heading, c.text, $5, c.embedding::vector
-       from unnest($6::int[], $7::text[], $8::text[], $9::text[])
-         as c(position, heading, text, embedding)
-       on conflict (path, position) do update set
-         section = excluded.section, slug = excluded.slug,
-         title = excluded.title, heading = excluded.heading,
-         text = excluded.text, hash = excluded.hash,
-         embedding = excluded.embedding`,
+      options.onlyMissing
+        ? `with c as (${given}),
+           first as (
+             insert into chunks ${columns}
+             select ${values} from c where c.position = 0
+             on conflict (path, position) do nothing returning 1
+           )
+           insert into chunks ${columns}
+           select ${values} from c
+           where c.position > 0 and exists (select 1 from first)
+           on conflict (path, position) do nothing`
+        : `insert into chunks ${columns}
+           select ${values} from (${given}) as c
+           on conflict (path, position) do update set
+             section = excluded.section, slug = excluded.slug,
+             embedding = case
+               when excluded.embedding is not null then excluded.embedding
+               when chunks.title = excluded.title
+                 and chunks.heading is not distinct from excluded.heading
+                 and chunks.text = excluded.text then chunks.embedding
+               else null end,
+             title = excluded.title, heading = excluded.heading,
+             text = excluded.text, hash = excluded.hash`,
       [
         path,
         chunks[0].section,
@@ -427,10 +452,11 @@ export async function indexKnowledge(
         vectors.map((vector) => (vector ? vectorText(vector) : null)),
       ],
     );
-    await query(`delete from chunks where path = $1 and position >= $2`, [
-      path,
-      chunks.length,
-    ]);
+    if (!options.onlyMissing)
+      await query(`delete from chunks where path = $1 and position >= $2`, [
+        path,
+        chunks.length,
+      ]);
   }
 
   const paths = documents.map(pathOf);

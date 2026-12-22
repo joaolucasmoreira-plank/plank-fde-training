@@ -1,4 +1,5 @@
-import { readFile } from "node:fs/promises";
+import { access, readFile } from "node:fs/promises";
+import path from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -9,6 +10,22 @@ import {
   TranscriberError,
   UnreadableAudioError,
 } from "./transcribe";
+
+// Real ffmpeg unless a test sets `ffmpegRun`.
+const video = vi.hoisted(() => ({
+  ffmpegRun: undefined as
+    undefined | ((args: string[], signal?: AbortSignal) => Promise<never>),
+}));
+vi.mock("@/lib/video", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/video")>();
+  return {
+    ...actual,
+    runFfmpeg: (args: string[], signal?: AbortSignal) =>
+      video.ffmpegRun
+        ? video.ffmpegRun(args, signal)
+        : actual.runFfmpeg(args, signal),
+  };
+});
 
 // The key a test sets; src/lib/transcribe.live.test.ts calls the real Cohere.
 const settings = vi.hoisted(() => ({
@@ -36,11 +53,13 @@ const clip = new Uint8Array(
 const fetch = vi.fn<typeof globalThis.fetch>();
 
 beforeEach(() => {
+  video.ffmpegRun = undefined;
   settings.cohereApiKey = "co-test-key";
   vi.stubGlobal("fetch", fetch);
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   fetch.mockReset();
   vi.unstubAllGlobals();
 });
@@ -78,6 +97,94 @@ describe("transcribe", () => {
       transcribe(new TextEncoder().encode("not a recording")),
     ).rejects.toBeInstanceOf(UnreadableAudioError);
     expect(fetch).not.toHaveBeenCalled();
+  });
+
+  describe("when ffmpeg can't convert the clip", () => {
+    /** The folder the conversion made, from the input path it gave ffmpeg. */
+    let folder = "";
+    beforeEach(() => {
+      folder = "";
+    });
+    /** Until ffmpeg has been started; real time, so fake timers can't stall it. */
+    const started = async () => {
+      while (folder === "") await new Promise((done) => setImmediate(done));
+    };
+    const exists = (file: string) =>
+      access(file).then(
+        () => true,
+        () => false,
+      );
+    const run =
+      (fail: (signal?: AbortSignal) => Promise<never>) =>
+      (args: string[], signal?: AbortSignal) => {
+        folder = path.dirname(args[args.indexOf("-i") + 1]);
+        return fail(signal);
+      };
+    const untilAborted = (signal?: AbortSignal) =>
+      new Promise<never>((_, reject) =>
+        signal?.addEventListener("abort", () => reject(signal.reason)),
+      );
+
+    it.each([
+      [
+        "isn't installed",
+        new Error("ffmpeg isn't installed. Run pnpm install."),
+      ],
+      [
+        "can't be run",
+        Object.assign(new Error("spawn EACCES"), { code: "EACCES" }),
+      ],
+    ])(
+      "fails with a TranscriberError, not UnreadableAudioError, when ffmpeg %s",
+      async (_, error) => {
+        video.ffmpegRun = run(() => Promise.reject(error));
+
+        const failure = transcribe(clip);
+
+        await expect(failure).rejects.toBeInstanceOf(TranscriberError);
+        await expect(failure).rejects.not.toBeInstanceOf(UnreadableAudioError);
+        expect(await exists(folder)).toBe(false);
+        expect(fetch).not.toHaveBeenCalled();
+      },
+    );
+
+    it("keeps UnreadableAudioError for ffmpeg's own complaint, and removes the folder", async () => {
+      video.ffmpegRun = run(() =>
+        Promise.reject(new Error("Invalid data found when processing input")),
+      );
+
+      await expect(transcribe(clip)).rejects.toBeInstanceOf(
+        UnreadableAudioError,
+      );
+      expect(await exists(folder)).toBe(false);
+    });
+
+    it("kills ffmpeg when the request's signal aborts, and removes the folder", async () => {
+      video.ffmpegRun = run(untilAborted);
+      const controller = new AbortController();
+
+      const failure = transcribe(clip, controller.signal);
+      await started();
+      controller.abort(new Error("The caller left."));
+
+      await expect(failure).rejects.toBeInstanceOf(TranscriberError);
+      expect(await exists(folder)).toBe(false);
+      expect(fetch).not.toHaveBeenCalled();
+    });
+
+    it("kills ffmpeg at its time limit with a TranscriberError, and removes the folder", async () => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      video.ffmpegRun = run(untilAborted);
+
+      const failure = transcribe(clip);
+      const settled = expect(failure).rejects.toBeInstanceOf(TranscriberError);
+      await started();
+      await vi.advanceTimersByTimeAsync(15_000);
+
+      await settled;
+      expect(await exists(folder)).toBe(false);
+      expect(fetch).not.toHaveBeenCalled();
+    });
   });
 
   it.each([

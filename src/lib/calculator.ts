@@ -84,6 +84,7 @@ export function evaluate(expression: string): number {
     let value = unary();
     while (isOp("*", "/", "%")) {
       const op = tokens[position++].value;
+      if (op === "%") refusePercentage();
       const right = unary();
       if (op === "*") {
         value = finite(value * right);
@@ -96,6 +97,20 @@ export function evaluate(expression: string): number {
       }
     }
     return value;
+  }
+
+  // % is a remainder, so a % with nothing to divide by, or a sign after it,
+  // is a percentage the model meant, and guessing its value would be wrong.
+  function refusePercentage() {
+    const next = peek();
+    if (
+      next === undefined ||
+      (next.kind === "op" && "+-)".includes(next.value))
+    ) {
+      throw new CalculatorError(
+        "A % is a remainder, not a percentage. Write 15% as 0.15, as in 200 * 0.15 + 10. To take a remainder, put the divisor after it, in brackets if it is negative.",
+      );
+    }
   }
 
   function unary(): number {

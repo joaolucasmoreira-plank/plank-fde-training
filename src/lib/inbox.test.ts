@@ -90,6 +90,26 @@ describe("updateItem", () => {
     expect(await getItem(id)).toEqual(item);
   });
 
+  it("saves NULs and unpaired surrogates out of a record, keeping emoji and accents", async () => {
+    const { id } = await upload();
+
+    const item = await updateItem(id, {
+      data: {
+        vendor: "Ac\0me \ud83d é 😀",
+        lines: [{ "de\0sc": "a\ude00b" }],
+      },
+      confidence: { "ven\0dor": 0.9 },
+      review: ["to\0tal"],
+    });
+
+    expect(item).toMatchObject({
+      data: { vendor: "Acme  é 😀", lines: [{ desc: "ab" }] },
+      confidence: { vendor: 0.9 },
+      review: ["total"],
+    });
+    expect(await getItem(id)).toEqual(item);
+  });
+
   it("refuses a status outside the list and an item that doesn't exist", async () => {
     const { id } = await upload();
 

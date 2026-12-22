@@ -6,11 +6,13 @@ import { MockLanguageModelV4 } from "ai/test";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { Invoice, kinds, schemas } from "./document-model";
+import { ingest, UnreadablePageError } from "./documents";
 import {
   BadAnswerError,
   classify,
   classifyInstructions,
   content,
+  EmptyDocumentError,
   extract,
   fittingKind,
   fromPath,
@@ -268,6 +270,55 @@ describe("content", () => {
   });
 });
 
+describe("a document with no text", () => {
+  const shell = async () =>
+    new Response(
+      '<html><body><div id="root"></div><script>render()</script></body></html>',
+      { headers: { "content-type": "text/html" } },
+    );
+
+  it("refuses a page with no text before any model call", async () => {
+    const model = scripted(good);
+    await expect(
+      extract({ kind: "url", url: "https://example.com/app" }, Invoice, model, {
+        web: { fetch: shell },
+      }),
+    ).rejects.toThrow(EmptyDocumentError);
+    expect(model.doGenerateCalls).toHaveLength(0);
+  });
+
+  it("refuses blank text before any model call", async () => {
+    const model = scripted(good);
+    await expect(
+      extract({ kind: "text", text: " \n\t " }, Invoice, model),
+    ).rejects.toThrow(/no text/);
+    expect(model.doGenerateCalls).toHaveLength(0);
+  });
+
+  it("gives ingest's error for an unreadable page", async () => {
+    const model = scripted(good);
+    await expect(
+      ingest({ kind: "url", url: "https://example.com/app" }, "app", model, {
+        web: { fetch: shell },
+      }),
+    ).rejects.toThrow(UnreadablePageError);
+    expect(model.doGenerateCalls).toHaveLength(0);
+  });
+
+  it("never cuts an emoji in half", async () => {
+    const model = scripted(good);
+    const text = "a".repeat(maxTextChars - 1) + "😀 end";
+    await extract({ kind: "text", text }, Invoice, model);
+    const user = model.doGenerateCalls[0].prompt.find(
+      (message) => message.role === "user",
+    );
+    const sent = JSON.stringify(user?.content);
+    expect(sent).toContain("cut short");
+    const part = (user?.content as { text: string }[])[0].text;
+    expect(part.isWellFormed()).toBe(true);
+  });
+});
+
 describe("fromPath", () => {
   let dir: string;
   const write = async (name: string, data: string | Uint8Array) => {
@@ -308,6 +359,17 @@ describe("fromPath", () => {
     expect(text).not.toContain("<p>");
     expect(text).not.toContain("p{}");
   });
+
+  it.each(["page.htm", "page.HTM", "page.HTML"])(
+    "reads %s as the page's text",
+    async (name) => {
+      const file = await write(name, "<p>Dear team,</p>");
+      expect(await fromPath(file)).toEqual({
+        kind: "text",
+        text: "Dear team,",
+      });
+    },
+  );
 
   it("reads anything else as text", async () => {
     const file = await write("email.txt", "Subject: <broken chairs>");

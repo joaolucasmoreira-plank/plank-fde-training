@@ -42,7 +42,7 @@ export type Completion = {
   /** A model id from the provider's list. The first model when left out. */
   model?: string;
   system?: string;
-  /** The most tokens the reply may use. 16,000 when left out. */
+  /** The most tokens the reply may use. 2,000 when left out. */
   maxTokens?: number;
   effort?: Effort;
   /** How random the reply is, from 0 to 2. The model's own default when left out. */
@@ -100,7 +100,7 @@ export type Provider = {
   stream(completion: Completion, events: StreamEvents): Promise<Reply>;
 };
 
-export const defaultMaxTokens = 16_000;
+export const defaultMaxTokens = 2_000;
 
 export type AnthropicOptions = {
   /** Defaults to config.anthropicApiKey. */
