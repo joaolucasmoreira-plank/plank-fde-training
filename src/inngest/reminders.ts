@@ -13,9 +13,10 @@ const day = 24 * 60 * 60 * 1000;
 /**
  * The morning reminders, every day at 09:00 UTC and whenever an admin asks:
  * a nudge to the admins for each review that has waited more than a day,
- * and a check-in with the team on each open request older than a week. Each
- * message's key holds the day the run found it, so however often it runs,
- * an item or a request gets at most one a day.
+ * and a check-in with the team on each open request older than a week that
+ * wasn't asked about in the 6 days before. Each message's key holds the day the
+ * run found it, so however often it runs, an item gets at most one a day and a
+ * request one in 7.
  */
 export const reminders = inngest.createFunction(
   {
@@ -56,7 +57,7 @@ export const reminders = inngest.createFunction(
 
     const stale = await step.run("find-stale", async () => {
       const now = new Date();
-      const requests = await openSince(new Date(now.getTime() - 7 * day));
+      const requests = await openSince(now);
       return {
         today: now.toISOString().slice(0, 10),
         requests: requests.map(({ id, title, team, createdAt }) => ({
