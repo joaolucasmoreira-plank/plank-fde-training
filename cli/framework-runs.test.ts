@@ -1,9 +1,19 @@
+import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+
 import { MemorySaver } from "@langchain/langgraph";
 import postgres from "postgres";
 import { describe, expect, it, vi } from "vitest";
 
+import type { ResearchResult } from "../src/lib/research-agent.ts";
 import {
+  allReported,
+  compareFrameworks,
+  documentsCited,
+  formatComparison,
   formatResult,
+  frameworks,
   frameworksUsage,
   holdThread,
   openSaver,
@@ -25,7 +35,7 @@ describe("parseFrameworksArgs", () => {
   });
 
   it.each([
-    [[], "Say which framework to run with --only."],
+    [["--topic", "vendor"], "Say which framework to run with --only."],
     [["--only", "crewai"], 'There is no framework "crewai".'],
     [["--only", "langgraph"], "Say what to research with --topic."],
     [["--only", "langgraph", "--topic", "pets"], 'There is no topic "pets".'],
@@ -45,6 +55,10 @@ describe("parseFrameworksArgs", () => {
     expect(() => parseFrameworksArgs(argv)).toThrow(
       `${message}\n${frameworksUsage}`,
     );
+  });
+
+  it("compares them all without flags", () => {
+    expect(parseFrameworksArgs([])).toBeUndefined();
   });
 
   it("lists every framework and topic in the usage", () => {
@@ -147,5 +161,131 @@ $0.0032, 9.9 seconds`);
     expect(formatResult({ ...result, report: undefined, usage })).toMatch(
       /^The run ended without a report: it reached the limit of 12 model calls\./,
     );
+  });
+});
+
+describe("the comparison", () => {
+  const answered: ResearchResult = {
+    report: "Finance checks first [Vendor onboarding].",
+    findings: [
+      { claim: "Finance checks.", source: "Vendor onboarding" },
+      { claim: "Legal checks.", source: "Vendor onboarding" },
+    ],
+    toolCalls: Array(4).fill({
+      name: "search",
+      input: {},
+      result: "",
+      failed: false,
+    }),
+    usage: {
+      modelCalls: 5,
+      inputTokens: 20_000,
+      outputTokens: 1_500,
+      cacheReadTokens: 12_000,
+      cacheWriteTokens: 0,
+    },
+    dollars: 0.002,
+    milliseconds: 10_000,
+  };
+  const always = async () => answered;
+
+  it("runs one at a time, and prints 15 rows and a line per framework", async () => {
+    const folder = await mkdtemp(path.join(tmpdir(), "frameworks-"));
+    let going = 0;
+    const run = async () => {
+      expect(++going).toBe(1);
+      await new Promise((done) => setTimeout(done, 1));
+      going--;
+      return answered;
+    };
+    const outcomes = await compareFrameworks(
+      { langgraph: run, claude: run, openai: run },
+      folder,
+      () => {},
+    );
+    const lines = formatComparison(outcomes).split("\n");
+    expect(lines).toHaveLength(2 + 15 + 1 + 3);
+    expect(lines[2]).toBe(
+      "| vendor | langgraph | 10.0 s | 4 | 20,000 (12,000) | 1,500 | $0.0020 | 2 | 1/4 | report |",
+    );
+    expect(lines[16]).toMatch(/^\| leaving \| openai \|/);
+    expect(lines.at(-1)).toBe(
+      "- openai: 5 runs, 10.0 s and 4.0 tool calls per run on average, $0.0100 in total",
+    );
+    expect(allReported(outcomes)).toBe(true);
+    expect(await readdir(folder)).toHaveLength(15);
+    const saved = await readFile(path.join(folder, "vendor-claude.md"), "utf8");
+    expect(saved).toMatch(/^# What must happen before we pay/);
+    expect(saved).toContain("Finance checks first [Vendor onboarding].");
+    await rm(folder, { recursive: true });
+  });
+
+  it("gives a run that failed or wrote no report its row, and goes on, with the older reports gone", async () => {
+    const folder = await mkdtemp(path.join(tmpdir(), "frameworks-"));
+    const runs = { langgraph: always, claude: always, openai: always };
+    await compareFrameworks(runs, folder, () => {});
+    const left: number[] = [];
+    const heard = vi.fn();
+    const outcomes = await compareFrameworks(
+      {
+        ...runs,
+        langgraph: async () => {
+          left.push((await readdir(folder)).length);
+          return answered;
+        },
+        claude: async (topic) => {
+          if (topic === "theft") throw new Error("Overloaded |\nTry later");
+          return answered;
+        },
+        openai: async (topic) =>
+          topic === "parent"
+            ? { ...answered, report: undefined, findings: [] }
+            : answered,
+      },
+      folder,
+      heard,
+    );
+    expect(heard).toHaveBeenCalledTimes(15);
+    expect(outcomes.filter((one) => !allReported([one]))).toHaveLength(2);
+    expect(allReported(outcomes)).toBe(false);
+    const text = formatComparison(outcomes);
+    expect(text).toMatch(
+      /^\| theft \| claude \|( – \|){7} failed: Overloaded \\\|.*Try later \|$/m,
+    );
+    expect(text).toContain(
+      "$0.0020 | 0 | 0/2 | no report: it saved no finding to base one on |",
+    );
+    expect(text).toContain(
+      "- claude: 5 runs (1 failed, left out of the numbers), 10.0 s and 4.0 tool calls per run on average, $0.0080 in total",
+    );
+    expect(left[0]).toBe(0);
+    const files = await readdir(folder);
+    expect(files).toHaveLength(13);
+    expect(files).not.toContain("theft-claude.md");
+    expect(files).not.toContain("parent-openai.md");
+    await rm(folder, { recursive: true });
+  });
+
+  it("prints a framework whose every run failed without averages", () => {
+    const outcomes = frameworks.map((framework) => ({
+      topic: "vendor" as const,
+      framework,
+      error: "No.",
+    }));
+    expect(formatComparison(outcomes)).toMatch(
+      /- openai: 1 runs \(1 failed, left out of the numbers\)$/,
+    );
+  });
+
+  it("counts each listed document once, and no other", () => {
+    const from = (source: string) => ({ claim: "A claim.", source });
+    expect(
+      documentsCited("parent", [
+        from("Parental leave"),
+        from("Parental leave"),
+        from("Vendor onboarding"),
+      ]),
+    ).toBe("1/2");
+    expect(documentsCited("parent", [])).toBe("0/2");
   });
 });
