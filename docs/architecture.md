@@ -64,9 +64,13 @@ An agent here is a model that chooses its next step, or a chain of model calls t
 
 Each pattern has the fewest moving parts its task allows. A chat question needs an unknown number of lookups, so one loop is enough. An investigation reads many pages, so specialists read them and the analyst sees only the findings. A web page with no API can only be seen, one screenshot at a time. The research chain's steps never change, so code orders them. A customer reply needs a second reader, so an editor may send it back twice, and code, not the prompt, refuses a reply without citations or approval.
 
-**One research agent for three frameworks** is defined in `src/lib/research-agent.ts`, and runs on the first of them, LangGraph.js, with `pnpm frameworks`. It is there to compare LangGraph.js, the Claude Agent SDK and the OpenAI Agents SDK, so everything but the framework is shared: Haiku, one prompt, 12 model calls at most, 4 tools, 5 questions with the documents that answer them, and one result. Its tools are `search`, which matches words only, `read_url`, which reads only `knowledge://section/slug` addresses, `save_finding`, which refuses a source the run didn't read, and `write_report`. They write to a notebook made for each run, which also logs every call that reaches a tool; a call the framework refuses itself, such as one to a tool that doesn't exist, is for that framework's code to add. Each model call is priced on its own, and a model with no listed price is refused.
+**One research agent for three frameworks** is defined in `src/lib/research-agent.ts`, and runs on each with `pnpm frameworks`. It is there to compare LangGraph.js, the Claude Agent SDK and the OpenAI Agents SDK, so everything but the framework is shared: Haiku, one prompt, 12 model calls at most, 4 tools, 5 questions with the documents that answer them, and one result. Its tools are `search`, which matches words only, `read_url`, which reads only `knowledge://section/slug` addresses, `save_finding`, which refuses a source the run didn't read, and `write_report`. They write to a notebook made for each run, which also logs every call that reaches a tool; a call the framework refuses itself, such as one to a tool that doesn't exist, is for that framework's code to add. Each model call is priced on its own, and a model with no listed price is refused.
 
-`src/lib/research-langgraph.ts` is that agent as a LangGraph.js graph of 4 steps: `plan` lists what to look up, `research` and `tools` take turns until the model asks for no more tools or one call is left, and `write` spends that call on the report. The 12 calls cover all of it: 1 to plan, up to 10 to research and 1 to write. LangGraph saves the state after each step, before the next one starts, so a killed run loses only the step it was in. It saves to LangGraph's own tables, in the Postgres schema `langgraph`, which nothing clears, or to memory without Postgres. A run holds a Postgres lock on its thread, so two processes never continue the same one and pay twice. Claude is called through the AI SDK, not LangChain's client, so the calls show on `/admin/traces`. Every request carries the same 4 tools, since Claude's API refuses its own earlier thinking when the tools change; the tool choice says which ones a step may call, and a `write_report` before `write` is refused. When comparing frameworks, count the graph's shape too: the plan, the separate writing step and the 3 short messages that introduce them are its own, not the shared agent's.
+`src/lib/research-langgraph.ts` is that agent as a LangGraph.js graph of 4 steps: `plan` lists what to look up, `research` and `tools` take turns until the model asks for no more tools or one call is left, and `write` spends that call on the report. The 12 calls cover all of it: 1 to plan, up to 10 to research and 1 to write. LangGraph saves the state after each step, before the next one starts, so a killed run loses only the step it was in. It saves to LangGraph's own tables, in the Postgres schema `langgraph`, which nothing clears, or to memory without Postgres. A run holds a Postgres lock on its thread, so two processes never continue the same one and pay twice. Claude is called through the AI SDK, not LangChain's client, so the calls show on `/admin/traces`. Every request carries the same 4 tools, since Claude's API refuses its own earlier thinking when the tools change; the tool choice says which ones a step may call, and a `write_report` before `write` is refused.
+
+`src/lib/research-claude.ts` is the agent on the Claude Agent SDK: one agent, whose loop the SDK runs in a separate Claude Code process. The code around it serves the 4 tools, turns off everything the SDK would add from this machine that can be turned off, and counts each model call from the events the SDK streams, since its messages don't give a call's full tokens. A hook logs the tool calls about to run. `src/lib/research-openai.ts` is the agent on the OpenAI Agents SDK, as a Researcher that hands off to a Writer, both on Claude through the AI SDK. A guardrail in code refuses a question outside the agent's remit before any model call, and the SDK's tracing to OpenAI is off.
+
+When comparing the three, count what isn't shared. LangGraph has its plan, its separate writing step and the 3 short messages that introduce them. The OpenAI agents have a few instructions each and a handoff that takes a model call. The Claude Agent SDK adds a short note about the machine and the date, and caches the prompt by itself, which makes its runs cheaper.
 
 Everything else is **fixed model calls** that choose no tools, on Haiku. Intake, document classification, extraction and memory take one call each, with a schema. A voice turn takes up to two, a recording one per 8 frames plus one to merge them, and a conversation summary is one call for plain text. Generated dashboards use `CHAT_MODEL`.
 
@@ -235,6 +239,7 @@ flowchart TB
 
   subgraph Local["Local machine only"]
     LangGraph["research-langgraph.ts<br/>the agent on LangGraph.js (pnpm frameworks)"]
+    AgentSdks["research-claude.ts · research-openai.ts<br/>the agent on the Claude and OpenAI Agents SDKs"]
     BrowserAgent["browser-agent.ts + browse.ts<br/>Chrome via playwright-core"]
     Bounds["bounds.ts + boundsProxy"]
     Ollama["Ollama · Qwen"]
@@ -266,6 +271,9 @@ flowchart TB
   RChat --> Chat --> Tools --> Knowledge
   ResearchAgent --> Knowledge
   LangGraph --> ResearchAgent
+  AgentSdks --> ResearchAgent
+  AgentSdks --> Tracing
+  AgentSdks --> Anthropic
   LangGraph --> Tracing
   LangGraph --> Anthropic
   LangGraph -. saved runs .-> Neon
