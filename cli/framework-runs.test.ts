@@ -33,6 +33,14 @@ describe("parseFrameworksArgs", () => {
     [["--thread="], "--thread takes a value."],
     [["--topic", "vendor", "--topic", "theft"], "Give --topic once."],
     [["vendor"], "Unknown argument vendor."],
+    [
+      "--only claude --topic vendor --thread abc".split(" "),
+      "--thread is for langgraph only: a run on claude isn't saved, so it can't be continued.",
+    ],
+    [
+      "--only openai --topic vendor --thread abc".split(" "),
+      "--thread is for langgraph only: a run on openai isn't saved, so it can't be continued.",
+    ],
   ])("refuses %j and lists what's valid", (argv, message) => {
     expect(() => parseFrameworksArgs(argv)).toThrow(
       `${message}\n${frameworksUsage}`,
@@ -40,7 +48,7 @@ describe("parseFrameworksArgs", () => {
   });
 
   it("lists every framework and topic in the usage", () => {
-    expect(frameworksUsage).toContain("Frameworks: langgraph");
+    expect(frameworksUsage).toContain("Frameworks: langgraph, claude, openai");
     expect(frameworksUsage).toContain(
       "Topics: vendor, theft, parent, incident, leaving",
     );
@@ -134,6 +142,10 @@ $0.0032, 9.9 seconds`);
     ).toMatch(/^The run ended without a report: it saved no finding/);
     expect(formatResult({ ...result, report: undefined })).toMatch(
       /^The run ended without a report: the model didn't write one/,
+    );
+    const usage = { ...result.usage, modelCalls: 12 };
+    expect(formatResult({ ...result, report: undefined, usage })).toMatch(
+      /^The run ended without a report: it reached the limit of 12 model calls\./,
     );
   });
 });

@@ -28,6 +28,7 @@ import { z } from "zod";
 import {
   maxModelCalls,
   newNotebook,
+  questionOn,
   researchPrompt,
   researchQuestions,
   researchResult,
@@ -87,9 +88,6 @@ const State = z.object({
   milliseconds: z.number().default(0),
 });
 type State = z.output<typeof State>;
-
-const questionOn = (topic: ResearchTopic) =>
-  researchQuestions.find((question) => question.topic === topic)!.question;
 
 const user = (content: string): ModelMessage => ({ role: "user", content });
 
