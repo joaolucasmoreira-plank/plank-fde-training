@@ -1,8 +1,51 @@
-import { memo } from "react";
+import { memo, useEffect, useState, type ComponentType } from "react";
 import { getToolName, isToolUIPart, type UIMessage } from "ai";
 
-import { ChatMarkdown } from "@/components/markdown";
+import { PlainMarkdown } from "@/components/plain-markdown";
 import { ToolCall } from "@/components/tool-call";
+
+/** A line that opens a fenced block, with ``` or ~~~. */
+const fence = /^ {0,3}(```|~~~)/m;
+
+type Highlighted = ComponentType<{ text: string }>;
+let loading: Promise<Highlighted> | undefined;
+
+/** Loads the highlighter once; a failed load is tried again next time. */
+function loadHighlighter(): Promise<Highlighted> {
+  loading ??= import("@/components/markdown").then(
+    (module) => module.ChatMarkdown,
+    (error: unknown) => {
+      loading = undefined;
+      throw error;
+    },
+  );
+  return loading;
+}
+
+/**
+ * Text with a fenced block: shown whole and plain at once, then highlighted
+ * once the highlighter has loaded. If it can't load, the plain text stays.
+ */
+function CodeText({ text }: { text: string }) {
+  const [Highlighted, setHighlighted] = useState<Highlighted | null>(null);
+  useEffect(() => {
+    let current = true;
+    loadHighlighter().then(
+      (component) => {
+        if (current) setHighlighted(() => component);
+      },
+      () => {},
+    );
+    return () => {
+      current = false;
+    };
+  }, []);
+  return Highlighted ? (
+    <Highlighted text={text} />
+  ) : (
+    <PlainMarkdown text={text} />
+  );
+}
 
 /**
  * One message: the person's as a bubble on the right; WorkBot's as Markdown
@@ -33,9 +76,12 @@ export const Message = memo(function Message({
     <div className="flex flex-col gap-3">
       {message.parts.map((part, index) => {
         if (part.type === "text") {
-          return part.text ? (
-            <ChatMarkdown key={index} text={part.text} />
-          ) : null;
+          if (!part.text) return null;
+          return fence.test(part.text) ? (
+            <CodeText key={index} text={part.text} />
+          ) : (
+            <PlainMarkdown key={index} text={part.text} />
+          );
         }
         if (isToolUIPart(part)) {
           return (
