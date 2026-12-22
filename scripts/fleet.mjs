@@ -57,6 +57,8 @@ const fields = [
 ];
 // More issues than the repository has: past it, a task's issue could be missed.
 const issueLimit = 1000;
+// The same for pull requests, where a missed one could be a task's merge.
+const pullLimit = 500;
 
 /**
  * @typedef {{ title: string, issue: number | "new" | undefined, body: string,
@@ -1424,20 +1426,28 @@ async function main(args) {
     });
   const readBoard = () => {
     const list = ["list", "--state", "all", "--json"];
+    // Issues first: a merge in between must not look like a closed task.
+    const jobs = JSON.parse(
+      gh([
+        ...["issue", ...list, "number,title,body,state"],
+        ...["--label", label, "--limit", String(issueLimit)],
+      ]),
+    );
+    const pulls = JSON.parse(
+      gh([
+        ...["pr", ...list],
+        "number,state,headRefName,headRefOid,baseRefName,isCrossRepository,body,createdAt,updatedAt,mergeable,mergeCommit,mergedAt,statusCheckRollup",
+        ...["--limit", String(pullLimit)],
+      ]),
+    );
+    if (pulls.length >= pullLimit) {
+      throw new Error(
+        `There are more pull requests than the limit of ${pullLimit}. Raise it.`,
+      );
+    }
     return board(
-      JSON.parse(
-        gh([
-          ...["issue", ...list, "number,title,body,state"],
-          ...["--label", label, "--limit", String(issueLimit)],
-        ]),
-      ),
-      JSON.parse(
-        gh([
-          ...["pr", ...list],
-          "number,state,headRefName,headRefOid,baseRefName,isCrossRepository,body,createdAt,updatedAt,mergeable,mergeCommit,mergedAt,statusCheckRollup",
-          ...["--limit", "500"],
-        ]),
-      ),
+      jobs,
+      pulls,
       load(),
       execFileSync("ps", ["-axwwo", "command="], {
         encoding: "utf8",
