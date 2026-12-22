@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
 import { describe, expect, it, vi } from "vitest";
@@ -12,7 +12,6 @@ import {
   cloudSession,
   dispatch,
   file,
-  fleetSize,
   label,
   match,
   parseFleet,
@@ -54,6 +53,8 @@ Changes: \`src/${n}.ts\`, \`src/${n}.test.ts\`
 
 First, in \`src/${n}.test.ts\`: it works.
 `;
+
+const fleetSize = 50;
 
 /** 50 tasks: the first is issue #7 and the others are new. */
 const sections = Array.from({ length: fleetSize }, (_, at) =>
@@ -108,10 +109,14 @@ function github(issues: Issue[], failAt?: string) {
   return { gh, issues, changes: () => calls.filter(([, v]) => v !== "list") };
 }
 
-describe("docs/fleet-tasks.md", () => {
-  const tasks = read("docs/fleet-tasks.md");
+const documents = readdirSync(path.join(root, "docs")).filter((name) =>
+  /^fleet-tasks.*\.md$/.test(name),
+);
 
-  it("holds 50 whole tasks that change different files", () => {
+describe.each(documents)("docs/%s", (name) => {
+  const tasks = read(`docs/${name}`);
+
+  it("holds whole tasks that change different files", () => {
     expect(problems(tasksIn(tasks))).toEqual([]);
   });
 
@@ -184,11 +189,7 @@ describe("problems", () => {
       edited(2, "## Task 2\n", "## Task 3\n"),
       'More than one task is called "Task 3".',
     ],
-    [
-      "a missing task",
-      document.replace(sections[1], ""),
-      "There are 49 tasks, not 50.",
-    ],
+    ["a document with no task", "# Tasks\n", "There are no tasks."],
   ])("reports %s", (_, text, problem) => {
     expect(problems(tasksIn(text))).toEqual([problem]);
   });
@@ -844,12 +845,12 @@ describe("dispatch", () => {
     expect(starts.every((each) => each.endsWith("local"))).toBe(true);
   });
 
-  it("keeps #202 on this machine, first", async () => {
-    const { run, starts } = world([1, 2, 202]);
+  it.each([202, 204])("keeps #%s on this machine, first", async (n) => {
+    const { run, starts } = world([1, 2, n]);
     await run({ limits: { local: 1, cloud: 3 } });
-    expect(starts[0]).toBe("202 local");
+    expect(starts[0]).toBe(`${n} local`);
     await expect(
-      world([202]).run({ limits: { local: 0, cloud: 3 } }),
+      world([n]).run({ limits: { local: 0, cloud: 3 } }),
     ).rejects.toThrow("no lane with a slot");
   });
 });

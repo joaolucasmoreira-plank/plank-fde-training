@@ -29,9 +29,9 @@ The [`/pr-loop` skill](../.claude/skills/pr-loop/SKILL.md) runs these steps, and
 
 ## Tasks for a fleet
 
-[`fleet-tasks.md`](fleet-tasks.md) holds 50 briefs that agents can build at the same time, because no two change the same file: each lists every file it changes, tests and docs included. A task that would change a shared doc, such as the root `AGENTS.md`, puts the wording in its pull request instead.
+[`fleet-tasks.md`](fleet-tasks.md) holds 50 briefs that agents can build at the same time, because no two change the same file: each lists every file it changes, tests and docs included. A task that would change a shared doc, such as the root `AGENTS.md`, puts the wording in its pull request instead. [`fleet-tasks-2.md`](fleet-tasks-2.md) holds the 16 of the second run, and any later run gets its own document.
 
-`node scripts/fleet.mjs file docs/fleet-tasks.md` files each brief as a GitHub issue labeled `fleet`, and updates the issues that exist. `--dry-run` shows what it would do. Edit the document, not the issues, and run it again. The repository is public, so an agent takes its task from the issue's description, never from a comment. `pnpm test scripts` fails when two briefs share a file or one names no test.
+`node scripts/fleet.mjs file docs/fleet-tasks-2.md` files each brief as a GitHub issue labeled `fleet`, and updates the issues that exist. `--dry-run` shows what it would do. Edit the document, not the issues, and run it again. The repository is public, so an agent takes its task from the issue's description, never from a comment. `pnpm test scripts` fails when two briefs of a document share a file or one names no test. File a document only once the one before it is merged, since it refuses to run while another open issue has the label.
 
 ## Running the fleet
 

@@ -1,6 +1,7 @@
 // Runs a fleet of agents, one a task. docs/agentic-development.md says how.
 //
-// `file docs/fleet-tasks.md` files the tasks as GitHub issues labeled `fleet`.
+// `file <document>`, such as docs/fleet-tasks.md, files its tasks as GitHub
+// issues labeled `fleet`.
 // Run it again after a failure or an edit: it leaves alone every issue that
 // already matches its task.
 //
@@ -46,7 +47,6 @@ import {
   withoutAttribution,
 } from "./fleet-merge.mjs";
 
-export const fleetSize = 50;
 export const label = "fleet";
 const fields = [
   "Goal",
@@ -152,9 +152,7 @@ export function problems(tasks) {
     ].map((problem) => `"${task.title}" ${problem}.`);
   });
 
-  if (tasks.length !== fleetSize) {
-    found.push(`There are ${tasks.length} tasks, not ${fleetSize}.`);
-  }
+  if (!tasks.length) found.push("There are no tasks.");
   for (const title of repeated(tasks.map((task) => task.title))) {
     found.push(`More than one task is called "${title}".`);
   }
@@ -247,7 +245,7 @@ export function file(document, { gh, dryRun = false, log = console.log }) {
     // --force updates the label when it exists, instead of failing.
     gh([
       ...["label", "create", label, "--force", "--color", "5319E7"],
-      ...["--description", "A task of docs/fleet-tasks.md"],
+      ...["--description", "A task for the fleet of agents"],
     ]);
   }
   let done = 0;
@@ -291,8 +289,8 @@ const patience = 120;
 const startMinutes = 10;
 /** How many failures in a row stop a lane, such as when the plan runs out. */
 const failureLimit = 3;
-/** #202 reproduces a race on a real Postgres, which the cloud may not have. */
-const localOnly = [202];
+/** These reproduce a race on a real Postgres, which the cloud may not have. */
+const localOnly = [202, 204];
 
 const started = { branch: z.string(), startedAt: z.iso.datetime() };
 const commit = z.string().regex(/^[0-9a-f]{40}$/);
@@ -648,6 +646,11 @@ export function fixBrief(job, { branch, repo, session, pull, problem }) {
     readStep(job, repo),
     "Read `AGENTS.md`, the `AGENTS.md` of each folder you change, and the branch's commits and diff.",
     "Fix what stops the change from being merged, which is every Critical and High finding of a review, or the cause of a failed check. Leave the rest. Where a test can show the problem, write it first and see it fail.",
+    ...(localOnly.includes(job.number)
+      ? [
+          "This task is about a real Postgres. Check your fix on the local one too, the way the pull request says, and say so in Checks.",
+        ]
+      : []),
     "If a finding is wrong, or the cause is outside this task, push nothing: stop and say why. A person decides.",
     onlyFiles,
     lightChecks,

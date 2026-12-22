@@ -716,6 +716,13 @@ describe("fixBrief", () => {
     expect(text.endsWith("THE REVIEW")).toBe(true);
   });
 
+  it("has a task about Postgres checked there again", () => {
+    const rest = { ...options, pull: 9, problem: "THE REVIEW" };
+    const postgres = "Check your fix on the local one too";
+    expect(fixBrief({ ...job, number: 204 }, rest)).toContain(postgres);
+    expect(fixBrief(job, rest)).not.toContain(postgres);
+  });
+
   it("asks for a new pull request after a revert", () => {
     const text = fixBrief(job, { ...options, problem: "the log" });
     expect(text).toContain("needs a new pull request");
