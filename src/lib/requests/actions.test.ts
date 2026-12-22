@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { mkdtemp } from "node:fs/promises";
+import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -120,7 +120,7 @@ vi.mock("@/lib/video", async (importOriginal) => ({
 // The real file system, with each temporary folder made remembered.
 vi.mock("node:fs/promises", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:fs/promises")>();
-  return { ...actual, mkdtemp: vi.fn(actual.mkdtemp) };
+  return { ...actual, mkdtemp: vi.fn(actual.mkdtemp), rm: vi.fn(actual.rm) };
 });
 
 // No model reads a document: each test says what ingest gives back.
@@ -1110,6 +1110,64 @@ describe("attachRecording", () => {
     });
 
     expect(track.mock.calls).toEqual(failedAfter(3, request.id));
+  });
+
+  it("shows a saved recording and logs the reason when tracking it fails", async () => {
+    const request = await createRequest(valid);
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    onTestFinished(() => log.mockRestore());
+    scripted();
+    track.mockRejectedValueOnce(new Error("analytics down"));
+
+    expect(await attachRecording(request.id, {}, upload(video))).toEqual({});
+
+    expect(await listRecordings(request.id)).toHaveLength(1);
+    expect(refresh).toHaveBeenCalledOnce();
+    expect(log).toHaveBeenCalledWith(
+      expect.stringContaining(request.id),
+      expect.stringContaining("analytics down"),
+    );
+    expect(existsSync((await lastFolder())!)).toBe(false);
+  });
+
+  it("shows a saved recording and logs the reason when removing its folder fails", async () => {
+    const request = await createRequest(valid);
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    onTestFinished(() => log.mockRestore());
+    scripted();
+    vi.mocked(rm).mockRejectedValueOnce(new Error("folder is busy"));
+
+    expect(await attachRecording(request.id, {}, upload(video))).toEqual({});
+
+    expect(await listRecordings(request.id)).toHaveLength(1);
+    expect(refresh).toHaveBeenCalledOnce();
+    expect(log).toHaveBeenCalledWith(
+      expect.stringContaining(request.id),
+      expect.stringContaining("folder is busy"),
+    );
+    // Clean up what the failed removal left.
+    rmSync((await lastFolder())!, { recursive: true, force: true });
+  });
+
+  it("gives the first failure's message when tracking the failure fails too", async () => {
+    const request = await createRequest(valid);
+    silenceErrors();
+    const fire = controlDeadline();
+    described();
+    vi.mocked(summarize).mockImplementationOnce(
+      (_scenes, _model, _spent, { signal } = {}) => {
+        setTimeout(fire, 10);
+        return never(signal);
+      },
+    );
+    track.mockRejectedValueOnce(new Error("analytics down"));
+
+    expect(await attachRecording(request.id, {}, upload(video))).toEqual({
+      error: "That recording took too long to read.",
+    });
+
+    expect(await listRecordings(request.id)).toEqual([]);
+    expect(refresh).not.toHaveBeenCalled();
   });
 
   it("refuses an empty or missing file, and one over 4 MB, before any work", async () => {

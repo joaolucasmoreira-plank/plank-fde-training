@@ -419,19 +419,31 @@ export async function attachRecording(
     } catch (error) {
       const dollars = cost();
       if (dollars > 0) {
+        // The failure that came first is the one the person reads.
         await track("recording_failed", {
           ...requestProperties(request),
           seconds,
           dollars,
-        });
+        }).catch((trackError) =>
+          console.error(
+            `Tracking a failed recording on ${id} failed:`,
+            reasonOf(trackError),
+          ),
+        );
       }
       throw error;
     }
+    // The recording is saved: a failure to count it isn't the person's.
     await track("recording_attached", {
       ...requestProperties(request),
       seconds,
       dollars: cost(),
-    });
+    }).catch((trackError) =>
+      console.error(
+        `Tracking a recording attached to ${id} failed:`,
+        reasonOf(trackError),
+      ),
+    );
   } catch (error) {
     console.error(`Attaching a recording to ${id} failed:`, reasonOf(error));
     if (deadline?.aborted) {
@@ -439,7 +451,16 @@ export async function attachRecording(
     }
     return { error: "WorkBot couldn't read the recording. Try again." };
   } finally {
-    if (dir) await rm(dir, { recursive: true, force: true });
+    if (dir) {
+      try {
+        await rm(dir, { recursive: true, force: true });
+      } catch (error) {
+        console.error(
+          `Removing the folder of a recording on ${id} failed:`,
+          reasonOf(error),
+        );
+      }
+    }
   }
   refresh();
   return {};
