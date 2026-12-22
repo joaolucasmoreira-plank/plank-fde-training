@@ -76,7 +76,7 @@ Both are one Vercel project, and some things are shared:
 | Database                           | A Neon branch for each preview, copied from production's when it's created | The main Neon branch       |
 | Inngest                            | A branch environment for each Git branch, with its own signing key         | The Production environment |
 | `ANTHROPIC_API_KEY`                | Shared                                                                     | Shared                     |
-| `OPENAI_API_KEY`                   | Shared                                                                     | Shared                     |
+| `GEMINI_API_KEY`                   | Shared                                                                     | Shared                     |
 | `POSTHOG_KEY`                      | Shared                                                                     | Shared                     |
 | `VOYAGE_API_KEY`, `COHERE_API_KEY` | The same keys                                                              | The same keys              |
 | Who may sign in                    | Its own `AUTH_ALLOWED_EMAILS` and `ADMIN_EMAILS`                           | Its own                    |

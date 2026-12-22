@@ -29,7 +29,7 @@ import {
   type ResearchOptions,
   type ResearchResult,
 } from "../src/lib/research.ts";
-import { findModel, openaiModels } from "../src/lib/models.ts";
+import { findModel, googleModels } from "../src/lib/models.ts";
 import { modelFor } from "../src/lib/routing.ts";
 import type { Reply, ReplyOptions } from "../src/lib/reply.ts";
 import type { TraceEntry } from "../src/lib/reply-hooks.ts";
@@ -352,8 +352,8 @@ export function runInvestigation(
         const model = findModel(id);
         // investigate checks both models have a price before it starts.
         if (model === undefined) return;
-        const onOpenAI = openaiModels.some((openai) => openai.id === id);
-        session.record(model, usage, onOpenAI ? "OpenAI" : anthropic().name);
+        const onGoogle = googleModels.some((google) => google.id === id);
+        session.record(model, usage, onGoogle ? "Google" : anthropic().name);
       },
     },
   );

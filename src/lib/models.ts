@@ -33,21 +33,21 @@ export const anthropicModels = [
 ] as const satisfies readonly Model[];
 
 /**
- * OpenAI's models, the small one then the large one. Only routing.ts calls
- * them. Prices from developers.openai.com/api/docs/pricing on 2026-12-22.
+ * Google's models, the small one then the large one. Only routing.ts calls
+ * them, on the free tier, so these are the paid prices, for comparing models
+ * and not a bill. From aistudio.google.com/docs/pricing on 2026-12-22; the
+ * large one's start on 2027-01-01, and are half that until then.
  */
-export const openaiModels = [
+export const googleModels = [
   {
-    id: "gpt-6-luna",
-    price: { input: 0.1, output: 0.5 },
-    longPrompt: { over: 272_000, price: { input: 0.2, output: 0.75 } },
+    id: "gemini-3.5-flash-lite",
+    price: { input: 0.3, output: 2.5 },
     cacheRead: 1 / 10,
   },
   {
-    id: "gpt-6.2-sol",
-    price: { input: 2, output: 10 },
-    longPrompt: { over: 272_000, price: { input: 4, output: 15 } },
-    cacheRead: 1 / 20,
+    id: "gemini-3.8-flash",
+    price: { input: 1.5, output: 7.5 },
+    cacheRead: 1 / 10,
   },
 ] as const satisfies readonly Model[];
 
@@ -58,7 +58,7 @@ export const qwenModels = [
 
 /** The model with this id, from any provider's list, or undefined. */
 export function findModel(id: string): Model | undefined {
-  return [...anthropicModels, ...openaiModels, ...qwenModels].find(
+  return [...anthropicModels, ...googleModels, ...qwenModels].find(
     (model) => model.id === id,
   );
 }

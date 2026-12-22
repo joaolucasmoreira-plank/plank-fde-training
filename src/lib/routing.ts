@@ -6,18 +6,18 @@ import "server-only";
 // in Node, outside Next.js, so it imports relative paths only.
 
 import { createAnthropic } from "@ai-sdk/anthropic";
-import { createOpenAI } from "@ai-sdk/openai";
+import { createGoogle } from "@ai-sdk/google";
 import { defaultSettingsMiddleware, wrapLanguageModel } from "ai";
 
 import { config } from "./config.ts";
-import { anthropicModels, openaiModels, type Model } from "./models.ts";
+import { anthropicModels, googleModels, type Model } from "./models.ts";
 import { traced } from "./tracing.ts";
 
 type Size = "small" | "large";
 
 const models = {
   anthropic: { small: anthropicModels[0], large: anthropicModels[1] },
-  openai: { small: openaiModels[0], large: openaiModels[1] },
+  google: { small: googleModels[0], large: googleModels[1] },
 } as const satisfies Record<string, Record<Size, Model>>;
 
 export type ProviderName = keyof typeof models;
@@ -38,21 +38,21 @@ type Table<Task extends string> = Record<Task, readonly [Route, ...Route[]]>;
 
 export const defaultRoutes = {
   // The web chat's replies.
-  chat: ["anthropic/small", "openai/small"],
+  chat: ["anthropic/small", "google/small"],
   // Dashboards and other generated pages.
-  generate: ["anthropic/large", "openai/large"],
+  generate: ["anthropic/large", "google/large"],
   // The research analyst, which decides and writes.
-  research: ["anthropic/large", "openai/large"],
+  research: ["anthropic/large", "google/large"],
   // A long conversation's middle.
-  summarize: ["anthropic/small", "openai/small"],
+  summarize: ["anthropic/small", "google/small"],
   // A document's record, and the facts to remember from an exchange.
-  extract: ["anthropic/small", "openai/small"],
+  extract: ["anthropic/small", "google/small"],
   // Intake, the voice line, and telling a document's kind.
-  triage: ["anthropic/small", "openai/small"],
+  triage: ["anthropic/small", "google/small"],
   // The research specialists, web pages, screenshots and recordings.
-  read: ["anthropic/small", "openai/small"],
+  read: ["anthropic/small", "google/small"],
   // Scoring answers in `pnpm eval`.
-  judge: ["anthropic/small", "openai/small"],
+  judge: ["anthropic/small", "google/small"],
 } as const satisfies Table<string>;
 
 export type Task = keyof typeof defaultRoutes;
@@ -91,23 +91,41 @@ const routes = withOverrides(config.routes);
 
 const split = (route: Route) => route.split("/") as [ProviderName, Size];
 
-/** A provider's model through the AI SDK, with each call saved as a trace. */
+const keys = {
+  anthropic: { name: "ANTHROPIC_API_KEY", looksRight: /^sk-ant-/ },
+  // Google documents no format, so this only refuses another provider's key.
+  google: { name: "GEMINI_API_KEY", looksRight: /^(?!sk-)\S+$/ },
+} as const satisfies Record<ProviderName, { name: string; looksRight: RegExp }>;
+
+const keyOf = (provider: ProviderName) =>
+  provider === "anthropic" ? config.anthropicApiKey : config.geminiApiKey;
+
+/**
+ * A provider's model through the AI SDK, with each call saved as a trace. A
+ * key that isn't the provider's throws, so it's never sent to the wrong one.
+ */
 export function aiModel(provider: ProviderName, id: string) {
+  const apiKey = keyOf(provider);
+  const { name, looksRight } = keys[provider];
+  if (apiKey && !looksRight.test(apiKey)) {
+    throw new Error(`${name} doesn't look like a key for ${provider}.`);
+  }
   if (provider === "anthropic") {
-    return traced(createAnthropic({ apiKey: config.anthropicApiKey })(id));
+    return traced(createAnthropic({ apiKey })(id));
   }
   return traced(
     wrapLanguageModel({
-      model: createOpenAI({ apiKey: config.openaiApiKey })(id),
+      model: createGoogle({ apiKey })(id),
       middleware: defaultSettingsMiddleware({
         settings: {
           providerOptions: {
-            openai: {
-              // OpenAI keeps every response unless it's told not to.
-              store: false,
+            google: {
               // Thinking counts against a call's output limit, as low as 300
               // tokens here, so it's the least each model takes.
-              reasoningEffort: id === models.openai.small.id ? "none" : "low",
+              thinkingConfig: {
+                thinkingLevel:
+                  id === models.google.small.id ? "minimal" : "low",
+              },
             },
           },
         },
@@ -131,9 +149,6 @@ export function modelFor(task: Task) {
 export function canRun(...named: Task[]): boolean {
   return named.every((task) => {
     const [provider] = split(routes[task][0]);
-    return provider === "anthropic"
-      ? config.anthropicApiKey?.startsWith("sk-ant-")
-      : // Not Anthropic's, pasted in the wrong place and sent to OpenAI.
-        /^sk-(?!ant-)/.test(config.openaiApiKey ?? "");
+    return keys[provider].looksRight.test(keyOf(provider) ?? "");
   });
 }

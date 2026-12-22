@@ -18,7 +18,7 @@ flowchart LR
 
   subgraph Models["Models"]
     Claude["Claude Haiku and Sonnet<br/>Anthropic API"]
-    GPT["GPT-6 Luna and GPT-6.2 Sol<br/>OpenAI API"]
+    Gemini["Gemini Flash-Lite and Flash<br/>Gemini API"]
     Qwen["Qwen on Ollama<br/>local"]
   end
 
@@ -36,7 +36,7 @@ flowchart LR
   Engine -- "runs steps at /api/inngest" --> App
   App --> DB
   App --> Claude
-  App -. "when ROUTES says so" .-> GPT
+  App -. "when ROUTES says so" .-> Gemini
   App --> Auth
   App --> Voyage
   App --> Cohere
@@ -44,7 +44,7 @@ flowchart LR
   App --> Pages
   CLI --> DB
   CLI --> Claude
-  CLI -.-> GPT
+  CLI -.-> Gemini
   CLI -.-> Qwen
   CLI --> Voyage
   CLI --> Pages
@@ -81,28 +81,28 @@ Everything else is **fixed model calls** that choose no tools. Intake, document 
 
 | Task        | Used for                                      | First route       | Next           |
 | ----------- | --------------------------------------------- | ----------------- | -------------- |
-| `chat`      | Web chat replies                              | `anthropic/small` | `openai/small` |
-| `generate`  | Dashboards and other generated pages          | `anthropic/large` | `openai/large` |
-| `research`  | The research analyst                          | `anthropic/large` | `openai/large` |
-| `summarize` | Conversation summaries                        | `anthropic/small` | `openai/small` |
-| `extract`   | Document records, facts to remember           | `anthropic/small` | `openai/small` |
-| `triage`    | Intake, voice line, telling a document's kind | `anthropic/small` | `openai/small` |
-| `read`      | Research specialists, web pages, recordings   | `anthropic/small` | `openai/small` |
-| `judge`     | Scoring answers in `pnpm eval`                | `anthropic/small` | `openai/small` |
+| `chat`      | Web chat replies                              | `anthropic/small` | `google/small` |
+| `generate`  | Dashboards and other generated pages          | `anthropic/large` | `google/large` |
+| `research`  | The research analyst                          | `anthropic/large` | `google/large` |
+| `summarize` | Conversation summaries                        | `anthropic/small` | `google/small` |
+| `extract`   | Document records, facts to remember           | `anthropic/small` | `google/small` |
+| `triage`    | Intake, voice line, telling a document's kind | `anthropic/small` | `google/small` |
+| `read`      | Research specialists, web pages, recordings   | `anthropic/small` | `google/small` |
+| `judge`     | Scoring answers in `pnpm eval`                | `anthropic/small` | `google/small` |
 
-Only the first route runs today; nothing falls back to the next one yet. The `ROUTES` setting replaces a task's first route, such as `ROUTES=chat=openai/small`, and a pair it doesn't know stops the build. The research chain, the reply pipeline, the framework comparison and the terminal chat's replies aren't routed.
+Only the first route runs today; nothing falls back to the next one yet. The `ROUTES` setting replaces a task's first route, such as `ROUTES=chat=google/small`, and a pair it doesn't know stops the build. The research chain, the reply pipeline, the framework comparison and the terminal chat's replies aren't routed.
 
 **Prices** per million tokens, from `src/lib/models.ts`:
 
-| Model               | Input | Output | Notes                                                  |
-| ------------------- | ----- | ------ | ------------------------------------------------------ |
-| `claude-haiku-5-5`  | $0.10 | $0.50  | $0.50 and $2.50 when the prompt is over 100,000 tokens |
-| `claude-sonnet-5-5` | $2    | $10    | 20 times Haiku's base price                            |
-| `gpt-6-luna`        | $0.10 | $0.50  | $0.20 and $0.75 when the prompt is over 272,000 tokens |
-| `gpt-6.2-sol`       | $2    | $10    | $4 and $15 when the prompt is over 272,000 tokens      |
-| `qwen3.5:9b`        | $0    | $0     | Terminal only                                          |
+| Model                   | Input | Output | Notes                                                  |
+| ----------------------- | ----- | ------ | ------------------------------------------------------ |
+| `claude-haiku-5-5`      | $0.10 | $0.50  | $0.50 and $2.50 when the prompt is over 100,000 tokens |
+| `claude-sonnet-5-5`     | $2    | $10    | 20 times Haiku's base price                            |
+| `gemini-3.5-flash-lite` | $0.30 | $2.50  | Free tier: the paid price, not billed                  |
+| `gemini-3.8-flash`      | $1.50 | $7.50  | Free tier, as above; half this until January 1, 2027   |
+| `qwen3.5:9b`            | $0    | $0     | Terminal only                                          |
 
-Tokens read from the prompt cache cost a tenth of the input price on Haiku and GPT-6 Luna, and a twentieth on Sonnet and GPT-6.2 Sol. Reading an email into a record costs about $0.0005, and a browser step about $0.0003.
+Tokens read from the prompt cache cost a tenth of the input price on Haiku and Gemini, and a twentieth on Sonnet. Reading an email into a record costs about $0.0005, and a browser step about $0.0003.
 
 ## Data
 
@@ -170,7 +170,7 @@ A document sent through the new-request page or `POST /api/documents` skips the 
 | ------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
 | Voyage        | Search falls back to matching words                                                                                                     |
 | Cohere        | The voice line says it couldn't make that out; typing still works                                                                       |
-| **Anthropic** | **No fallback.** Chat, intake, voice and document reading fail until `ROUTES` moves their tasks to OpenAI; the request form still works |
+| **Anthropic** | **No fallback.** Chat, intake, voice and document reading fail until `ROUTES` moves their tasks to Google; the request form still works |
 | **Postgres**  | **No fallback.** Requests can't be read or saved, and the chat answers 503                                                              |
 | **Neon Auth** | **No fallback.** Everyone counts as signed out                                                                                          |
 | **Inngest**   | **No fallback.** Inbox uploads are refused and can be sent again; direct uploads still work                                             |
@@ -271,7 +271,7 @@ flowchart TB
   subgraph External["External services"]
     Neon[("Neon Postgres + pgvector<br/>requests · notes · memories · memory_resets<br/>chunks · reports · recordings · documents · rate_limits<br/>inbox · notifications · traces · prompts")]
     Anthropic["Anthropic API"]
-    OpenAI["OpenAI API"]
+    Gemini["Gemini API"]
     Cohere["Cohere cohere-transcribe-2.0"]
     Voyage["Voyage voyage-3.5 embeddings"]
     PostHog["PostHog"]
@@ -316,7 +316,7 @@ flowchart TB
   Investigate --> Providers
   Voice --> Providers
   Providers --> Anthropic
-  Providers -. "when ROUTES says so" .-> OpenAI
+  Providers -. "when ROUTES says so" .-> Gemini
   Providers --> Tracing --> Neon
   PAdmin --> Tracing
   PAdmin --> Prompts --> Neon

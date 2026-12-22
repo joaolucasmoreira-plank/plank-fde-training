@@ -27,7 +27,7 @@ try {
   );
   if (!canRun("chat", "judge")) {
     throw new Error(
-      "Set ANTHROPIC_API_KEY in .env.local, and OPENAI_API_KEY when ROUTES sends chat or judge to OpenAI.",
+      "Set ANTHROPIC_API_KEY in .env.local, and GEMINI_API_KEY when ROUTES sends chat or judge to Google.",
     );
   }
   const prompt = await findPrompt(id);

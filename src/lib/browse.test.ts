@@ -266,7 +266,7 @@ describe("browse", () => {
     ]);
   });
 
-  it("asks for an answer in a schema OpenAI takes, without oneOf", async () => {
+  it("asks for an answer as anyOf, without oneOf", async () => {
     const model = scriptedModel(portalRun);
 
     await browse("Find the invoice", start, model, fakeBrowser().browser);

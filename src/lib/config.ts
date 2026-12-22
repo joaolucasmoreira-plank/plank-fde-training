@@ -257,8 +257,8 @@ export const config = {
   databaseUrl: readDatabaseUrl(),
   posthog: readPostHog(),
   anthropicApiKey: readAnthropicApiKey(),
-  // For the tasks src/lib/routing.ts sends to OpenAI, which checks its format.
-  openaiApiKey: process.env.OPENAI_API_KEY || undefined,
+  // For the tasks src/lib/routing.ts sends to Google, which checks it.
+  geminiApiKey: process.env.GEMINI_API_KEY || undefined,
   braveSearchApiKey: readBraveSearchApiKey(),
   voyageApiKey: readVoyageApiKey(),
   cohereApiKey: readCohereApiKey(),

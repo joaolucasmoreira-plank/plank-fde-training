@@ -2,7 +2,7 @@
 // these schemas, so every field and every choice says in words what it
 // means and when it applies; those descriptions are the only place the
 // rules live. A value the document doesn't give is null, never left out, so
-// every field stays required, as OpenAI's strict mode needs, and a list the
+// every field stays required, and a list the
 // document doesn't fill is empty. cli/ imports it, so it imports packages and
 // relative paths only.
 

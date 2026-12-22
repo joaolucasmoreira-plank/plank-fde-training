@@ -67,10 +67,10 @@ describe("formatting", () => {
     expect(
       formatCost([
         { model: "claude-haiku-5-5", inputTokens: 10_000, outputTokens: 0 },
-        { model: "gpt-6.2-sol", inputTokens: 10_000, outputTokens: 0 },
+        { model: "gemini-3.8-flash", inputTokens: 10_000, outputTokens: 0 },
       ]),
     ).toBe(
-      "20,000 tokens in and 0 out, $0.0210 on claude-haiku-5-5 and gpt-6.2-sol.",
+      "20,000 tokens in and 0 out, $0.0160 on claude-haiku-5-5 and gemini-3.8-flash.",
     );
   });
 });

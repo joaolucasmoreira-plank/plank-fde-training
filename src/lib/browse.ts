@@ -43,8 +43,8 @@ const why = z
 
 /**
  * What the agent can do in one step: one shape per action, each with a why.
- * A plain union, which reaches the model as anyOf: OpenAI's strict schemas
- * don't take the oneOf of a discriminated one.
+ * A plain union, which reaches the model as anyOf: providers' schemas
+ * take more widely than the oneOf of a discriminated one.
  */
 export const Action = z.union([
   z.object({

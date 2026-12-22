@@ -1,11 +1,12 @@
-// Calls the real Anthropic and OpenAI APIs on every route: run with
-// `pnpm test:live`, never `pnpm test`. OpenAI's are skipped without its key,
+// Calls the real Anthropic and Gemini APIs on every route: run with
+// `pnpm test:live`, never `pnpm test`. Gemini's are skipped without its key,
 // and the PDF one without Chrome. A run costs about a cent.
-import { generateText, isStepCount, tool } from "ai";
+import { generateText, isStepCount, Output, tool } from "ai";
 import { chromium } from "playwright-core";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 
+import { Action } from "./browse";
 import { config } from "./config";
 import { summarize } from "./context";
 import { query } from "./db";
@@ -13,10 +14,10 @@ import { Invoice } from "./document-model";
 import { extract } from "./extract";
 import { allRoutes, modelOf } from "./routing";
 
-const noOpenAI = config.openaiApiKey === undefined;
+const noGemini = config.geminiApiKey === undefined;
 
 describe.each(allRoutes)("%s", (route) => {
-  it.skipIf(route.startsWith("openai/") && noOpenAI)(
+  it.skipIf(route.startsWith("google/") && noGemini)(
     "answers, and its trace has a price",
     async () => {
       await query("truncate traces");
@@ -36,9 +37,19 @@ describe.each(allRoutes)("%s", (route) => {
   );
 });
 
-describe.skipIf(noOpenAI)("openai/small", () => {
+describe.skipIf(noGemini)("google/small", () => {
+  it("answers in the browser agent's schema, a choice of shapes", async () => {
+    const { output } = await generateText({
+      model: modelOf("google/small"),
+      output: Output.object({ schema: z.object({ action: Action }) }),
+      prompt: "The task is finished and its answer is 42. Give the action.",
+    });
+
+    expect(output.action).toMatchObject({ action: "done", result: "42" });
+  });
+
   it("sums up a conversation within the summary's 400 tokens", async () => {
-    const summary = await summarize(modelOf("openai/small"), [
+    const summary = await summarize(modelOf("google/small"), [
       {
         id: "m1",
         role: "user",
@@ -58,7 +69,7 @@ describe.skipIf(noOpenAI)("openai/small", () => {
 
   it("calls a tool, then answers from its result", async () => {
     const { text, steps } = await generateText({
-      model: modelOf("openai/small"),
+      model: modelOf("google/small"),
       prompt: "What's the code for room 4? Look it up.",
       tools: {
         room_code: tool({
@@ -90,7 +101,7 @@ describe.skipIf(noOpenAI)("openai/small", () => {
           mediaType: "application/pdf",
         },
         Invoice,
-        modelOf("openai/small"),
+        modelOf("google/small"),
       );
 
       expect(data).toMatchObject({

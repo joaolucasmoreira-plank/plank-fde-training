@@ -135,17 +135,17 @@ describe("config.voyageApiKey", () => {
   });
 });
 
-describe("config.openaiApiKey", () => {
-  it("is undefined when OPENAI_API_KEY is unset or empty", async () => {
-    vi.stubEnv("OPENAI_API_KEY", "");
+describe("config.geminiApiKey", () => {
+  it("is undefined when GEMINI_API_KEY is unset or empty", async () => {
+    vi.stubEnv("GEMINI_API_KEY", "");
 
-    expect((await loadConfig()).openaiApiKey).toBeUndefined();
+    expect((await loadConfig()).geminiApiKey).toBeUndefined();
   });
 
   it("reads the key as it is", async () => {
-    vi.stubEnv("OPENAI_API_KEY", "sk-test");
+    vi.stubEnv("GEMINI_API_KEY", "gemini-test");
 
-    expect((await loadConfig()).openaiApiKey).toBe("sk-test");
+    expect((await loadConfig()).geminiApiKey).toBe("gemini-test");
   });
 });
 

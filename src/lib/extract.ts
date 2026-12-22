@@ -222,8 +222,8 @@ export async function extract<S extends z.ZodObject>(
     throw new Error(`threshold must be from 0 to 1, not ${threshold}.`);
   }
   const fields = Object.keys(schema.shape) as [string, ...string[]];
-  // A record with open keys needs additionalProperties, which OpenAI's
-  // strict mode can't express, so confidence comes as a list. A field the
+  // A record with open keys needs additionalProperties, which strict
+  // schemas can't express, so confidence comes as a list. A field the
   // list leaves out scores 0, so it's checked.
   const answer = z.object({
     data: schema,
