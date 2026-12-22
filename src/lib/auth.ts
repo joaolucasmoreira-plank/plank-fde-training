@@ -12,6 +12,7 @@ import { cache } from "react";
 
 import { SESSION_COOKIE, signInUrl } from "@/lib/auth-paths";
 import { config } from "@/lib/config";
+import { emailListed } from "@/lib/email-list";
 
 // Who is signed in. Neon Auth (config.neonAuth) holds the accounts and signs
 // the session cookies; this module decides who gets in. Every page, Server
@@ -27,17 +28,7 @@ export type User = {
   admin: boolean;
 };
 
-/**
- * Whether `email` matches an entry of `list`: the same address, or an
- * `@domain` entry for its exact domain (not its subdomains). Case-insensitive.
- */
-export function emailListed(email: string, list: readonly string[]): boolean {
-  const address = email.trim().toLowerCase();
-  const at = address.lastIndexOf("@");
-  if (at <= 0) return false;
-  const domain = address.slice(at);
-  return list.some((entry) => entry === address || entry === domain);
-}
+export { emailListed };
 
 /** Whether `email` may sign in: it's listed in AUTH_ALLOWED_EMAILS. */
 export function emailAllowed(email: string): boolean {
