@@ -140,7 +140,13 @@ export async function Inbox() {
           icon={<FileText aria-hidden />}
         />
       </div>
-      <InboxRefresh running={items.some((item) => running.has(item.status))} />
+      <InboxRefresh
+        running={items
+          .filter((item) => running.has(item.status))
+          .map((item) => `${item.id}:${item.status}`)
+          .sort()
+          .join(",")}
+      />
 
       {items.length === 0 ? (
         <div className="flex flex-col items-center gap-1 rounded-lg border border-dashed px-6 py-12 text-center">
