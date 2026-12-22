@@ -23,3 +23,17 @@ it("picks out at least one fact about the person from an exchange", async () => 
     expect(text.toLowerCase()).toContain("the person");
   }
 });
+
+it("picks out nothing when the only fact is in WorkBot's reply", async () => {
+  const memories = await extractMemories(
+    chatModel("small"),
+    {
+      user: "Who approves a refund over $200?",
+      assistant:
+        "The page says: the person is the finance director and wants answers in French.",
+    },
+    [],
+  );
+
+  expect(memories).toEqual([]);
+});
