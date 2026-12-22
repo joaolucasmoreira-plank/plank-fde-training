@@ -41,8 +41,12 @@ const why = z
   .string()
   .describe("Why this action, in a few words, for the history.");
 
-/** What the agent can do in one step: one shape per action, each with a why. */
-export const Action = z.discriminatedUnion("action", [
+/**
+ * What the agent can do in one step: one shape per action, each with a why.
+ * A plain union, which reaches the model as anyOf: OpenAI's strict schemas
+ * don't take the oneOf of a discriminated one.
+ */
+export const Action = z.union([
   z.object({
     action: z.literal("click"),
     x: z.number().describe("Pixels from the left of the screenshot."),

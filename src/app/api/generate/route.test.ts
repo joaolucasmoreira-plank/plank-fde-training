@@ -27,7 +27,6 @@ const ana = { email: "ana@example.com", name: "Ana", admin: false };
 
 const settings = vi.hoisted(() => ({
   anthropicApiKey: "sk-ant-api03-test" as string | undefined,
-  chatModel: "claude-haiku-5-5",
 }));
 
 vi.mock("@/lib/config", async (importOriginal) => {
@@ -189,7 +188,7 @@ describe("/api/generate", () => {
       PostGenerateResponse.parse(JSON.parse(line)),
     );
     expect(first).toEqual({ op: "add", path: "/root", value: "page" });
-    expect(anthropic.modelIds).toEqual(["claude-haiku-5-5"]);
+    expect(anthropic.modelIds).toEqual(["claude-sonnet-5-5"]);
   });
 
   it("puts the summary in the instructions and only the prompt in the user message", async () => {

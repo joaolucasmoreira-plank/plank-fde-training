@@ -1,6 +1,5 @@
 import "server-only";
 
-import type { LanguageModel } from "ai";
 import { connection } from "next/server";
 import { z } from "zod";
 
@@ -15,6 +14,7 @@ import {
 } from "@/lib/document-model";
 import {
   classify,
+  type DocumentModels,
   fittingKind,
   content,
   extract,
@@ -377,7 +377,7 @@ export class UnreadablePageError extends Error {
 export async function ingest(
   source: Source,
   name: string,
-  model: LanguageModel,
+  models: DocumentModels,
   { web, spent }: { web?: WebOptions; spent?: Usage[] } = {},
 ): Promise<Ingested> {
   let document = source;
@@ -394,8 +394,13 @@ export async function ingest(
   }
   // A document of no kind, or too little like one, stops here, after one
   // call and before anything is read or saved.
-  const kind = fittingKind(await classify(document, model, { web, spent }));
-  const read = await extract(document, schemas[kind], model, { web, spent });
+  const kind = fittingKind(
+    await classify(document, models.triage, { web, spent }),
+  );
+  const read = await extract(document, schemas[kind], models.extract, {
+    web,
+    spent,
+  });
   const record = DocumentRecord.parse({ kind, data: read.data });
 
   return saveDocument(toRequest(record), {

@@ -8,9 +8,6 @@ import { findModel, requestCost } from "../src/lib/models.ts";
 import { maxScrapePages, type Scrape } from "../src/lib/scrape.ts";
 import { printable } from "./commands.ts";
 
-/** The model `pnpm scrape` reads pages with. */
-export const scrapeModel = "claude-haiku-5-5";
-
 const asWritten = (what: string) =>
   z
     .string()
@@ -85,7 +82,10 @@ export function printedError(error: unknown): string {
 }
 
 /** A line for each page read, then the tokens and dollars, for stderr. */
-export function formatReport(result: Scrape<Supplier>): string {
+export function formatReport(
+  result: Scrape<Supplier>,
+  modelId: string,
+): string {
   const lines = result.pages.map((page, index) => {
     const dropped =
       page.dropped > 0 ? `, ${page.dropped} left out for not fitting` : "";
@@ -98,7 +98,7 @@ export function formatReport(result: Scrape<Supplier>): string {
     }
     return `Page ${index + 1}: ${printable(page.url)}: ${page.found} ${page.found === 1 ? "record" : "records"}${dropped}`;
   });
-  const model = findModel(scrapeModel);
+  const model = findModel(modelId);
   let inputTokens = 0;
   let outputTokens = 0;
   // Priced page by page, since each page is its own request.
@@ -109,7 +109,7 @@ export function formatReport(result: Scrape<Supplier>): string {
     if (model !== undefined) cost += requestCost(model, page);
   }
   lines.push(
-    `${result.items.length} ${result.items.length === 1 ? "record" : "records"} from ${result.pages.length} ${result.pages.length === 1 ? "page" : "pages"}, ${inputTokens.toLocaleString("en-US")} tokens in and ${outputTokens.toLocaleString("en-US")} out, ${model === undefined ? "cost unknown" : `$${cost.toFixed(4)}`} on ${scrapeModel}.`,
+    `${result.items.length} ${result.items.length === 1 ? "record" : "records"} from ${result.pages.length} ${result.pages.length === 1 ? "page" : "pages"}, ${inputTokens.toLocaleString("en-US")} tokens in and ${outputTokens.toLocaleString("en-US")} out, ${model === undefined ? "cost unknown" : `$${cost.toFixed(4)}`} on ${modelId}.`,
   );
   return lines.join("\n");
 }

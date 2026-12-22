@@ -3,7 +3,6 @@
 // the Markdown table. Plain functions, so tests run them with a scripted
 // model and fake documents, without Chrome.
 
-import type { LanguageModel } from "ai";
 import { z } from "zod";
 
 import { kinds, schemas, type Kind } from "../src/lib/document-model.ts";
@@ -16,6 +15,7 @@ import {
   type Classification,
   type Source,
   type Usage,
+  type DocumentModels,
 } from "../src/lib/extract.ts";
 
 const isDate = (value: string) => /^\d{4}-\d{2}-\d{2}$/.test(value);
@@ -166,7 +166,7 @@ export type EvalOptions = {
   labels: Record<string, Label>;
   /** The document as the model reads it, for its expected kind. */
   render: (name: string, kind: Kind | "none") => Promise<Source>;
-  model: LanguageModel;
+  models: DocumentModels;
   spent?: Usage[];
   /** Each line of the table, as it's ready. */
   print: (line: string) => void;
@@ -226,7 +226,7 @@ const message = (error: unknown) =>
 export async function runEval({
   labels,
   render,
-  model,
+  models,
   spent = [],
   print,
 }: EvalOptions): Promise<Score[]> {
@@ -240,7 +240,7 @@ export async function runEval({
     let told: Kind | "none" | null = null;
     let why = "";
     try {
-      answer = await classify(source, model, { spent });
+      answer = await classify(source, models.triage, { spent });
       told = fittingKind(answer);
     } catch (error) {
       if (error instanceof UnfitDocumentError) {
@@ -260,9 +260,14 @@ export async function runEval({
     } else {
       const checks = Object.entries(label.fields);
       try {
-        const { data } = await extract(source, schemas[label.kind], model, {
-          spent,
-        });
+        const { data } = await extract(
+          source,
+          schemas[label.kind],
+          models.extract,
+          {
+            spent,
+          },
+        );
         const record = data as Record<string, unknown>;
         const wrong = checks
           .filter(([field, value]) => !same(value, record[field]))

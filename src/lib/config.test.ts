@@ -135,29 +135,18 @@ describe("config.voyageApiKey", () => {
   });
 });
 
-describe("config.chatModel", () => {
-  it("is the first Anthropic model, the terminal's default, when CHAT_MODEL is unset or empty", async () => {
-    vi.stubEnv("CHAT_MODEL", "");
+describe("config.openaiApiKey", () => {
+  it("is undefined when OPENAI_API_KEY is unset or empty", async () => {
+    vi.stubEnv("OPENAI_API_KEY", "");
 
-    expect((await loadConfig()).chatModel).toBe("claude-haiku-5-5");
+    expect((await loadConfig()).openaiApiKey).toBeUndefined();
   });
 
-  it("takes another model from the list", async () => {
-    vi.stubEnv("CHAT_MODEL", "claude-sonnet-5-5");
+  it("reads the key as it is", async () => {
+    vi.stubEnv("OPENAI_API_KEY", "sk-test");
 
-    expect((await loadConfig()).chatModel).toBe("claude-sonnet-5-5");
+    expect((await loadConfig()).openaiApiKey).toBe("sk-test");
   });
-
-  it.each(["claude-opus-5-5", "qwen3.5:9b", "Claude-Haiku-5-5"])(
-    "refuses %s, naming the setting and the models it takes",
-    async (model) => {
-      vi.stubEnv("CHAT_MODEL", model);
-
-      await expect(loadConfig()).rejects.toThrow(
-        `Invalid CHAT_MODEL "${model}". Expected one of: claude-haiku-5-5, claude-sonnet-5-5.`,
-      );
-    },
-  );
 });
 
 describe("config.chatContextBudget", () => {

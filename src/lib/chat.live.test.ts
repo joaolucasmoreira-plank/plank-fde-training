@@ -9,9 +9,10 @@ import {
 } from "ai";
 import { expect, it, vi } from "vitest";
 
-import { chatModel, chatTools, streamReply } from "./chat";
+import { chatTools, streamReply } from "./chat";
 import { query } from "./db";
 import { systemPrompt, systemVersion } from "./system-prompt";
+import { modelOf } from "./routing";
 
 // Hard enough that the small model thinks before it answers.
 const puzzle = user(
@@ -29,7 +30,7 @@ async function reply(messages: UIMessage[], note: string) {
   const response = await streamReply({
     messages,
     tools: chatTools(),
-    model: chatModel("small"),
+    model: modelOf("anthropic/small"),
     system: { id: systemVersion, text: systemPrompt },
     note,
     log: (_message, error) => errors.push(error),

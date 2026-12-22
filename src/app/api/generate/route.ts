@@ -1,12 +1,12 @@
 import { after } from "next/server";
 
 import { currentUser } from "@/lib/auth";
-import { chatAvailable } from "@/lib/chat";
 import { databaseUnavailable, reasonOf } from "@/lib/db";
 import { streamInterface } from "@/lib/generate";
 import { invalid, readJson } from "@/lib/json-body";
 import { generateLimit, takeRateLimit } from "@/lib/rate-limit";
 import { requestSummary } from "@/lib/requests/summary";
+import { canRun } from "@/lib/routing";
 
 import {
   PostGenerateRequest,
@@ -52,7 +52,7 @@ export async function POST(request: Request) {
     );
   }
 
-  if (!chatAvailable()) {
+  if (!canRun("generate")) {
     return Response.json(
       {
         error: "The model isn't available",

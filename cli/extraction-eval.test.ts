@@ -189,10 +189,10 @@ describe("runEval", () => {
       confidence: Object.keys(data).map((field) => ({ field, score: 1 })),
     });
 
-  /** A model that tells the kind or extracts, by which output its call asks for. */
-  function model(replies: Record<string, string[]>) {
+  /** One model for both tasks, telling the kind or extracting by which output its call asks for. */
+  function models(replies: Record<string, string[]>) {
     const next: Record<string, number> = {};
-    return new MockLanguageModelV4({
+    const model = new MockLanguageModelV4({
       modelId: "claude-haiku-5-5",
       doGenerate: async ({ prompt }) => {
         const sent = JSON.stringify(prompt);
@@ -228,6 +228,7 @@ describe("runEval", () => {
         };
       },
     });
+    return { triage: model, extract: model };
   }
 
   it("says why when the model couldn't tell the kind, and still scores the fields", async () => {
@@ -235,7 +236,7 @@ describe("runEval", () => {
     await runEval({
       labels: { "email-1": labels["email-1"] },
       render: async () => ({ kind: "text", text: "From: Dana" }),
-      model: model({
+      models: models({
         "email-1:kind": ['{"kind":"memo","confidence":0.9}'],
         "email-1:record": [answer(email)],
       }),
@@ -251,7 +252,7 @@ describe("runEval", () => {
     await runEval({
       labels: { "email-1": labels["email-1"] },
       render: async () => ({ kind: "text", text: "From: Dana" }),
-      model: model({
+      models: models({
         "email-1:kind": ['{"kind":"email","confidence":0.62}'],
         "email-1:record": [answer(email)],
       }),
@@ -277,7 +278,7 @@ describe("runEval", () => {
         kind: "text",
         text: name === "other-1" ? "Mini-PRD" : "Dear Oliver, Hannah",
       }),
-      model: model({
+      models: models({
         "other-1:kind": ['{"kind":"none","confidence":0.9}'],
         "letter-1:kind": ['{"kind":"letter","confidence":0.8}'],
       }),
@@ -306,7 +307,7 @@ describe("runEval", () => {
       runEval({
         labels,
         render: async () => ({ kind: "text", text: "From: Dana" }),
-        model: failing,
+        models: { triage: failing, extract: failing },
         print: (line) => lines.push(line),
       }),
     ).rejects.toThrow("401 invalid x-api-key");
@@ -326,7 +327,7 @@ describe("runEval", () => {
           text: name === "letter-1" ? "Dear Oliver, Hannah" : "From: Dana",
         };
       },
-      model: model({
+      models: models({
         "email-1:kind": ['{"kind":"letter","confidence":0.9}'],
         "email-1:record": [answer(email)],
         "letter-1:kind": ['{"kind":"letter","confidence":0.95}'],

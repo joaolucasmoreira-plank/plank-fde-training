@@ -10,7 +10,6 @@ import { z } from "zod";
 
 import { requestProperties, track } from "@/lib/analytics";
 import { requireUser } from "@/lib/auth";
-import { chatModel } from "@/lib/chat";
 import { databaseUnavailable, reasonOf } from "@/lib/db";
 import { ingest } from "@/lib/documents";
 import {
@@ -29,6 +28,7 @@ import {
   takeRateLimit,
 } from "@/lib/rate-limit";
 import { costOf } from "@/lib/providers";
+import { modelFor } from "@/lib/routing";
 import { getRecording, saveRecording } from "@/lib/recordings";
 import { withTrace } from "@/lib/tracing";
 import { maxUploadBytes, type UploadState } from "@/lib/upload";
@@ -287,7 +287,7 @@ export async function investigateRequest(
       investigation = await withTrace({ tenant: user.email }, () =>
         investigate(
           question,
-          { analyst: chatModel(), specialist: chatModel("small") },
+          { analyst: modelFor("research"), specialist: modelFor("read") },
           {
             limits: { time: pageInvestigationTime },
             onSpend: (model, usage) => {
@@ -392,7 +392,7 @@ export async function attachRecording(
     // time is the closest the frames tell.
     const seconds = length ?? frames[frames.length - 1].at;
 
-    const model = chatModel("small");
+    const model = modelFor("read");
     // Every model call that answered, so a run that throws partway still
     // counts what it spent.
     const spent: Usage[] = [];
@@ -508,7 +508,7 @@ export async function submitDocument(
           mediaType: file.type as MediaType,
         },
         file.name,
-        chatModel("small"),
+        { triage: modelFor("triage"), extract: modelFor("extract") },
       ),
     );
     await track("request_submitted", {
@@ -566,7 +566,7 @@ export async function askAboutRecording(
       };
     }
     const answer = await withTrace({ tenant: user.email }, () =>
-      askRecording(recording.scenes, question.data, chatModel("small"), []),
+      askRecording(recording.scenes, question.data, modelFor("read"), []),
     );
     return { question: question.data, answer };
   } catch (error) {

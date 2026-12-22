@@ -17,7 +17,7 @@ import {
   vi,
 } from "vitest";
 
-import { chatModel } from "@/lib/chat";
+import { modelFor } from "@/lib/routing";
 import { query } from "@/lib/db";
 import { ingest } from "@/lib/documents";
 import { BadAnswerError, UnfitDocumentError } from "@/lib/extract";
@@ -98,8 +98,8 @@ vi.mock("@/lib/investigate", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/investigate")>()),
   investigate: vi.fn(),
 }));
-vi.mock("@/lib/chat", () => ({
-  chatModel: vi.fn((size?: "small") => ({ modelId: size ?? "configured" })),
+vi.mock("@/lib/routing", () => ({
+  modelFor: vi.fn((task: string) => ({ modelId: task })),
 }));
 vi.mock("@/lib/recordings", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/recordings")>();
@@ -666,7 +666,7 @@ describe("investigateRequest", () => {
 
     expect(investigate).toHaveBeenCalledWith(
       "Badge printer out of labels\n\nThe printer at reception reports a feed error.",
-      { analyst: { modelId: "configured" }, specialist: { modelId: "small" } },
+      { analyst: { modelId: "research" }, specialist: { modelId: "read" } },
       {
         limits: { time: pageInvestigationTime },
         onSpend: expect.any(Function),
@@ -896,9 +896,9 @@ describe("attachRecording", () => {
 
   /** 2 describe calls answer, on a model with a price. */
   function described() {
-    vi.mocked(chatModel).mockReturnValueOnce({
+    vi.mocked(modelFor).mockReturnValueOnce({
       modelId: "claude-haiku-5-5",
-    } as ReturnType<typeof chatModel>);
+    } as ReturnType<typeof modelFor>);
     vi.mocked(describeFrames).mockImplementationOnce(
       async (frames: Frame[], _model, spent) => {
         spent.push(perCall, perCall);
@@ -1268,7 +1268,7 @@ describe("askAboutRecording", () => {
     expect(askRecording).toHaveBeenCalledWith(
       scenes,
       "When's the error?",
-      { modelId: "small" },
+      { modelId: "read" },
       [],
     );
   });
@@ -1332,7 +1332,7 @@ describe("submitDocument", () => {
     return request;
   }
 
-  it("reads the file on the small model, tracks the filing and opens the request", async () => {
+  it("reads the file on the triage and extract models, tracks the filing and opens the request", async () => {
     const request = await filed();
 
     await expect(submitDocument({}, document("%PDF-1.7"))).rejects.toThrow(
@@ -1348,7 +1348,10 @@ describe("submitDocument", () => {
       new TextDecoder().decode((source as { data: Uint8Array }).data),
     ).toBe("%PDF-1.7");
     expect(name).toBe("acme-INV-4471.pdf");
-    expect(model).toEqual({ modelId: "small" });
+    expect(model).toEqual({
+      triage: { modelId: "triage" },
+      extract: { modelId: "extract" },
+    });
     expect(track).toHaveBeenCalledWith(
       "request_submitted",
       expect.objectContaining({ team: "finance", channel: "document" }),

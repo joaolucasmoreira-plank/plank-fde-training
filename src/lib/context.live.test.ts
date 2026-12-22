@@ -2,11 +2,11 @@
 // a long conversation drops: run with `pnpm test:live`, never `pnpm test`.
 import { expect, it } from "vitest";
 
-import { chatModel } from "./chat";
 import { summarize } from "./context";
+import { modelOf } from "./routing";
 
 it("sums up 3 real messages, keeping a fact from the first", async () => {
-  const summary = await summarize(chatModel("small"), [
+  const summary = await summarize(modelOf("anthropic/small"), [
     {
       id: "m1",
       role: "user",

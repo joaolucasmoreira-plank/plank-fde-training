@@ -4,9 +4,9 @@
 import { expect, it } from "vitest";
 import { z } from "zod";
 
-import { agentModel } from "./investigate";
 import { findModel, requestCost } from "./models";
 import { scrape } from "./scrape";
+import { modelOf } from "./routing";
 
 const Story = z.object({
   title: z.string(),
@@ -19,7 +19,7 @@ it("scrapes more than 30 stories from Hacker News's first 2 pages on Haiku", asy
   const result = await scrape(
     "https://news.ycombinator.com/",
     Story,
-    agentModel("claude-haiku-5-5"),
+    modelOf("anthropic/small"),
     { pages: 2, delay: 30_000 },
   );
 

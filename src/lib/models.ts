@@ -1,7 +1,5 @@
-// The models each provider serves, with their prices. Their own module, with
-// no imports, so config.ts can check CHAT_MODEL against the list without
-// loading providers.ts, which imports config.ts. cli/chat.ts runs this file
-// in Node, outside Next.js.
+// The models each provider serves, with their prices. cli/chat.ts runs this
+// file in Node, outside Next.js.
 
 /** A price in dollars per million tokens. */
 export type Price = { input: number; output: number };
@@ -19,7 +17,7 @@ export type Model = {
 /** What writing a token to the cache costs, as a share of the input price. */
 const cacheWrite = 1.25;
 
-/** Claude, the first being the default in the terminal and on the web. */
+/** Claude, the small model then the large one. The first is the terminal chat's default. */
 export const anthropicModels = [
   {
     id: "claude-haiku-5-5",
@@ -34,14 +32,35 @@ export const anthropicModels = [
   },
 ] as const satisfies readonly Model[];
 
+/**
+ * OpenAI's models, the small one then the large one. Only routing.ts calls
+ * them. Prices from developers.openai.com/api/docs/pricing on 2026-12-22.
+ */
+export const openaiModels = [
+  {
+    id: "gpt-6-luna",
+    price: { input: 0.1, output: 0.5 },
+    longPrompt: { over: 272_000, price: { input: 0.2, output: 0.75 } },
+    cacheRead: 1 / 10,
+  },
+  {
+    id: "gpt-6.2-sol",
+    price: { input: 2, output: 10 },
+    longPrompt: { over: 272_000, price: { input: 4, output: 15 } },
+    cacheRead: 1 / 20,
+  },
+] as const satisfies readonly Model[];
+
 /** Open models run on this machine by Ollama, so their tokens cost nothing. */
 export const qwenModels = [
   { id: "qwen3.5:9b", price: { input: 0, output: 0 } },
 ] as const satisfies readonly Model[];
 
-/** The model with this id, from either provider's list, or undefined. */
+/** The model with this id, from any provider's list, or undefined. */
 export function findModel(id: string): Model | undefined {
-  return [...anthropicModels, ...qwenModels].find((model) => model.id === id);
+  return [...anthropicModels, ...openaiModels, ...qwenModels].find(
+    (model) => model.id === id,
+  );
 }
 
 /**

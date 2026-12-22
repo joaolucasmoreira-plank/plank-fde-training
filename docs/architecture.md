@@ -18,6 +18,7 @@ flowchart LR
 
   subgraph Models["Models"]
     Claude["Claude Haiku and Sonnet<br/>Anthropic API"]
+    GPT["GPT-6 Luna and GPT-6.2 Sol<br/>OpenAI API"]
     Qwen["Qwen on Ollama<br/>local"]
   end
 
@@ -35,6 +36,7 @@ flowchart LR
   Engine -- "runs steps at /api/inngest" --> App
   App --> DB
   App --> Claude
+  App -. "when ROUTES says so" .-> GPT
   App --> Auth
   App --> Voyage
   App --> Cohere
@@ -42,6 +44,7 @@ flowchart LR
   App --> Pages
   CLI --> DB
   CLI --> Claude
+  CLI -.-> GPT
   CLI -.-> Qwen
   CLI --> Voyage
   CLI --> Pages
@@ -53,14 +56,14 @@ The terminal runs the same modules as the app, on the engineer's machine. Qwen a
 
 An agent here is a model that chooses its next step, or a chain of model calls that does one job.
 
-| Agent                         | Pattern                                                            | Model                                                      | Tools                                                                                                                                                                         | A run ends                                                         |
-| ----------------------------- | ------------------------------------------------------------------ | ---------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
-| Web chat                      | One agent with a tool loop                                         | `CHAT_MODEL`, Haiku by default                             | `find`, `ls`, `cat` and `grep` over the FAQ and policies, a calculator, `read_url`                                                                                            | When it answers, or after 8 steps                                  |
-| Research analyst              | Orchestrator, with 2 specialists as its tools                      | On a request's page, `CHAT_MODEL`; in the terminal, Sonnet | `ask_knowledge_base`, `ask_web`, `write_report`                                                                                                                               | At the report, 15 steps, $0.50 or 5 minutes (4 on the page)        |
-| Knowledge and web specialists | Tool loop                                                          | Haiku                                                      | Knowledge: the 4 above, over all 5 sections. Web: `read_url`, `web_search` if a Brave key is set (none is today), and in the terminal the browser agent. Both: `save_finding` | When it answers, or at 8 steps, $0.20 or 90 seconds                |
-| Browser agent (terminal)      | Loop of one screenshot, one action                                 | Haiku                                                      | Click, type, press, scroll, go to a page, wait                                                                                                                                | At `done`, `give_up`, 10 steps by default or 5 minutes             |
-| Research chain (terminal)     | Fixed chain: plan, gather, notes, answer                           | Haiku plans; Sonnet takes notes and answers                | None: code gathers the sources                                                                                                                                                | After its fourth step                                              |
-| Reply pipeline (terminal)     | Claude Agent SDK orchestrator over a researcher, writer and editor | Haiku researches; Sonnet does the rest                     | Knowledge search and the 3 subagents                                                                                                                                          | On approval, after 2 revisions, or at 30 turns, $0.50 or 5 minutes |
+| Agent                         | Pattern                                                            | Model                                       | Tools                                                                                                                                                                         | A run ends                                                         |
+| ----------------------------- | ------------------------------------------------------------------ | ------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
+| Web chat                      | One agent with a tool loop                                         | `chat`: Haiku                               | `find`, `ls`, `cat` and `grep` over the FAQ and policies, a calculator, `read_url`                                                                                            | When it answers, or after 8 steps                                  |
+| Research analyst              | Orchestrator, with 2 specialists as its tools                      | `research`: Sonnet                          | `ask_knowledge_base`, `ask_web`, `write_report`                                                                                                                               | At the report, 15 steps, $0.50 or 5 minutes (4 on the page)        |
+| Knowledge and web specialists | Tool loop                                                          | Haiku                                       | Knowledge: the 4 above, over all 5 sections. Web: `read_url`, `web_search` if a Brave key is set (none is today), and in the terminal the browser agent. Both: `save_finding` | When it answers, or at 8 steps, $0.20 or 90 seconds                |
+| Browser agent (terminal)      | Loop of one screenshot, one action                                 | Haiku                                       | Click, type, press, scroll, go to a page, wait                                                                                                                                | At `done`, `give_up`, 10 steps by default or 5 minutes             |
+| Research chain (terminal)     | Fixed chain: plan, gather, notes, answer                           | Haiku plans; Sonnet takes notes and answers | None: code gathers the sources                                                                                                                                                | After its fourth step                                              |
+| Reply pipeline (terminal)     | Claude Agent SDK orchestrator over a researcher, writer and editor | Haiku researches; Sonnet does the rest      | Knowledge search and the 3 subagents                                                                                                                                          | On approval, after 2 revisions, or at 30 turns, $0.50 or 5 minutes |
 
 Each pattern has the fewest moving parts its task allows. A chat question needs an unknown number of lookups, so one loop is enough. An investigation reads many pages, so specialists read them and the analyst sees only the findings. A web page with no API can only be seen, one screenshot at a time. The research chain's steps never change, so code orders them. A customer reply needs a second reader, so an editor may send it back twice, and code, not the prompt, refuses a reply without citations or approval.
 
@@ -72,7 +75,22 @@ Each pattern has the fewest moving parts its task allows. A chat question needs 
 
 When comparing the three, count what isn't shared. LangGraph has its plan, its separate writing step and the 3 short messages that introduce them. The OpenAI agents have a few instructions each and a handoff that takes a model call. The Claude Agent SDK adds a short note about the machine and the date, and caches the prompt by itself, which makes its runs cheaper. None of them runs in the deployed app, which keeps its own loop; the Claude Agent SDK stays on the reply pipeline. [The comparison](frameworks.md) has the 15 runs, and [Tradeoffs](#tradeoffs) the 2 reasons.
 
-Everything else is **fixed model calls** that choose no tools, on Haiku. Intake, document classification, extraction and memory take one call each, with a schema. A voice turn takes up to two, a recording one per 8 frames plus one to merge them, and a conversation summary is one call for plain text. Generated dashboards use `CHAT_MODEL`.
+Everything else is **fixed model calls** that choose no tools. Intake, document classification, extraction and memory take one call each, with a schema. A voice turn takes up to two, a recording one per 8 frames plus one to merge them, and a conversation summary is one call for plain text. A generated dashboard is one call.
+
+**One table picks the model.** Each call names its task, and `src/lib/routing.ts` gives the task its routes, in order:
+
+| Task        | Used for                                      | First route       | Next           |
+| ----------- | --------------------------------------------- | ----------------- | -------------- |
+| `chat`      | Web chat replies                              | `anthropic/small` | `openai/small` |
+| `generate`  | Dashboards and other generated pages          | `anthropic/large` | `openai/large` |
+| `research`  | The research analyst                          | `anthropic/large` | `openai/large` |
+| `summarize` | Conversation summaries                        | `anthropic/small` | `openai/small` |
+| `extract`   | Document records, facts to remember           | `anthropic/small` | `openai/small` |
+| `triage`    | Intake, voice line, telling a document's kind | `anthropic/small` | `openai/small` |
+| `read`      | Research specialists, web pages, recordings   | `anthropic/small` | `openai/small` |
+| `judge`     | Scoring answers in `pnpm eval`                | `anthropic/small` | `openai/small` |
+
+Only the first route runs today; nothing falls back to the next one yet. The `ROUTES` setting replaces a task's first route, such as `ROUTES=chat=openai/small`, and a pair it doesn't know stops the build. The research chain, the reply pipeline, the framework comparison and the terminal chat's replies aren't routed.
 
 **Prices** per million tokens, from `src/lib/models.ts`:
 
@@ -80,9 +98,11 @@ Everything else is **fixed model calls** that choose no tools, on Haiku. Intake,
 | ------------------- | ----- | ------ | ------------------------------------------------------ |
 | `claude-haiku-5-5`  | $0.10 | $0.50  | $0.50 and $2.50 when the prompt is over 100,000 tokens |
 | `claude-sonnet-5-5` | $2    | $10    | 20 times Haiku's base price                            |
+| `gpt-6-luna`        | $0.10 | $0.50  | $0.20 and $0.75 when the prompt is over 272,000 tokens |
+| `gpt-6.2-sol`       | $2    | $10    | $4 and $15 when the prompt is over 272,000 tokens      |
 | `qwen3.5:9b`        | $0    | $0     | Terminal only                                          |
 
-Tokens read from the prompt cache cost a tenth of the input price on Haiku and a twentieth on Sonnet. Reading an email into a record costs about $0.0005, and a browser step about $0.0003.
+Tokens read from the prompt cache cost a tenth of the input price on Haiku and GPT-6 Luna, and a twentieth on Sonnet and GPT-6.2 Sol. Reading an email into a record costs about $0.0005, and a browser step about $0.0003.
 
 ## Data
 
@@ -127,7 +147,7 @@ A document sent through the new-request page or `POST /api/documents` skips the 
 
 ## Tradeoffs
 
-- **Haiku by default**, over Sonnet everywhere. Price: weaker answers on hard questions; Sonnet costs 20 times as much.
+- **Haiku for most tasks**, and Sonnet only for generated pages and the research analyst. Price: weaker answers on hard questions; Sonnet costs 20 times as much.
 - **Our own agent loop**, over a framework. Price: we maintain it; it stops on dollars and time. We ran LangGraph.js, the Claude Agent SDK and the OpenAI Agents SDK side by side and kept it, for 2 reasons: no framework did the job clearly better, and the one clear gap, cost, comes mostly from prompt caching, which our loop already does. [The comparison](frameworks.md) has the numbers.
 - **Postgres for vectors and rate limits**, over a vector store and Redis. Price: one outage stops everything, and each limited call costs a query.
 - **Conversations in the browser**, over a server table. Price: they don't follow a person to another device, and support can't read them.
@@ -146,18 +166,18 @@ A document sent through the new-request page or `POST /api/documents` skips the 
 
 **When a service is down**
 
-| Service       | What happens                                                                                 |
-| ------------- | -------------------------------------------------------------------------------------------- |
-| Voyage        | Search falls back to matching words                                                          |
-| Cohere        | The voice line says it couldn't make that out; typing still works                            |
-| **Anthropic** | **No fallback.** Chat, intake, voice and document reading fail; the request form still works |
-| **Postgres**  | **No fallback.** Requests can't be read or saved, and the chat answers 503                   |
-| **Neon Auth** | **No fallback.** Everyone counts as signed out                                               |
-| **Inngest**   | **No fallback.** Inbox uploads are refused and can be sent again; direct uploads still work  |
+| Service       | What happens                                                                                                                            |
+| ------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| Voyage        | Search falls back to matching words                                                                                                     |
+| Cohere        | The voice line says it couldn't make that out; typing still works                                                                       |
+| **Anthropic** | **No fallback.** Chat, intake, voice and document reading fail until `ROUTES` moves their tasks to OpenAI; the request form still works |
+| **Postgres**  | **No fallback.** Requests can't be read or saved, and the chat answers 503                                                              |
+| **Neon Auth** | **No fallback.** Everyone counts as signed out                                                                                          |
+| **Inngest**   | **No fallback.** Inbox uploads are refused and can be sent again; direct uploads still work                                             |
 
 **What's missing**, each a proposed backlog item:
 
-- **Model fallback chain:** try a second model or provider when the first fails.
+- **Model fallback chain:** try a task's next route when the first fails.
 - **Circuit breaker:** stop calling a failing service for a while.
 - **Response cache:** answer a repeated question without paying again. Only the prompt and tool definitions are cached today.
 - **Server-side transcripts:** keep conversations across devices, and let a bad answer be looked into.
@@ -223,7 +243,7 @@ flowchart TB
         Voice["voice-model.ts (reducer) · voice.ts<br/>recorder.ts (client)"]
         Transcribe["transcribe.ts: ffmpeg → 16 kHz FLAC"]
         Knowledge["knowledge.ts · embeddings.ts<br/>content/knowledge"]
-        Providers["providers.ts · models.ts · catalog.ts"]
+        Providers["routing.ts: task → model<br/>providers.ts · models.ts · catalog.ts"]
         Analytics["analytics (PostHog events)"]
         Prompts["prompts.ts: promptOf<br/>versions · split"]
         Tracing["tracing.ts: withTrace · traced<br/>traceSummary"]
@@ -251,6 +271,7 @@ flowchart TB
   subgraph External["External services"]
     Neon[("Neon Postgres + pgvector<br/>requests · notes · memories · memory_resets<br/>chunks · reports · recordings · documents · rate_limits<br/>inbox · notifications · traces · prompts")]
     Anthropic["Anthropic API"]
+    OpenAI["OpenAI API"]
     Cohere["Cohere cohere-transcribe-2.0"]
     Voyage["Voyage voyage-3.5 embeddings"]
     PostHog["PostHog"]
@@ -295,6 +316,7 @@ flowchart TB
   Investigate --> Providers
   Voice --> Providers
   Providers --> Anthropic
+  Providers -. "when ROUTES says so" .-> OpenAI
   Providers --> Tracing --> Neon
   PAdmin --> Tracing
   PAdmin --> Prompts --> Neon

@@ -27,8 +27,9 @@ const ana = { email: "ana@example.com", name: "Ana", admin: false };
 const settings = vi.hoisted(() => ({
   anthropicApiKey: "sk-ant-api03-test" as string | undefined,
   braveSearchApiKey: undefined as string | undefined,
-  chatModel: "claude-sonnet-5-5",
   chatContextBudget: 24_000,
+  // Replies on another model than the summary and the memories, to tell them apart.
+  routes: "chat=anthropic/large",
 }));
 
 vi.mock("@/lib/config", async (importOriginal) => {
@@ -184,7 +185,6 @@ beforeEach(async () => {
   await query("truncate memories, memory_resets");
   scheduled.length = 0;
   settings.anthropicApiKey = "sk-ant-api03-test";
-  settings.chatModel = "claude-sonnet-5-5";
   settings.chatContextBudget = 24_000;
   anthropic.settings = [];
   anthropic.modelIds = [];
@@ -235,7 +235,7 @@ describe("/api/chat", () => {
     );
   });
 
-  it("POST runs the CHAT_MODEL model with the Anthropic key", async () => {
+  it("POST runs the model ROUTES gives the chat with the Anthropic key", async () => {
     await (await post(valid)).text();
 
     expect(anthropic.modelIds).toEqual(["claude-sonnet-5-5"]);

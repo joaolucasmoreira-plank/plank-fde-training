@@ -9,9 +9,6 @@ import {
   type Source,
 } from "../src/lib/extract.ts";
 
-/** The model `pnpm extract` reads documents with. */
-export const extractModel = "claude-haiku-5-5";
-
 const extractUsage = `Usage: pnpm extract <file or url> [--as ${kinds.join("|")}]`;
 
 /** Without a kind, the model tells it. */

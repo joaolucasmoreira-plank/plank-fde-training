@@ -298,9 +298,14 @@ describe("a document with no text", () => {
   it("gives ingest's error for an unreadable page", async () => {
     const model = scripted(good);
     await expect(
-      ingest({ kind: "url", url: "https://example.com/app" }, "app", model, {
-        web: { fetch: shell },
-      }),
+      ingest(
+        { kind: "url", url: "https://example.com/app" },
+        "app",
+        { triage: model, extract: model },
+        {
+          web: { fetch: shell },
+        },
+      ),
     ).rejects.toThrow(UnreadablePageError);
     expect(model.doGenerateCalls).toHaveLength(0);
   });
@@ -398,7 +403,9 @@ describe("classify", () => {
       kind: "email",
       confidence: 0.95,
     });
-    expect(spent).toEqual([{ inputTokens: 100, outputTokens: 20 }]);
+    expect(spent).toEqual([
+      { model: "claude-haiku-5-5", inputTokens: 100, outputTokens: 20 },
+    ]);
     expect(model.doGenerateCalls).toHaveLength(1);
   });
 
@@ -423,7 +430,9 @@ describe("classify", () => {
           "The model didn't answer one of invoice, email, letter, job or none, with a confidence from 0 to 1.",
         ),
       );
-      expect(spent).toEqual([{ inputTokens: 100, outputTokens: 20 }]);
+      expect(spent).toEqual([
+        { model: "claude-haiku-5-5", inputTokens: 100, outputTokens: 20 },
+      ]);
     },
   );
 

@@ -11,7 +11,7 @@ import { expect, it, vi } from "vitest";
 import { query } from "./db";
 import { ingest, listDocuments } from "./documents";
 import type { Usage } from "./extract";
-import { agentModel } from "./investigate";
+import { modelOf } from "./routing";
 
 vi.mock("next/server", () => ({ connection: vi.fn(async () => {}) }));
 
@@ -47,7 +47,10 @@ it.skipIf(!hasChrome)(
     const { request, document } = await ingest(
       { kind: "file", data, mediaType: "application/pdf" },
       "invoice-1.pdf",
-      agentModel("claude-haiku-5-5"),
+      {
+        triage: modelOf("anthropic/small"),
+        extract: modelOf("anthropic/small"),
+      },
       { spent },
     );
     console.log(request.title, document.review, spent);

@@ -6,9 +6,7 @@ import { parseArgs } from "node:util";
 
 import type { Stopped } from "../src/lib/agent.ts";
 import {
-  agentModel,
   investigate,
-  investigationModels,
   type AgentName,
   type InvestigateModels,
   type InvestigateOptions,
@@ -31,7 +29,8 @@ import {
   type ResearchOptions,
   type ResearchResult,
 } from "../src/lib/research.ts";
-import { findModel } from "../src/lib/models.ts";
+import { findModel, openaiModels } from "../src/lib/models.ts";
+import { modelFor } from "../src/lib/routing.ts";
 import type { Reply, ReplyOptions } from "../src/lib/reply.ts";
 import type { TraceEntry } from "../src/lib/reply-hooks.ts";
 import { Session, type Cost } from "../src/lib/session.ts";
@@ -325,8 +324,8 @@ export function runResearch(
 export type InvestigationOutput = (entry: Entry) => void;
 
 /**
- * Investigates a question with the analyst on Sonnet and the specialists on
- * Haiku, whatever the session's Anthropic model, as runCommand checks,
+ * Investigates a question with the analyst on the research task's model and
+ * the specialists on the read task's, whatever the session's own model,
  * counting each model call in the session's cost at its own model's price as
  * it answers, even when a later one fails. The report stays out of the
  * conversation. Tests pass models of their own.
@@ -340,12 +339,11 @@ export function runInvestigation(
   > & { models?: InvestigateModels } = {},
 ): Promise<Investigation> {
   const { models, ...rest } = options;
-  const provider = session.provider.name;
   return investigate(
     question,
     models ?? {
-      analyst: agentModel(investigationModels.analyst),
-      specialist: agentModel(investigationModels.specialist),
+      analyst: modelFor("research"),
+      specialist: modelFor("read"),
     },
     {
       ...rest,
@@ -353,7 +351,9 @@ export function runInvestigation(
       onSpend: (id, usage) => {
         const model = findModel(id);
         // investigate checks both models have a price before it starts.
-        if (model !== undefined) session.record(model, usage, provider);
+        if (model === undefined) return;
+        const onOpenAI = openaiModels.some((openai) => openai.id === id);
+        session.record(model, usage, onOpenAI ? "OpenAI" : anthropic().name);
       },
     },
   );

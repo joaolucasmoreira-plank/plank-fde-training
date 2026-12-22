@@ -1,6 +1,6 @@
 # Decisions
 
-What we decided while building WorkBot from Day 5 to Day 23, why, and what it would take to go back. Cite one by its number, such as D8.
+What we decided while building WorkBot from Day 5 to Day 24, why, and what it would take to go back. Cite one by its number, such as D8.
 
 - A number is never reused, and never changes.
 - A decision is never deleted. When one is reversed, it stays here with "Reversed by D<n>, Day <n>" under its heading, and the new decision gets the next number.
@@ -25,6 +25,8 @@ What we decided while building WorkBot from Day 5 to Day 23, why, and what it wo
 - **Code:** [`mcp/database-role.sql`](../../mcp/database-role.sql), [`src/mcp/database.ts`](../../src/mcp/database.ts)
 
 ## D3. Claude serves the deployed app; Qwen runs only in the terminal
+
+Reversed by D16, Day 24.
 
 - **Day:** 6
 - **Decision:** The models that chat, read and reason in the deployed app are all Anthropic's, on Haiku unless `CHAT_MODEL` says otherwise. Only transcription (Cohere) and embeddings (Voyage) go elsewhere. Qwen runs through Ollama, for the terminal chat only.
@@ -127,3 +129,11 @@ What we decided while building WorkBot from Day 5 to Day 23, why, and what it wo
 - **Why:** We ran one research agent on all three, on 5 questions. No framework did the job clearly better: every run wrote a report, and each framework's reports had mistakes. The one clear gap was cost: the Claude Agent SDK cost about half as much, mostly from prompt caching, which our loop already does. The price: we maintain the loop, and a run in the app can't resume after a restart, as LangGraph's can.
 - **To reverse:** Medium, as for D8: one agent uses the loop. The research agent already runs on each framework, so start from its code. Look again if an agent in the app must survive a restart.
 - **Code:** [`docs/frameworks.md`](../../docs/frameworks.md), [`src/lib/research-agent.ts`](../../src/lib/research-agent.ts), [`cli/frameworks.ts`](../../cli/frameworks.ts)
+
+## D16. A table picks each task's model, from Anthropic or OpenAI
+
+- **Day:** 24
+- **Decision:** Every routed call names one of 8 tasks, and one table gives the task its models in order. Claude comes first for every task and OpenAI second. Haiku does most of them; Sonnet writes generated pages and the research analyst's reports. The `ROUTES` setting changes a task's first model, and replaces `CHAT_MODEL`. What a task on OpenAI works on, such as requests, documents and chats, goes to OpenAI, which is asked not to store it. Qwen still runs only in the terminal chat, and transcription (Cohere) and embeddings (Voyage) stay where they were.
+- **Why:** Each part of the code picked its own model, so moving one meant finding every call, and an Anthropic outage left nowhere to go. The price: a second company may get our data, prompts written for Claude must also work on GPT, and generated pages and research on a request's page cost up to 20 times what they did on Haiku. Nothing falls back by itself yet: until it does, moving to OpenAI takes a new `ROUTES` and a deploy.
+- **To reverse:** Easy to stop using OpenAI: leave it out of `ROUTES`. Medium to remove it: its routes, models and key, and the tests that use them.
+- **Code:** [`src/lib/routing.ts`](../../src/lib/routing.ts), [`src/lib/models.ts`](../../src/lib/models.ts), [`src/lib/config.ts`](../../src/lib/config.ts)

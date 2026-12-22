@@ -287,7 +287,7 @@ export type LangGraphRun = {
   thread: string;
   /** Continues the run saved under `thread`, instead of starting one there. */
   resume?: boolean;
-  /** A model from models.ts, through the AI SDK (see agentModel). */
+  /** A model from models.ts, through the AI SDK (see aiModel). */
   model: Model;
   saver: BaseCheckpointSaver;
 };

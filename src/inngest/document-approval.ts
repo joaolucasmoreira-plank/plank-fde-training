@@ -1,7 +1,6 @@
 import { NonRetriableError } from "inngest";
 
 import { requestProperties, trackAs } from "@/lib/analytics";
-import { chatModel } from "@/lib/chat";
 import { config } from "@/lib/config";
 import { schemas, type Kind } from "@/lib/document-model";
 import { DocumentRecord, saveDocument, toRequest } from "@/lib/documents";
@@ -11,6 +10,7 @@ import {
   fittingKind,
   UnfitDocumentError,
 } from "@/lib/extract";
+import { modelFor } from "@/lib/routing";
 import { fileOf, getItem, updateItem } from "@/lib/inbox";
 import { notify } from "@/lib/notify";
 import { getRequest } from "@/lib/requests/store";
@@ -84,7 +84,7 @@ export const documentApproval = inngest.createFunction(
       const file = await fileOf(itemId);
       try {
         return fittingKind(
-          await withTrace(charged, () => classify(file, chatModel("small"))),
+          await withTrace(charged, () => classify(file, modelFor("triage"))),
         );
       } catch (error) {
         if (!(error instanceof UnfitDocumentError)) throw error;
@@ -111,7 +111,7 @@ export const documentApproval = inngest.createFunction(
     const read = await step.run("extract", async () => {
       const file = await fileOf(itemId);
       const { data, confidence, review } = await withTrace(charged, () =>
-        extract(file, schemas[kind], chatModel("small")),
+        extract(file, schemas[kind], modelFor("extract")),
       );
       await updateItem(itemId, {
         status: "extracted",

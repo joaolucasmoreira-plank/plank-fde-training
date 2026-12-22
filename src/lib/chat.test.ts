@@ -4,16 +4,12 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
 import {
-  chatAvailable,
-  chatModel,
   chatTools,
   checkMessages,
   maxOutputTokens,
   modelFailed,
   streamReply,
 } from "./chat";
-import { config } from "./config";
-import { anthropicModels } from "./models";
 import { maxRounds } from "./providers";
 import { tool } from "./tool";
 import { customerTools, employeeTools } from "./tools";
@@ -296,27 +292,6 @@ describe("chatTools' read_url", () => {
     await expect(
       tools.read_url.execute!({ url: "https://example.com/new" }, options),
     ).resolves.toBe("New");
-  });
-});
-
-describe("chatAvailable", () => {
-  it.each([
-    [undefined, false],
-    ["", false],
-    [' "sk-ant-test"', false],
-    ["sk-ant-api03-test", true],
-  ])("is %j → %s", (key, available) => {
-    expect(chatAvailable(key)).toBe(available);
-  });
-});
-
-describe("chatModel", () => {
-  it('is the configured model, or the provider\'s smallest with "small"', () => {
-    const configured = chatModel() as { modelId: string };
-    const small = chatModel("small") as { modelId: string };
-
-    expect(configured.modelId).toBe(config.chatModel);
-    expect(small.modelId).toBe(anthropicModels[0].id);
   });
 });
 

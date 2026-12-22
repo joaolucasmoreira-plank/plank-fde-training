@@ -1,7 +1,6 @@
 import "server-only";
 
 // A relative path with its extension: cli/chat.ts runs this file in Node.
-import { anthropicModels } from "./models.ts";
 import { emailListed } from "./email-list.ts";
 
 // The only module that reads process.env. Everything else imports `config`.
@@ -135,23 +134,6 @@ function readInngest(): { eventKey?: string; signingKey?: string } {
   return { eventKey, signingKey };
 }
 
-export type ChatModel = (typeof anthropicModels)[number]["id"];
-
-// CHAT_MODEL picks the Claude model the web chat (/api/chat) runs. Unset, it
-// runs the first in the list, the terminal's default too. Any id not in the
-// list stops the app at startup, rather than failing every chat.
-function readChatModel(): ChatModel {
-  const value = process.env.CHAT_MODEL;
-  if (value === undefined || value === "") return anthropicModels[0].id;
-  const model = anthropicModels.find(({ id }) => id === value);
-  if (model === undefined) {
-    throw new Error(
-      `Invalid CHAT_MODEL "${value}". Expected one of: ${anthropicModels.map(({ id }) => id).join(", ")}.`,
-    );
-  }
-  return model.id;
-}
-
 /** The default chat budget, in estimated tokens; see src/lib/context.ts. */
 export const defaultChatContextBudget = 24_000;
 
@@ -275,11 +257,14 @@ export const config = {
   databaseUrl: readDatabaseUrl(),
   posthog: readPostHog(),
   anthropicApiKey: readAnthropicApiKey(),
+  // For the tasks src/lib/routing.ts sends to OpenAI, which checks its format.
+  openaiApiKey: process.env.OPENAI_API_KEY || undefined,
   braveSearchApiKey: readBraveSearchApiKey(),
   voyageApiKey: readVoyageApiKey(),
   cohereApiKey: readCohereApiKey(),
   inngest: readInngest(),
-  chatModel: readChatModel(),
+  // ROUTES as it is: src/lib/routing.ts, which knows the tasks, checks it.
+  routes: process.env.ROUTES ?? "",
   chatContextBudget: readChatContextBudget(),
   alertDailyDollars: readAlertDailyDollars(),
   neonAuth: readNeonAuth(),

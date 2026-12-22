@@ -12,9 +12,6 @@ import { find, type Hit } from "../src/lib/knowledge.ts";
 import { findModel, requestCost } from "../src/lib/models.ts";
 import { withTrace } from "../src/lib/tracing.ts";
 
-/** The model both approaches run on, so the comparison measures retrieval. */
-export const comparisonModel = "claude-haiku-5-5";
-
 /** How many chunks the single call is given. */
 export const TOP_CHUNKS = 5;
 

@@ -2,7 +2,6 @@ import { after } from "next/server";
 
 import { requestProperties, track } from "@/lib/analytics";
 import { currentUser } from "@/lib/auth";
-import { chatAvailable, chatModel } from "@/lib/chat";
 import { databaseUnavailable, reasonOf } from "@/lib/db";
 import { invalid, readJson } from "@/lib/json-body";
 import {
@@ -10,6 +9,7 @@ import {
   requestCreationLimit,
   takeRateLimit,
 } from "@/lib/rate-limit";
+import { canRun, modelFor } from "@/lib/routing";
 import { withTrace } from "@/lib/tracing";
 import { voiceTurn } from "@/lib/voice";
 
@@ -67,7 +67,7 @@ export async function POST(request: Request) {
       { status: 401, headers: noStore },
     );
   }
-  if (!chatAvailable()) return unavailable("The model isn't available");
+  if (!canRun("triage")) return unavailable("The model isn't available");
 
   const json = await readJson(request, MAX_BODY_BYTES);
   if (!json.ok) return json.response;
@@ -82,7 +82,7 @@ export async function POST(request: Request) {
     const limit = await takeRateLimit(chatReplyLimit, user.email);
     if (!limit.allowed) return tooMany(limit.retryAfter);
     result = await withTrace({ tenant: user.email, keepAlive: after }, () =>
-      voiceTurn(parsed.data.turns, chatModel("small"), {
+      voiceTurn(parsed.data.turns, modelFor("triage"), {
         canFile: () => takeRateLimit(requestCreationLimit, user.email),
         abortSignal: request.signal,
       }),

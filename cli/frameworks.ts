@@ -15,7 +15,7 @@ import { randomUUID } from "node:crypto";
 import { MemorySaver } from "@langchain/langgraph";
 
 import { config } from "../src/lib/config.ts";
-import { agentModel } from "../src/lib/investigate.ts";
+import { aiModel } from "../src/lib/routing.ts";
 import {
   questionOn,
   researchModel,
@@ -55,7 +55,7 @@ async function onLangGraph(
       topic,
       thread,
       resume: given !== undefined,
-      model: agentModel(researchModel),
+      model: aiModel("anthropic", researchModel),
       saver,
     });
   try {
@@ -77,7 +77,7 @@ const runs: Record<
   langgraph: onLangGraph,
   claude: (topic) => researchOnClaude(questionOn(topic)),
   openai: (topic) =>
-    researchOnOpenAI(questionOn(topic), agentModel(researchModel)),
+    researchOnOpenAI(questionOn(topic), aiModel("anthropic", researchModel)),
 };
 
 const reportsFolder = ".data/frameworks";
@@ -93,7 +93,7 @@ async function compareAll(): Promise<boolean> {
           topic,
           thread: randomUUID(),
           resume: false,
-          model: agentModel(researchModel),
+          model: aiModel("anthropic", researchModel),
           saver: new MemorySaver(),
         }),
     },

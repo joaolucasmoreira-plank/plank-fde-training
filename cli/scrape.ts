@@ -6,10 +6,10 @@
 //
 // Like pnpm chat, it loads .env.local with Node's --env-file-if-exists and
 // runs with the react-server condition, so src/lib/config.ts's `server-only`
-// import loads its empty build. It reads pages on claude-haiku-5-5 with
-// ANTHROPIC_API_KEY, and follows each page's next link up to n pages.
+// import loads its empty build. It reads pages on the read
+// task's model, and follows each page's next link up to n pages.
 
-import { agentModel } from "../src/lib/investigate.ts";
+import { modelFor } from "../src/lib/routing.ts";
 import { scrape } from "../src/lib/scrape.ts";
 import { withTrace } from "../src/lib/tracing.ts";
 import {
@@ -17,7 +17,6 @@ import {
   formatReport,
   parseScrapeArgs,
   printedError,
-  scrapeModel,
   Supplier,
 } from "./suppliers.ts";
 
@@ -28,13 +27,14 @@ try {
   console.error(printedError(error));
   process.exit(1);
 }
+const model = modelFor("read");
 try {
   const result = await withTrace({ tenant: "terminal" }, () =>
-    scrape(args.url, Supplier, agentModel(scrapeModel), {
+    scrape(args.url, Supplier, model, {
       pages: args.pages,
     }),
   );
-  console.error(formatReport(result));
+  console.error(formatReport(result, model.modelId));
   // A pipe on macOS takes writes asynchronously, so exit only once the
   // records are all written, or `> suppliers.json` could get half of them.
   process.stdout.write(`${formatRecords(result)}\n`, () => process.exit(0));

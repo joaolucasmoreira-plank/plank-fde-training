@@ -73,8 +73,18 @@ const maxKindTokens = 1_000;
 /** Why an answer with no text at all, such as one cut off while thinking, failed. */
 const noAnswer = "The model gave no answer.";
 
-/** One model call's tokens. Each call joins the list as it answers, so a run that fails still counts what it spent. */
-export type Usage = { inputTokens: number; outputTokens: number };
+/** One model call's tokens, and the model it ran on. Each call joins the list as it answers, so a run that fails still counts what it spent. */
+export type Usage = {
+  model: string;
+  inputTokens: number;
+  outputTokens: number;
+};
+
+/** What reads a document: one model tells its kind, one reads its record. */
+export type DocumentModels = { triage: LanguageModel; extract: LanguageModel };
+
+const idOf = (model: LanguageModel) =>
+  typeof model === "string" ? model : model.modelId;
 
 /** Thrown when a page or text has nothing but blank space, before any model call. */
 export class EmptyDocumentError extends Error {
@@ -256,6 +266,7 @@ export async function extract<S extends z.ZodObject>(
           }),
       );
       spent.push({
+        model: idOf(model),
         inputTokens: result.usage.inputTokens ?? 0,
         outputTokens: result.usage.outputTokens ?? 0,
       });
@@ -280,6 +291,7 @@ export async function extract<S extends z.ZodObject>(
       }
       if (!NoObjectGeneratedError.isInstance(error)) throw error;
       spent.push({
+        model: idOf(model),
         inputTokens: error.usage?.inputTokens ?? 0,
         outputTokens: error.usage?.outputTokens ?? 0,
       });
@@ -341,6 +353,7 @@ export async function classify(
         }),
     );
     spent.push({
+      model: idOf(model),
       inputTokens: result.usage.inputTokens ?? 0,
       outputTokens: result.usage.outputTokens ?? 0,
     });
@@ -351,6 +364,7 @@ export async function classify(
     }
     if (!NoObjectGeneratedError.isInstance(error)) throw error;
     spent.push({
+      model: idOf(model),
       inputTokens: error.usage?.inputTokens ?? 0,
       outputTokens: error.usage?.outputTokens ?? 0,
     });

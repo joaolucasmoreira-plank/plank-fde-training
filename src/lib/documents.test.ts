@@ -213,6 +213,12 @@ beforeEach(async () => {
   await query("truncate requests cascade");
 });
 
+/** One scripted model for both of ingest's calls. */
+const both = (model: MockLanguageModelV4) => ({
+  triage: model,
+  extract: model,
+});
+
 describe("ingest", () => {
   it("tells the kind, reads the record, files the request and saves the document with it", async () => {
     const spent: Usage[] = [];
@@ -221,7 +227,7 @@ describe("ingest", () => {
     const { request, document } = await ingest(
       { kind: "text", text: "Invoice INV-4471 from Acme Supplies Co." },
       "acme-INV-4471.pdf",
-      model,
+      both(model),
       { spent },
     );
 
@@ -256,7 +262,7 @@ describe("ingest", () => {
         ingest(
           { kind: "text", text: "Q3 product requirements" },
           "prd.pdf",
-          model,
+          both(model),
         ),
       ).rejects.toThrow(UnfitDocumentError);
 
@@ -273,7 +279,7 @@ describe("ingest", () => {
     );
 
     await expect(
-      ingest({ kind: "text", text: "Smudged" }, "scan.png", model),
+      ingest({ kind: "text", text: "Smudged" }, "scan.png", both(model)),
     ).rejects.toThrow(BadAnswerError);
 
     expect(await listRequests()).toEqual([]);
@@ -284,7 +290,7 @@ describe("ingest", () => {
       ingest(
         { kind: "text", text: "Hello" },
         "memo.txt",
-        scripted('{"kind":"memo","confidence":0.95}'),
+        both(scripted('{"kind":"memo","confidence":0.95}')),
       ),
     ).rejects.toThrow(BadAnswerError);
 
@@ -303,7 +309,7 @@ describe("ingest", () => {
     await ingest(
       { kind: "url", url: "https://example.com/inv" },
       "inv",
-      model,
+      both(model),
       {
         web: { fetch },
       },
@@ -321,9 +327,14 @@ describe("ingest", () => {
     const model = scripted('{"kind":"invoice","confidence":0.95}', read);
 
     await expect(
-      ingest({ kind: "url", url: "https://example.com/inv" }, "inv", model, {
-        web: { fetch },
-      }),
+      ingest(
+        { kind: "url", url: "https://example.com/inv" },
+        "inv",
+        both(model),
+        {
+          web: { fetch },
+        },
+      ),
     ).rejects.toThrow(UnreadablePageError);
 
     expect(model.doGenerateCalls).toHaveLength(0);
@@ -338,7 +349,7 @@ describe("ingest", () => {
         ingest(
           { kind: "text", text: "Invoice" },
           "a.pdf",
-          scripted('{"kind":"invoice","confidence":0.95}', read),
+          both(scripted('{"kind":"invoice","confidence":0.95}', read)),
         ),
       ).rejects.toThrow();
     } finally {
@@ -472,7 +483,7 @@ describe("saveDocument", () => {
     const { request } = await ingest(
       { kind: "text", text: "Invoice" },
       "a.pdf",
-      scripted('{"kind":"invoice","confidence":0.95}', read),
+      both(scripted('{"kind":"invoice","confidence":0.95}', read)),
     );
 
     await query("delete from requests where id = $1", [request.id]);

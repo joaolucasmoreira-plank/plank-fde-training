@@ -8,8 +8,8 @@
 //
 // Like pnpm video, it loads .env.local with Node's --env-file-if-exists and
 // runs with the react-server condition, so src/lib/config.ts's `server-only`
-// import loads its empty build. It reads on claude-haiku-5-5 with
-// ANTHROPIC_API_KEY.
+// import loads its empty build. The triage task's
+// model tells the kind and the extract task's reads the record.
 
 import { schemas } from "../src/lib/document-model.ts";
 import {
@@ -21,11 +21,10 @@ import {
   type Source,
   type Usage,
 } from "../src/lib/extract.ts";
-import { agentModel } from "../src/lib/investigate.ts";
+import { modelFor } from "../src/lib/routing.ts";
 import { withTrace } from "../src/lib/tracing.ts";
 import { printable } from "./commands.ts";
 import {
-  extractModel,
   formatExtraction,
   formatUnfit,
   parseExtractArgs,
@@ -50,7 +49,6 @@ const spent: Usage[] = [];
 const terminal = { tenant: "terminal" };
 try {
   const source = await sourceFor(args.target);
-  const model = agentModel(extractModel);
   // A page is fetched once, as text, so telling its kind and reading it
   // see the same document.
   let document: Source = source;
@@ -61,10 +59,12 @@ try {
   const kind =
     args.kind ??
     fittingKind(
-      await withTrace(terminal, () => classify(document, model, { spent })),
+      await withTrace(terminal, () =>
+        classify(document, modelFor("triage"), { spent }),
+      ),
     );
   const result = await withTrace(terminal, () =>
-    extract(document, schemas[kind], model, { spent }),
+    extract(document, schemas[kind], modelFor("extract"), { spent }),
   );
   // The record quotes the document, so control characters print as
   // escapes, never reaching the terminal.
@@ -73,11 +73,11 @@ try {
       keepLines: true,
     }),
   );
-  console.error(`\n${formatCost(spent, extractModel)}`);
+  console.error(`\n${formatCost(spent)}`);
 } catch (error) {
   if (error instanceof UnfitDocumentError) {
     console.log(formatUnfit(error.classification));
-    console.error(`\n${formatCost(spent, extractModel)}`);
+    console.error(`\n${formatCost(spent)}`);
     process.exit(1);
   }
   console.error(
@@ -85,7 +85,7 @@ try {
       keepLines: true,
     }),
   );
-  if (spent.length > 0) console.error(formatCost(spent, extractModel));
+  if (spent.length > 0) console.error(formatCost(spent));
   process.exit(1);
 }
 // The traces leave a database connection open, which would keep Node

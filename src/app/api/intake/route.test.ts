@@ -3,7 +3,7 @@ import { after } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { currentUser } from "@/lib/auth";
-import { chatAvailable } from "@/lib/chat";
+import { canRun, type Task } from "@/lib/routing";
 import { query } from "@/lib/db";
 import { maxMessageLength } from "@/lib/intake";
 import { requestCreationLimit, takeRateLimit } from "@/lib/rate-limit";
@@ -28,13 +28,13 @@ const ana = { email: "ana@example.com", name: "Ana", admin: false };
 // The small model is a fake a test sets; src/lib/intake.live.test.ts calls the real one.
 const small = vi.hoisted(() => ({
   model: undefined as unknown,
-  sizes: [] as unknown[],
+  tasks: [] as Task[],
 }));
-vi.mock("@/lib/chat", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/lib/chat")>()),
-  chatAvailable: vi.fn(() => true),
-  chatModel: (size?: "small") => {
-    small.sizes.push(size);
+vi.mock("@/lib/routing", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/routing")>()),
+  canRun: vi.fn(() => true),
+  modelFor: (task: Task) => {
+    small.tasks.push(task);
     return small.model;
   },
 }));
@@ -115,10 +115,10 @@ beforeEach(async () => {
   await query("truncate requests cascade");
   await query("truncate rate_limits");
   vi.mocked(currentUser).mockResolvedValue(ana);
-  vi.mocked(chatAvailable).mockReturnValue(true);
+  vi.mocked(canRun).mockReturnValue(true);
   model = fakeModel(triaged);
   small.model = model;
-  small.sizes = [];
+  small.tasks = [];
   track.mockClear();
   vi.mocked(withTrace).mockClear();
   vi.spyOn(console, "error").mockImplementation(() => {});
@@ -145,7 +145,7 @@ describe("POST /api/intake", () => {
     const { request } = PostIntakeResponse.parse(await response.json());
     expect(request).toMatchObject({ ...triaged, status: "open" });
     expect(await listRequests()).toEqual([request]);
-    expect(small.sizes).toEqual(["small"]);
+    expect(small.tasks).toEqual(["triage"]);
   });
 
   it("charges its model calls to api", async () => {
@@ -192,7 +192,7 @@ describe("POST /api/intake", () => {
   });
 
   it("answers 503 without a model key", async () => {
-    vi.mocked(chatAvailable).mockReturnValue(false);
+    vi.mocked(canRun).mockReturnValue(false);
 
     const response = await post({ message });
 

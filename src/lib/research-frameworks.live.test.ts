@@ -2,7 +2,6 @@
 import { MemorySaver } from "@langchain/langgraph";
 import { expect, it } from "vitest";
 
-import { agentModel } from "./investigate";
 import {
   maxModelCalls,
   questionOn,
@@ -12,6 +11,7 @@ import {
 import { researchOnClaude } from "./research-claude";
 import { researchOnLangGraph } from "./research-langgraph";
 import { researchOnOpenAI } from "./research-openai";
+import { aiModel } from "./routing";
 
 const topic = "parent";
 const question = questionOn(topic);
@@ -23,14 +23,14 @@ const runs: [string, () => Promise<ResearchResult>][] = [
       researchOnLangGraph({
         topic,
         thread: "live",
-        model: agentModel(researchModel),
+        model: aiModel("anthropic", researchModel),
         saver: new MemorySaver(),
       }),
   ],
   ["the Claude Agent SDK", () => researchOnClaude(question)],
   [
     "the OpenAI Agents SDK",
-    () => researchOnOpenAI(question, agentModel(researchModel)),
+    () => researchOnOpenAI(question, aiModel("anthropic", researchModel)),
   ],
 ];
 
