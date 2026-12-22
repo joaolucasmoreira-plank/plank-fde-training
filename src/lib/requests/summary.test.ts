@@ -28,6 +28,15 @@ describe("requestSummary", () => {
         support: 0,
       },
       byPriority: { low: 0, normal: 0, high: 0, urgent: 0 },
+      openByTeam: {
+        operations: 0,
+        engineering: 0,
+        finance: 0,
+        people: 0,
+        it: 0,
+        support: 0,
+      },
+      openByPriority: { low: 0, normal: 0, high: 0, urgent: 0 },
       latest: [],
     });
   });
@@ -57,6 +66,37 @@ describe("requestSummary", () => {
       normal: 0,
       high: 1,
       urgent: 1,
+    });
+  });
+
+  it("counts only open requests by team and by priority, 0 where a team or priority has only closed ones", async () => {
+    await file("Laptop", "it", "high");
+    const monitor = await file("Monitor", "it", "high");
+    await query("update requests set status = 'done' where id = $1", [
+      monitor.id,
+    ]);
+    const payroll = await file("Payroll", "finance", "urgent");
+    await query("update requests set status = 'in_progress' where id = $1", [
+      payroll.id,
+    ]);
+
+    const summary = await requestSummary();
+
+    expect(summary.byTeam.it).toBe(2);
+    expect(summary.byPriority.high).toBe(2);
+    expect(summary.openByTeam).toEqual({
+      operations: 0,
+      engineering: 0,
+      finance: 0,
+      people: 0,
+      it: 1,
+      support: 0,
+    });
+    expect(summary.openByPriority).toEqual({
+      low: 0,
+      normal: 0,
+      high: 1,
+      urgent: 0,
     });
   });
 

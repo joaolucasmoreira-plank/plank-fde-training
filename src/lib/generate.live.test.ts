@@ -18,6 +18,15 @@ const summary: RequestSummary = {
     support: 0,
   },
   byPriority: { low: 0, normal: 0, high: 0, urgent: 0 },
+  openByTeam: {
+    operations: 0,
+    engineering: 0,
+    finance: 0,
+    people: 0,
+    it: 0,
+    support: 0,
+  },
+  openByPriority: { low: 0, normal: 0, high: 0, urgent: 0 },
   latest: [],
 };
 

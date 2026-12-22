@@ -17,6 +17,7 @@ const countRow = z.object({
   kind: z.enum(["total", "status", "team", "priority"]),
   key: z.string().nullable(),
   n: z.number().int(),
+  open: z.number().int(),
 });
 
 const summaryRow = z.object({
@@ -30,6 +31,9 @@ export type RequestSummary = {
   byStatus: Record<(typeof statuses)[number], number>;
   byTeam: Record<(typeof teams)[number], number>;
   byPriority: Record<(typeof priorities)[number], number>;
+  /** Like `byTeam` and `byPriority`, but only requests whose status is `open`. */
+  openByTeam: Record<(typeof teams)[number], number>;
+  openByPriority: Record<(typeof priorities)[number], number>;
   latest: z.infer<typeof latestSchema>[];
 };
 
@@ -40,7 +44,8 @@ function zeros<const Key extends string>(
 }
 
 /**
- * Counts every request in total, by status, by team and by priority, with
+ * Counts every request in total, by status, by team and by priority, and the
+ * open ones by team and by priority, with
  * one grouped query, and reads the latest 10 in the same statement. A status,
  * team or priority with no requests counts 0.
  */
@@ -62,7 +67,8 @@ export async function requestSummary(): Promise<RequestSummary> {
               else 'total'
             end as kind,
             coalesce(status, team, priority) as key,
-            count(*)::int as n
+            count(*)::int as n,
+            (count(*) filter (where status = 'open'))::int as open
           from requests
           group by grouping sets ((), (status), (team), (priority))
         ) as counts) as counts,
@@ -81,14 +87,23 @@ export async function requestSummary(): Promise<RequestSummary> {
     byStatus: zeros(statuses),
     byTeam: zeros(teams),
     byPriority: zeros(priorities),
+    openByTeam: zeros(teams),
+    openByPriority: zeros(priorities),
     latest,
   };
-  for (const { kind, key, n } of counts) {
+  for (const { kind, key, n, open } of counts) {
     if (kind === "total") summary.total = n;
     else if (kind === "status")
       summary.byStatus[z.enum(statuses).parse(key)] = n;
-    else if (kind === "team") summary.byTeam[z.enum(teams).parse(key)] = n;
-    else summary.byPriority[z.enum(priorities).parse(key)] = n;
+    else if (kind === "team") {
+      const team = z.enum(teams).parse(key);
+      summary.byTeam[team] = n;
+      summary.openByTeam[team] = open;
+    } else {
+      const priority = z.enum(priorities).parse(key);
+      summary.byPriority[priority] = n;
+      summary.openByPriority[priority] = open;
+    }
   }
   return summary;
 }
