@@ -263,6 +263,9 @@ export function replyOptions(
     allowedTools: [agentTool, ...server.tools],
     permissionMode: "dontAsk",
     settingSources: [],
+    // Not one of the settings above: without this, the person's own Claude
+    // memory for this folder goes to the model too.
+    settings: { autoMemoryEnabled: false },
     strictMcpConfig: true,
     persistSession: false,
     maxBudgetUsd: replyLimits.dollars,

@@ -6,18 +6,19 @@ import { PostgresSaver } from "@langchain/langgraph-checkpoint-postgres";
 import postgres, { type TransactionSql } from "postgres";
 
 import {
+  maxModelCalls,
   researchQuestions,
   type ResearchResult,
   type ResearchTopic,
 } from "../src/lib/research-agent.ts";
 
 /** The frameworks that run the shared research agent. */
-export const frameworks = ["langgraph"] as const;
+export const frameworks = ["langgraph", "claude", "openai"] as const;
 export type Framework = (typeof frameworks)[number];
 
 const topics = researchQuestions.map(({ topic }) => topic);
 
-export const frameworksUsage = `Usage: pnpm frameworks --only <framework> --topic <topic> [--thread <id>]
+export const frameworksUsage = `Usage: pnpm frameworks --only <framework> --topic <topic> [--thread <id>, langgraph only]
 Frameworks: ${frameworks.join(", ")}
 Topics: ${topics.join(", ")}`;
 
@@ -58,6 +59,11 @@ export function parseFrameworksArgs(argv: string[]): FrameworksArgs {
       given.topic === undefined
         ? "Say what to research with --topic."
         : `There is no topic "${given.topic}".`,
+    );
+  }
+  if (given.thread !== undefined && only !== "langgraph") {
+    return fail(
+      `--thread is for langgraph only: a run on ${only} isn't saved, so it can't be continued.`,
     );
   }
   return { only, topic, thread: given.thread };
@@ -140,6 +146,15 @@ export function holdThread<T>(
   });
 }
 
+function whyNoReport({ findings, usage }: ResearchResult): string {
+  if (usage.modelCalls >= maxModelCalls) {
+    return `it reached the limit of ${maxModelCalls} model calls`;
+  }
+  return findings.length === 0
+    ? "it saved no finding to base one on"
+    : "the model didn't write one from its findings";
+}
+
 /** A result as printed: the report, its sources, the findings and what it took. */
 export function formatResult(result: ResearchResult): string {
   const { report, findings, toolCalls, usage, dollars, milliseconds } = result;
@@ -147,8 +162,7 @@ export function formatResult(result: ResearchResult): string {
   const sources = [...new Set(findings.map(({ source }) => source))];
   const failed = toolCalls.filter((call) => call.failed).length;
   return [
-    report ??
-      `The run ended without a report: ${findings.length === 0 ? "it saved no finding to base one on" : "the model didn't write one from its findings"}.`,
+    report ?? `The run ended without a report: ${whyNoReport(result)}.`,
     ...(sources.length > 0
       ? [
           ["Sources:", ...sources.map((source) => `- ${source}`)].join("\n"),

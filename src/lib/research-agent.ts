@@ -16,6 +16,12 @@ export const researchModel = anthropicModels[0].id;
 /** The most model calls in a run, however a framework counts its own steps. */
 export const maxModelCalls = 12;
 
+/** The longest a run may take on a framework that runs the loop itself. */
+export const maxRunTime = 5 * 60_000;
+
+export const tooLong = () =>
+  new Error(`The run took over ${maxRunTime / 60_000} minutes.`);
+
 export const researchPrompt = `You research a question about the company in its knowledge base, and write a report that answers it.
 
 Work in this order:
@@ -289,3 +295,6 @@ export const researchQuestions = [
 }[];
 
 export type ResearchTopic = (typeof researchQuestions)[number]["topic"];
+
+export const questionOn = (topic: ResearchTopic): string =>
+  researchQuestions.find((question) => question.topic === topic)!.question;

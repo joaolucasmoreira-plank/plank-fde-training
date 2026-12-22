@@ -80,6 +80,7 @@ describe("replyOptions", () => {
       allowedTools: ["Agent", ...knowledge],
       permissionMode: "dontAsk",
       settingSources: [],
+      settings: { autoMemoryEnabled: false },
       strictMcpConfig: true,
     });
     expect(Object.keys(options.mcpServers ?? {})).toEqual(["knowledge"]);
