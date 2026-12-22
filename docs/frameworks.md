@@ -57,7 +57,7 @@ The coding agent that built the comparison read all 15 reports against the docum
 ### LangGraph.js
 
 - **Easier:** resuming. It saves the state after every step, so a killed run continues from the last one. The other two can't as we built them. The order of the steps is in code, so the report always gets the last call.
-- **Harder:** we still wrote the loop, as a graph, with the state's schema and the tool calls. It's the longest of the three, at 331 lines. Resuming safely also took a lock on each run, a lock on creating its tables, and care with runs killed as they started.
+- **Harder:** we still wrote the loop, as a graph, with the state's schema and the tool calls. It's the longest of the three, at 343 lines. Resuming safely also took a lock on each run, a lock on creating its tables, and care with runs killed as they started.
 
 ### Claude Agent SDK
 

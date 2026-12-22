@@ -14,6 +14,7 @@ import {
   StateGraph,
   type BaseCheckpointSaver,
 } from "@langchain/langgraph";
+import { registry } from "@langchain/langgraph/zod";
 import {
   generateText,
   jsonSchema,
@@ -54,10 +55,27 @@ const goMessage =
 const writeMessage =
   "Write the report now with write_report, from the findings you saved.";
 
-/** What LangGraph saves after each step: all that the next step and the result need. */
+/** Reducers: how LangGraph merges what a step returns into the saved state. */
+const append = {
+  reducer: { fn: <T>(saved: T[], added: T[]) => [...saved, ...added] },
+  default: () => [],
+};
+const add = {
+  reducer: { fn: (saved: number, added: number) => saved + added },
+  default: () => 0,
+};
+
+// The schema types its input as unknown, and LangGraph takes the field's type from it.
+const message = modelMessageSchema as z.ZodType<ModelMessage, ModelMessage>;
+
+/**
+ * What LangGraph saves after each step: all that the next step and the result
+ * need. A step returns only what it adds to a field with a reducer. In the
+ * others, such as the notebook, what it returns replaces what was there.
+ */
 const State = z.object({
   topic: z.enum(researchQuestions.map(({ topic }) => topic)),
-  messages: z.array(modelMessageSchema).default([]),
+  messages: z.array(message).register(registry, append),
   notebook: z
     .object({
       read: z.set(z.string()),
@@ -83,9 +101,9 @@ const State = z.object({
         cacheWriteTokens: z.number(),
       }),
     )
-    .default([]),
+    .register(registry, append),
   /** The time spent in steps, without the wait between a kill and a resume. */
-  milliseconds: z.number().default(0),
+  milliseconds: z.number().register(registry, add),
 });
 type State = z.output<typeof State>;
 
@@ -186,15 +204,12 @@ function toolsFor(notebook: Notebook) {
   };
 }
 
-/** A step that adds the time it took to the run's. */
+/** A step that also returns the time it took. */
 const timed =
   (step: (state: State) => Promise<Partial<State>>) => async (state: State) => {
     const start = performance.now();
     const update = await step(state);
-    return {
-      ...update,
-      milliseconds: state.milliseconds + performance.now() - start,
-    };
+    return { ...update, milliseconds: performance.now() - start };
   };
 
 /** Without a finding, write_report would be refused, so the run just ends. */
@@ -205,24 +220,21 @@ function researchGraph(model: Model, saver: BaseCheckpointSaver) {
   return new StateGraph(State)
     .addNode(
       "plan",
-      timed(async ({ topic, calls }) => {
+      timed(async ({ topic }) => {
         const asked = user(`${questionOn(topic)}\n\n${planMessage}`);
         const plan = await ask(model, [asked], "none");
         return {
           // The API takes no request that ends with the assistant's turn.
           messages: [asked, ...plan.messages, user(goMessage)],
-          calls: [...calls, plan.usage],
+          calls: [plan.usage],
         };
       }),
     )
     .addNode(
       "research",
-      timed(async ({ messages, calls }) => {
+      timed(async ({ messages }) => {
         const reply = await ask(model, messages, "auto");
-        return {
-          messages: [...messages, ...reply.messages],
-          calls: [...calls, reply.usage],
-        };
+        return { messages: reply.messages, calls: [reply.usage] };
       }),
     )
     .addNode(
@@ -235,12 +247,12 @@ function researchGraph(model: Model, saver: BaseCheckpointSaver) {
           toolsFor(notebook).research,
           pendingCalls(messages),
         );
-        return { messages: [...messages, results], notebook };
+        return { messages: [results], notebook };
       }),
     )
     .addNode(
       "write",
-      timed(async ({ messages, notebook: saved, calls }) => {
+      timed(async ({ messages, notebook: saved }) => {
         const notebook = structuredClone(saved);
         const { write } = toolsFor(notebook);
         const reply = await ask(model, [...messages, user(writeMessage)], {
@@ -248,7 +260,7 @@ function researchGraph(model: Model, saver: BaseCheckpointSaver) {
           toolName: "write_report",
         });
         await runCalls(notebook, write, reply.toolCalls);
-        return { notebook, calls: [...calls, reply.usage] };
+        return { notebook, calls: [reply.usage] };
       }),
     )
     .addEdge(START, "plan")
