@@ -7,9 +7,9 @@
 // Like pnpm scrape, it loads .env.local with Node's --env-file-if-exists and
 // runs with the react-server condition, so src/lib/config.ts's `server-only`
 // import loads its empty build. It runs the ffmpeg that ships with the app
-// (ffmpeg-static), and looks at frames on claude-haiku-5-5 with ANTHROPIC_API_KEY.
+// (ffmpeg-static), and looks at frames on the read task's model.
 
-import { agentModel } from "../src/lib/investigate.ts";
+import { modelFor } from "../src/lib/routing.ts";
 import { withTrace } from "../src/lib/tracing.ts";
 import { printable } from "./commands.ts";
 import {
@@ -26,7 +26,6 @@ import {
   formatFrameCount,
   formatTimeline,
   parseVideoArgs,
-  videoModel,
 } from "./recording.ts";
 
 const message = (error: unknown) =>
@@ -43,9 +42,11 @@ try {
 // Each model call joins as it answers, so a run that fails still says what
 // it spent.
 const spent: Usage[] = [];
+const model = modelFor("read");
+const cost = () =>
+  formatCost(spent.map((call) => ({ ...call, model: model.modelId })));
 const terminal = { tenant: "terminal" };
 try {
-  const model = agentModel(videoModel);
   const [frames, seconds] = await Promise.all([
     extractFrames(args.file, { every: args.every }),
     duration(args.file),
@@ -75,14 +76,14 @@ try {
       `\nQ: ${printable(question)}\nA: ${printable(answer, { keepLines: true })}`,
     );
   }
-  console.log(`\n${formatCost(spent)}`);
+  console.log(`\n${cost()}`);
 } catch (error) {
   console.error(
     printable(`Couldn't read ${args.file}: ${message(error)}`, {
       keepLines: true,
     }),
   );
-  if (spent.length > 0) console.error(formatCost(spent));
+  if (spent.length > 0) console.error(cost());
   process.exit(1);
 }
 // The traces leave a database connection open, which would keep Node

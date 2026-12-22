@@ -1,21 +1,12 @@
-// Calls the real Anthropic API through /api/chat, with the small model:
+// Calls the real Anthropic API through /api/chat, with the chat
+// task's model:
 // run with `pnpm test:live`, never `pnpm test`.
 import { expect, it, vi } from "vitest";
 
-import { config } from "@/lib/config";
 import { listMemories } from "@/lib/memory";
 
 import { POST } from "./route";
 import { PostChatResponse } from "./types";
-
-// The small model, whatever CHAT_MODEL says in .env.local.
-vi.mock("@/lib/config", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@/lib/config")>();
-  return {
-    ...actual,
-    config: { ...actual.config, chatModel: "claude-haiku-5-5" },
-  };
-});
 
 // Signed in: the live test checks the model, not the sign-in.
 vi.mock("@/lib/auth", () => ({
@@ -61,7 +52,7 @@ it("remembers at least one fact about the person after a real reply", async () =
   expect(memories.length).toBeGreaterThanOrEqual(1);
 });
 
-it("streams a calculator call from the real small model, then its answer", async () => {
+it("streams a calculator call from the real model, then its answer", async () => {
   const response = await ask("What is 1234 * 5678?");
 
   expect(response.status).toBe(200);
@@ -73,9 +64,7 @@ it("streams a calculator call from the real small model, then its answer", async
     .filter(({ type }) => type === "text-delta")
     .map(({ delta }) => delta)
     .join("");
-  console.log(
-    `${config.chatModel} streamed ${parts.length} parts and answered: ${answer}`,
-  );
+  console.log(`It streamed ${parts.length} parts and answered: ${answer}`);
 
   expect(parts).not.toContainEqual(expect.objectContaining({ type: "error" }));
   const call = parts.find(

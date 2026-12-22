@@ -15,7 +15,7 @@ import "server-only";
 import { buildEditInstructions } from "@json-render/core";
 import { createTextStreamResponse, streamText, type LanguageModel } from "ai";
 import { catalog, catalogRules } from "./catalog.ts";
-import { chatModel } from "./chat.ts";
+import { modelFor } from "./routing.ts";
 import type { InterfaceSpec } from "./interface-spec.ts";
 import type { RequestSummary } from "./requests/summary.ts";
 import { withTrace } from "./tracing.ts";
@@ -103,7 +103,7 @@ export function streamInterface({
   prompt,
   summary,
   currentSpec,
-  model = chatModel(),
+  model = modelFor("generate"),
   abortSignal,
   log = console.error,
 }: GenerateOptions): Response {

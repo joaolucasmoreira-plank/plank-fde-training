@@ -1,12 +1,11 @@
 import "server-only";
 
-// The web chat: Claude through the AI SDK, with the same tools the terminal
-// uses, streamed as a UI message stream, the format the AI SDK's useChat reads.
-// /api/chat checks the request and calls this; the terminal keeps its own
-// loop in providers.ts. Anthropic only: Qwen runs on this machine, which the
-// deployed app can't reach.
+// The web chat: the chat task's model through the AI SDK, with the same tools
+// the terminal uses, streamed as a UI message stream, the format the AI SDK's
+// useChat reads. /api/chat checks the request and calls this; the terminal
+// keeps its own loop in providers.ts. Never Qwen, which runs on this machine,
+// where the deployed app can't reach it.
 
-import { createAnthropic } from "@ai-sdk/anthropic";
 import {
   convertToModelMessages,
   createUIMessageStreamResponse,
@@ -22,11 +21,10 @@ import {
   type UIMessage,
 } from "ai";
 
-import { config } from "./config.ts";
 import type { Exchange } from "./memory.ts";
-import { anthropicModels } from "./models.ts";
 import { maxRounds } from "./providers.ts";
 import type { Prompt } from "./prompts.ts";
+import { modelFor } from "./routing.ts";
 import type { Tool } from "./tool.ts";
 import {
   allowLinks,
@@ -37,7 +35,7 @@ import {
 } from "./tools.ts";
 
 const searchName = "web_search";
-import { traced, withTrace } from "./tracing.ts";
+import { withTrace } from "./tracing.ts";
 import type { Issue } from "./json-body.ts";
 
 /**
@@ -106,21 +104,6 @@ export function chatTools(
       }),
     ]),
   );
-}
-
-/** Whether the chat can call Claude: a key that looks like Anthropic's is set. */
-export function chatAvailable(apiKey = config.anthropicApiKey): boolean {
-  return apiKey?.startsWith("sk-ant-") ?? false;
-}
-
-/**
- * A Claude model through the AI SDK's Anthropic adapter: the configured one
- * for replies, or with "small" the provider's smallest (the first in its
- * list), for cheap side work such as picking out what to remember.
- */
-export function chatModel(size?: "small"): Exclude<LanguageModel, string> {
-  const id = size === "small" ? anthropicModels[0].id : config.chatModel;
-  return traced(createAnthropic({ apiKey: config.anthropicApiKey })(id));
 }
 
 /**
@@ -261,7 +244,7 @@ function zodIssues(
 export type ReplyOptions = {
   messages: UIMessage[];
   tools: ToolSet;
-  /** Defaults to the configured Claude model. */
+  /** Defaults to the chat task's model. */
   model?: LanguageModel;
   /** The version of the system prompt this person gets. */
   system: Prompt;
@@ -282,7 +265,7 @@ export type ReplyOptions = {
 export async function streamReply({
   messages,
   tools,
-  model = chatModel(),
+  model = modelFor("chat"),
   system,
   note,
   onReply,

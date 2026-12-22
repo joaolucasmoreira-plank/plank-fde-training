@@ -2,9 +2,9 @@
 // run with `pnpm test:live`, never `pnpm test`.
 import { expect, it } from "vitest";
 
-import { chatModel } from "./chat";
 import { voiceTurn } from "./voice";
 import type { Turn } from "./voice-model";
+import { modelOf } from "./routing";
 
 /** What a caller who'd been asked anything would answer. */
 const answers = [
@@ -22,7 +22,7 @@ it("files Dana's call about the badge printer as an open, high-priority request 
 
   // At most 2 questions, then the line files what it has.
   for (let asked = 0; asked <= 2; asked++) {
-    const turn = await voiceTurn(turns, chatModel("small"));
+    const turn = await voiceTurn(turns, modelOf("anthropic/small"));
     console.log("WorkBot:", turn);
     if (!turn.ok) throw new Error(`The turn failed: ${turn.reason}`);
     expect(turn.say).not.toMatch(/[*#]|^\s*-/m);

@@ -8,7 +8,7 @@ import { describe, expect, it } from "vitest";
 
 import { browse, describeStep, serveLocalFile } from "./browse";
 import { chromeBrowser } from "./browser-agent";
-import { agentModel } from "./investigate";
+import { modelOf } from "./routing";
 
 const hasChrome = await chromium
   .launch({ channel: "chrome", headless: true })
@@ -29,7 +29,7 @@ describe.skipIf(!hasChrome)("browse on the legacy invoice portal", () => {
       const result = await browse(
         "Find the payment status of invoice INV-4411 and report it word for word.",
         local.url,
-        agentModel("claude-haiku-5-5"),
+        modelOf("anthropic/small"),
         browser,
         { on: { step: (step) => console.log(describeStep(step)) } },
       );

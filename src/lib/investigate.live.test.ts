@@ -1,7 +1,8 @@
 // Calls the real Anthropic API: run with `pnpm test:live`, never `pnpm test`.
 import { expect, it } from "vitest";
 
-import { agentModel, investigate, type Entry } from "./investigate";
+import { investigate, type Entry } from "./investigate";
+import { modelOf } from "./routing";
 
 /** One line for each log entry. */
 function line(entry: Entry): string {
@@ -21,8 +22,8 @@ it("investigates the refund limit, the analyst on Sonnet and the knowledge speci
   const result = await investigate(
     "Can a support agent approve a $250 refund alone?",
     {
-      analyst: agentModel("claude-sonnet-5-5"),
-      specialist: agentModel("claude-haiku-5-5"),
+      analyst: modelOf("anthropic/large"),
+      specialist: modelOf("anthropic/small"),
     },
     {
       // The policies alone, so each run costs about the same and doesn't

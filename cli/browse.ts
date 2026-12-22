@@ -7,8 +7,8 @@
 // Like pnpm scrape, it loads .env.local with Node's --env-file-if-exists and
 // runs with the react-server condition, so src/lib/config.ts's `server-only`
 // import loads its empty build. It drives the installed Google Chrome, kept
-// to the start site and public addresses, on claude-haiku-5-5 with
-// ANTHROPIC_API_KEY. A file: start is served alone from 127.0.0.1, since the
+// to the start site and public addresses, on the read task's
+// model. A file: start is served alone from 127.0.0.1, since the
 // browser starts only at http or https.
 
 import {
@@ -18,10 +18,9 @@ import {
   type LocalFile,
 } from "../src/lib/browse.ts";
 import { chromeBrowser, type Browser } from "../src/lib/browser-agent.ts";
-import { agentModel } from "../src/lib/investigate.ts";
+import { modelFor } from "../src/lib/routing.ts";
 import { withTrace } from "../src/lib/tracing.ts";
 import {
-  browseModel,
   formatBrowseReport,
   parseBrowseArgs,
   resultLine,
@@ -58,19 +57,20 @@ let launching: Promise<Browser> | undefined;
 let browser: Browser | undefined;
 let code = 1;
 try {
+  const model = modelFor("read");
   if (args.file !== undefined) local = await serveLocalFile(args.file);
   const start = local?.url ?? args.start;
   launching = chromeBrowser(start);
   const opened = await untilAborted(launching, signal);
   browser = opened;
   const result = await withTrace({ tenant: "terminal" }, () =>
-    browse(args.task, start, agentModel(browseModel), opened, {
+    browse(args.task, start, model, opened, {
       maxSteps: args.steps,
       signal,
       on: { step: (step) => console.error(stepLine(step)) },
     }),
   );
-  console.error(formatBrowseReport(result));
+  console.error(formatBrowseReport(result, model.modelId));
   console.log(`\n${resultLine(result.result)}`);
   code = result.outcome === "done" ? 0 : 1;
 } catch (error) {

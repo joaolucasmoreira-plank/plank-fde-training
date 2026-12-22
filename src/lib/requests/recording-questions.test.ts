@@ -28,8 +28,8 @@ const requireUser = vi.hoisted(() =>
   })),
 );
 vi.mock("@/lib/auth", () => ({ requireUser }));
-vi.mock("@/lib/chat", () => ({
-  chatModel: vi.fn((size?: "small") => ({ modelId: size ?? "configured" })),
+vi.mock("@/lib/routing", () => ({
+  modelFor: vi.fn((task: string) => ({ modelId: task })),
 }));
 vi.mock("@/lib/video", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/video")>()),

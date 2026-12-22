@@ -57,9 +57,20 @@ describe("formatting", () => {
   it("prices each call on its own", () => {
     expect(
       formatCost([
-        { inputTokens: 60_000, outputTokens: 1_000 },
-        { inputTokens: 60_000, outputTokens: 1_000 },
+        { model: "claude-haiku-5-5", inputTokens: 60_000, outputTokens: 1_000 },
+        { model: "claude-haiku-5-5", inputTokens: 60_000, outputTokens: 1_000 },
       ]),
     ).toBe("120,000 tokens in and 2,000 out, $0.0130 on claude-haiku-5-5.");
+  });
+
+  it("prices calls to 2 models each at its own price, naming both", () => {
+    expect(
+      formatCost([
+        { model: "claude-haiku-5-5", inputTokens: 10_000, outputTokens: 0 },
+        { model: "gemini-3.8-flash", inputTokens: 10_000, outputTokens: 0 },
+      ]),
+    ).toBe(
+      "20,000 tokens in and 0 out, $0.0160 on claude-haiku-5-5 and gemini-3.8-flash.",
+    );
   });
 });

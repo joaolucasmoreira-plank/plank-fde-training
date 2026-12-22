@@ -12,7 +12,6 @@ are that run's own. It imports by relative path, so the terminal chat can run
 it outside Next.js.
 */
 
-import { createAnthropic } from "@ai-sdk/anthropic";
 import type { LanguageModel } from "ai";
 import { z } from "zod";
 
@@ -29,11 +28,11 @@ import { config } from "./config.ts";
 import type { Embedder } from "./embeddings.ts";
 import { knowledgeTools } from "./knowledge-tools.ts";
 import { listDocuments, type DocumentListing } from "./knowledge.ts";
-import { anthropicModels, findModel, requestCost } from "./models.ts";
+import { findModel, requestCost } from "./models.ts";
 import { costOf } from "./providers.ts";
 import { tool, type Tool } from "./tool.ts";
 import { linksIn, readUrl, sameLink, webSearch } from "./tools.ts";
-import { traced, withTrace } from "./tracing.ts";
+import { withTrace } from "./tracing.ts";
 import { readPage, type SearchResult, type WebOptions } from "./web.ts";
 
 type Model = Exclude<LanguageModel, string>;
@@ -64,12 +63,6 @@ export const specialistLimits: AgentLimits = {
 
 /** The most steps a browse_site run takes. */
 export const browseSteps = 8;
-
-/** The models the terminal runs an investigation on: Sonnet decides and writes, Haiku reads. */
-export const investigationModels = {
-  analyst: anthropicModels[1].id,
-  specialist: anthropicModels[0].id,
-} as const;
 
 /** The tool that ends an investigation. */
 export const reportTool = "write_report";
@@ -162,7 +155,7 @@ const events = (agent: AgentName, record: (entry: Unstamped) => void) => ({
 export type Usage = AgentResult["usage"] & { calls: number };
 
 export type InvestigateModels = {
-  /** Decides and writes: a model from models.ts, through the AI SDK (see agentModel). */
+  /** Decides and writes: a model from models.ts, through the AI SDK (see routing.ts). */
   analyst: Model;
   /** Reads, for both specialists and browse_site. */
   specialist: Model;
@@ -205,11 +198,6 @@ export type Investigation = {
   /** The 3 agents' costs added up. */
   total: Usage;
 };
-
-/** A Claude model through the AI SDK, as the agent loop runs it, with the configured key. */
-export function agentModel(id: string): Model {
-  return traced(createAnthropic({ apiKey: config.anthropicApiKey })(id));
-}
 
 const none = (): Usage => ({
   inputTokens: 0,

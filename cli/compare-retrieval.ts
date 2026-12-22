@@ -1,7 +1,7 @@
 // Compares the two ways of answering from the knowledge base: the 5 best
 // chunks pasted into one call, and the research analyst, whose knowledge
-// specialist explores with find, ls, cat and grep. Both run on claude-haiku-5-5, and each pair prints
-// as soon as it's ready, then the totals. A run costs a few cents.
+// specialist explores with find, ls, cat and grep. Both run on the read task's model,
+// so the comparison measures retrieval, and each pair prints as soon as it's ready, then the totals. A run costs a few cents.
 //
 //   pnpm compare:retrieval
 //
@@ -12,11 +12,10 @@
 // searches compared meanings and how many fell back to matching words.
 
 import { voyageEmbedder } from "../src/lib/embeddings.ts";
-import { agentModel } from "../src/lib/investigate.ts";
+import { modelFor } from "../src/lib/routing.ts";
 import { withTrace } from "../src/lib/tracing.ts";
 import {
   compareRetrieval,
-  comparisonModel,
   formatPair,
   formatTotals,
   openingLine,
@@ -27,7 +26,7 @@ console.log(`${openingLine}\n`);
 try {
   const { totals } = await withTrace({ tenant: "terminal" }, () =>
     compareRetrieval(retrievalQuestions, {
-      model: agentModel(comparisonModel),
+      model: modelFor("read"),
       embedder: voyageEmbedder(),
       onPair: (pair, index) => console.log(`${formatPair(pair, index)}\n`),
     }),

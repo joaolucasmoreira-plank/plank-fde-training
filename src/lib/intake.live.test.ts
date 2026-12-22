@@ -2,8 +2,8 @@
 // run with `pnpm test:live`, never `pnpm test`.
 import { expect, it } from "vitest";
 
-import { chatModel } from "./chat";
 import { triage } from "./intake";
+import { modelOf } from "./routing";
 
 it("triages an email about a printer to operations, naming the printer or its labels", async () => {
   const triaged = await triage(
@@ -12,7 +12,7 @@ it("triages an email about a printer to operations, naming the printer or its la
       "the Zebra printer at reception has run out of 4x6 labels and visitors cannot get badges. Can someone sort it today?",
       "Thanks, Dana",
     ].join("\n\n"),
-    chatModel("small"),
+    modelOf("anthropic/small"),
   );
   console.log("Triaged:", triaged);
 

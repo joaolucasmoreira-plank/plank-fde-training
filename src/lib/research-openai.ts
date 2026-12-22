@@ -126,7 +126,7 @@ const withoutThinking = (items: RunItem[]) =>
 
 /**
  * Runs the research agent on a question, with a model from models.ts, through
- * the AI SDK (see agentModel). Throws the guardrail's error on a question
+ * the AI SDK (see aiModel). Throws the guardrail's error on a question
  * outside the remit, before any model call. A run that reaches the limit of
  * model calls gives a result with no report; any other failure throws.
  */

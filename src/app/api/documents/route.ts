@@ -1,6 +1,5 @@
 import { requestProperties, track } from "@/lib/analytics";
 import { currentUser } from "@/lib/auth";
-import { chatAvailable, chatModel } from "@/lib/chat";
 import { databaseUnavailable, reasonOf } from "@/lib/db";
 import { ingest, UnreadablePageError } from "@/lib/documents";
 import {
@@ -11,6 +10,7 @@ import {
 } from "@/lib/extract";
 import { invalid, isMultipart, readForm, readJson } from "@/lib/json-body";
 import { requestCreationLimit, takeRateLimit } from "@/lib/rate-limit";
+import { canRun, modelFor } from "@/lib/routing";
 import { withTrace } from "@/lib/tracing";
 import { maxUploadBytes } from "@/lib/upload";
 
@@ -114,7 +114,8 @@ export async function POST(request: Request) {
       { status: 401, headers: noStore },
     );
   }
-  if (!chatAvailable()) return unavailable("The model isn't available");
+  if (!canRun("triage", "extract"))
+    return unavailable("The model isn't available");
 
   const document = await readDocument(request);
   if (!document.ok) return document.response;
@@ -145,9 +146,14 @@ export async function POST(request: Request) {
   let filed;
   try {
     filed = await withTrace({ tenant: "api" }, () =>
-      ingest(document.source, document.name, chatModel("small"), {
-        web: { signal: request.signal },
-      }),
+      ingest(
+        document.source,
+        document.name,
+        { triage: modelFor("triage"), extract: modelFor("extract") },
+        {
+          web: { signal: request.signal },
+        },
+      ),
     );
   } catch (error) {
     if (error instanceof UnreadablePageError) {

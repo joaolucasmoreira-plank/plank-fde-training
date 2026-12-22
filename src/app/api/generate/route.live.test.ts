@@ -1,24 +1,15 @@
-// Calls the real Anthropic API through /api/generate, with the small model:
+// Calls the real Anthropic API through /api/generate, with the generate
+// task's model:
 // run with `pnpm test:live`, never `pnpm test`.
 import { expect, it, vi } from "vitest";
 
-import { config } from "@/lib/config";
 import { createRequest } from "@/lib/requests/store";
 
 import { POST } from "./route";
 import { PostGenerateResponse } from "./types";
 
-// The small model, whatever CHAT_MODEL says in .env.local.
 // There is no Next.js request here to keep running.
 vi.mock("next/server", () => ({ after: vi.fn() }));
-vi.mock("@/lib/config", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@/lib/config")>();
-  return {
-    ...actual,
-    config: { ...actual.config, chatModel: "claude-haiku-5-5" },
-  };
-});
-
 // Signed in: the live test checks the model, not the sign-in.
 vi.mock("@/lib/auth", () => ({
   currentUser: async () => ({
@@ -47,9 +38,7 @@ async function generate(prompt: string) {
       return [];
     }
   });
-  console.log(
-    `${config.chatModel} streamed ${patches.length} patches for "${prompt}"`,
-  );
+  console.log(`It streamed ${patches.length} patches for "${prompt}"`);
   return { text, patches };
 }
 
@@ -61,7 +50,7 @@ function types(patches: PostGenerateResponse[]) {
     .map(({ value }) => (value as { type?: string } | undefined)?.type);
 }
 
-it("streams a dashboard of the real requests from the real small model", async () => {
+it("streams a dashboard of the real requests from the real model", async () => {
   await createRequest({
     title: "Replace the broken projector in room 4",
     details: "It flickers and turns off mid-meeting.",

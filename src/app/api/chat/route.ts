@@ -1,12 +1,6 @@
 import { after } from "next/server";
 
-import {
-  chatAvailable,
-  chatModel,
-  chatTools,
-  checkMessages,
-  streamReply,
-} from "@/lib/chat";
+import { chatTools, checkMessages, streamReply } from "@/lib/chat";
 import { currentUser } from "@/lib/auth";
 import { config } from "@/lib/config";
 import { compact, contextNote } from "@/lib/context";
@@ -15,6 +9,7 @@ import { invalid, readJson } from "@/lib/json-body";
 import { learnFrom, memoryNote, recall, type Exchange } from "@/lib/memory";
 import { promptOf } from "@/lib/prompts";
 import { chatReplyLimit, takeRateLimit } from "@/lib/rate-limit";
+import { canRun, modelFor } from "@/lib/routing";
 import { systemName, systemPrompt } from "@/lib/system-prompt";
 import { customerTools } from "@/lib/tools";
 
@@ -51,7 +46,7 @@ export async function POST(request: Request) {
     );
   }
 
-  if (!chatAvailable()) {
+  if (!canRun("chat")) {
     return Response.json(
       { error: "The model isn't available" } satisfies UnavailableChatResponse,
       { status: 503, headers: { "Cache-Control": "no-store" } },
@@ -116,7 +111,7 @@ export async function POST(request: Request) {
       compact(
         checked.messages,
         config.chatContextBudget,
-        () => chatModel("small"),
+        () => modelFor("summarize"),
         { abortSignal: request.signal },
       ),
     ),
@@ -129,7 +124,7 @@ export async function POST(request: Request) {
     const exchange = finished;
     if (exchange) {
       await withTrace(charged, () =>
-        learnFrom(user.email, exchange, known, chatModel("small"), startedAt),
+        learnFrom(user.email, exchange, known, modelFor("extract"), startedAt),
       );
     }
   });

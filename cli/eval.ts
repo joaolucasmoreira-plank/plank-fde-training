@@ -3,16 +3,16 @@
 //
 //   pnpm eval [--prompt workbot/system@2] [--runs 1-10] [--only refusal]
 //
-// Answers run on the chat's model and scores on the smallest, with
-// ANTHROPIC_API_KEY. Like pnpm extract, it loads .env.local with Node's
+// Answers run on the chat task's model and scores on the judge
+// task's. Like pnpm extract, it loads .env.local with Node's
 // --env-file-if-exists and runs with the react-server condition. Versions
 // come from DATABASE_URL's Postgres, where its calls are traced too.
 
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 
-import { chatAvailable, chatModel } from "../src/lib/chat.ts";
 import { parseGolden } from "../src/lib/eval.ts";
+import { canRun, modelFor } from "../src/lib/routing.ts";
 import { withTrace } from "../src/lib/tracing.ts";
 import { printable } from "./commands.ts";
 import { findPrompt, parseEvalArgs, runEval } from "./golden.ts";
@@ -25,15 +25,19 @@ try {
   const cases = parseGolden(JSON.parse(await readFile(file, "utf8"))).filter(
     ({ kind }) => only === undefined || kind === only,
   );
-  if (!chatAvailable()) throw new Error("Set ANTHROPIC_API_KEY in .env.local.");
+  if (!canRun("chat", "judge")) {
+    throw new Error(
+      "Set ANTHROPIC_API_KEY in .env.local, and GEMINI_API_KEY when ROUTES sends chat or judge to Google.",
+    );
+  }
   const prompt = await findPrompt(id);
   await withTrace({ tenant: "eval" }, () =>
     runEval({
       cases,
       prompt,
       runs,
-      model: chatModel(),
-      judgeModel: chatModel("small"),
+      model: modelFor("chat"),
+      judgeModel: modelFor("judge"),
       // A row quotes the model's words, so control characters print as escapes.
       print: (line) => console.log(printable(line, { keepLines: true })),
     }),

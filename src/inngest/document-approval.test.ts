@@ -16,9 +16,9 @@ import { documentApproval, markFailed } from "./document-approval";
 // them on a scripted model.
 
 const small = vi.hoisted(() => ({ model: undefined as unknown }));
-vi.mock("@/lib/chat", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/lib/chat")>()),
-  chatModel: () => small.model,
+vi.mock("@/lib/routing", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/routing")>()),
+  modelFor: () => small.model,
 }));
 
 const reviewers = vi.hoisted(() => ({

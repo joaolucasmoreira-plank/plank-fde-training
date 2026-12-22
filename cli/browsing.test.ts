@@ -6,7 +6,6 @@ import {
   type BrowseStep,
 } from "../src/lib/browse";
 import {
-  browseModel,
   browseUsage,
   formatBrowseReport,
   parseBrowseArgs,
@@ -109,13 +108,13 @@ describe("formatBrowseReport", () => {
 
   it("says how the run ended, its tokens and its dollars", () => {
     // 6,000 in at $0.1/M and 160 out at $0.5/M.
-    expect(formatBrowseReport(run("done"))).toBe(
-      `Done after 4 steps, 6,000 tokens in and 160 out, $0.0007 on ${browseModel}.`,
+    expect(formatBrowseReport(run("done"), "claude-haiku-5-5")).toBe(
+      "Done after 4 steps, 6,000 tokens in and 160 out, $0.0007 on claude-haiku-5-5.",
     );
-    expect(formatBrowseReport(run("gave_up", 1))).toMatch(
+    expect(formatBrowseReport(run("gave_up", 1), "claude-haiku-5-5")).toMatch(
       /^Gave up after 1 step, /,
     );
-    expect(formatBrowseReport(run("stopped", 10))).toMatch(
+    expect(formatBrowseReport(run("stopped", 10), "claude-haiku-5-5")).toMatch(
       /^Stopped after 10 steps, /,
     );
   });

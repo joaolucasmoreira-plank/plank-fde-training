@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { currentUser } from "@/lib/auth";
 import { withTrace } from "@/lib/tracing";
-import { chatAvailable } from "@/lib/chat";
+import { canRun, type Task } from "@/lib/routing";
 import { query } from "@/lib/db";
 import {
   chatReplyLimit,
@@ -33,13 +33,13 @@ const ana = { email: "ana@example.com", name: "Ana", admin: false };
 // The small model is a fake a test sets; src/lib/voice.live.test.ts calls the real one.
 const small = vi.hoisted(() => ({
   model: undefined as unknown,
-  sizes: [] as unknown[],
+  tasks: [] as Task[],
 }));
-vi.mock("@/lib/chat", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/lib/chat")>()),
-  chatAvailable: vi.fn(() => true),
-  chatModel: (size?: "small") => {
-    small.sizes.push(size);
+vi.mock("@/lib/routing", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/routing")>()),
+  canRun: vi.fn(() => true),
+  modelFor: (task: Task) => {
+    small.tasks.push(task);
     return small.model;
   },
 }));
@@ -137,9 +137,9 @@ beforeEach(async () => {
   await query("truncate requests cascade");
   await query("truncate rate_limits");
   vi.mocked(currentUser).mockResolvedValue(ana);
-  vi.mocked(chatAvailable).mockReturnValue(true);
+  vi.mocked(canRun).mockReturnValue(true);
   script({ say: question.text, done: false });
-  small.sizes = [];
+  small.tasks = [];
   track.mockClear();
   vi.mocked(withTrace).mockClear();
   vi.spyOn(console, "error").mockImplementation(() => {});
@@ -167,7 +167,7 @@ describe("POST /api/voice", () => {
       say: question.text,
       request: null,
     });
-    expect(small.sizes).toEqual(["small"]);
+    expect(small.tasks).toEqual(["triage"]);
     expect(await listRequests()).toEqual([]);
     expect(track).not.toHaveBeenCalled();
   });
@@ -221,7 +221,7 @@ describe("POST /api/voice", () => {
   });
 
   it("answers 503 without a model key", async () => {
-    vi.mocked(chatAvailable).mockReturnValue(false);
+    vi.mocked(canRun).mockReturnValue(false);
 
     const response = await post({ turns: [report] });
 

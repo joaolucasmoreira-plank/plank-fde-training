@@ -2,11 +2,11 @@ import { after } from "next/server";
 
 import { requestProperties, track } from "@/lib/analytics";
 import { currentUser } from "@/lib/auth";
-import { chatAvailable, chatModel } from "@/lib/chat";
 import { databaseUnavailable, reasonOf } from "@/lib/db";
 import { intake } from "@/lib/intake";
 import { invalid, readJson } from "@/lib/json-body";
 import { requestCreationLimit, takeRateLimit } from "@/lib/rate-limit";
+import { canRun, modelFor } from "@/lib/routing";
 
 import {
   PostIntakeRequest,
@@ -56,7 +56,7 @@ export async function POST(request: Request) {
       { status: 401, headers: noStore },
     );
   }
-  if (!chatAvailable()) return unavailable("The model isn't available");
+  if (!canRun("triage")) return unavailable("The model isn't available");
 
   const json = await readJson(request, MAX_BODY_BYTES);
   if (!json.ok) return json.response;
@@ -85,7 +85,7 @@ export async function POST(request: Request) {
   let result;
   try {
     result = await withTrace({ tenant: "api", keepAlive: after }, () =>
-      intake(parsed.data.message, chatModel("small"), request.signal),
+      intake(parsed.data.message, modelFor("triage"), request.signal),
     );
   } catch (error) {
     return databaseDown(error);

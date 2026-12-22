@@ -2,12 +2,12 @@
 // remember: run with `pnpm test:live`, never `pnpm test`.
 import { expect, it } from "vitest";
 
-import { chatModel } from "./chat";
 import { extractMemories, memoryKinds } from "./memory";
+import { modelOf } from "./routing";
 
 it("picks out at least one fact about the person from an exchange", async () => {
   const memories = await extractMemories(
-    chatModel("small"),
+    modelOf("anthropic/small"),
     {
       user: "I'm on the Support team and I want short answers. Who approves a refund over $200?",
       assistant:
@@ -26,7 +26,7 @@ it("picks out at least one fact about the person from an exchange", async () => 
 
 it("picks out nothing when the only fact is in WorkBot's reply", async () => {
   const memories = await extractMemories(
-    chatModel("small"),
+    modelOf("anthropic/small"),
     {
       user: "Who approves a refund over $200?",
       assistant:

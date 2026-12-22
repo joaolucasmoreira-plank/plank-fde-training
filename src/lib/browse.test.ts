@@ -266,6 +266,16 @@ describe("browse", () => {
     ]);
   });
 
+  it("asks for an answer as anyOf, without oneOf", async () => {
+    const model = scriptedModel(portalRun);
+
+    await browse("Find the invoice", start, model, fakeBrowser().browser);
+
+    const schema = JSON.stringify(model.doGenerateCalls[0].responseFormat);
+    expect(schema).toContain('"anyOf"');
+    expect(schema).not.toContain('"oneOf"');
+  });
+
   it("sends one screenshot a step, with the history so far", async () => {
     const { browser } = fakeBrowser({ at: start });
     const model = scriptedModel(portalRun);

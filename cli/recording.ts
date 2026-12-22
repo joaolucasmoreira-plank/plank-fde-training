@@ -9,9 +9,6 @@ import {
   type Usage,
 } from "../src/lib/video.ts";
 
-/** The model `pnpm video` looks at frames with. */
-export const videoModel = "claude-haiku-5-5";
-
 /** The most seconds `--every` may ask between frames. */
 const maxEvery = 60;
 
@@ -91,16 +88,18 @@ export function formatTimeline(timeline: Span[]): string {
     .join("\n");
 }
 
-/** The run's tokens and dollars on `modelId`, each call priced on its own. */
-export function formatCost(calls: Usage[], modelId = videoModel): string {
-  const model = findModel(modelId);
+/** The run's tokens and dollars, each call priced on its own at its model's price. */
+export function formatCost(calls: (Usage & { model: string })[]): string {
+  const names = [...new Set(calls.map(({ model }) => model))];
+  const known = names.every((name) => findModel(name) !== undefined);
   let inputTokens = 0;
   let outputTokens = 0;
   let cost = 0;
   for (const call of calls) {
     inputTokens += call.inputTokens;
     outputTokens += call.outputTokens;
+    const model = findModel(call.model);
     if (model !== undefined) cost += requestCost(model, call);
   }
-  return `${inputTokens.toLocaleString("en-US")} tokens in and ${outputTokens.toLocaleString("en-US")} out, ${model === undefined ? "cost unknown" : `$${cost.toFixed(4)}`} on ${modelId}.`;
+  return `${inputTokens.toLocaleString("en-US")} tokens in and ${outputTokens.toLocaleString("en-US")} out, ${!known ? "cost unknown" : `$${cost.toFixed(4)}`} on ${names.join(" and ")}.`;
 }

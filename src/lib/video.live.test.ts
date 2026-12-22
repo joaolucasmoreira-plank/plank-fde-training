@@ -12,7 +12,6 @@ import path from "node:path";
 import { chromium } from "playwright-core";
 import { expect, it } from "vitest";
 
-import { agentModel } from "./investigate";
 import { findModel, requestCost } from "./models";
 import {
   askRecording,
@@ -22,6 +21,7 @@ import {
   summarize,
   type Usage,
 } from "./video";
+import { modelOf } from "./routing";
 
 const hasChrome = await chromium
   .launch({ channel: "chrome", headless: true })
@@ -78,7 +78,7 @@ it.skipIf(!hasChrome)(
     const file = path.join(tmpdir(), "walk.mp4");
     await record(file);
     console.log(`Recording: ${file}`);
-    const model = agentModel("claude-haiku-5-5");
+    const model = modelOf("anthropic/small");
 
     const frames = await extractFrames(file);
     const spent: Usage[] = [];

@@ -19,7 +19,7 @@ import {
   UnfitDocumentError,
   type Usage,
 } from "./extract";
-import { agentModel } from "./investigate";
+import { modelOf } from "./routing";
 
 const hasChrome = await chromium
   .launch({ channel: "chrome", headless: true })
@@ -28,7 +28,7 @@ const hasChrome = await chromium
     () => false,
   );
 
-const model = agentModel("claude-haiku-5-5");
+const model = modelOf("anthropic/small");
 
 const invoiceHtml = `<body style="font:14px sans-serif;padding:40px">
 <h1>Acme Plumbing</h1>

@@ -9,7 +9,7 @@
 //   pnpm extract:eval
 //
 // It runs the installed Google Chrome through playwright-core and reads on
-// claude-haiku-5-5 with ANTHROPIC_API_KEY, 2 calls a document and 1 for
+// the triage and extract tasks' models, 2 calls a document and 1 for
 // one labeled none. Like pnpm extract, it loads .env.local with Node's
 // --env-file-if-exists and runs with the react-server condition.
 
@@ -20,11 +20,10 @@ import { chromium } from "playwright-core";
 
 import type { Kind } from "../src/lib/document-model.ts";
 import type { Source, Usage } from "../src/lib/extract.ts";
-import { agentModel } from "../src/lib/investigate.ts";
+import { modelFor } from "../src/lib/routing.ts";
 import { withTrace } from "../src/lib/tracing.ts";
 import { printable } from "./commands.ts";
 import { parseExpected, runEval } from "./extraction-eval.ts";
-import { extractModel } from "./extraction.ts";
 import { formatCost } from "./recording.ts";
 
 const folder = path.join(import.meta.dirname, "../content/eval/documents");
@@ -72,20 +71,20 @@ try {
     runEval({
       labels,
       render,
-      model: agentModel(extractModel),
+      models: { triage: modelFor("triage"), extract: modelFor("extract") },
       spent,
       // A row quotes the model's words, so control characters print as escapes.
       print: (line) => console.log(printable(line)),
     }),
   );
-  console.error(`\n${formatCost(spent, extractModel)}`);
+  console.error(`\n${formatCost(spent)}`);
 } catch (error) {
   console.error(
     printable(error instanceof Error ? error.message : String(error), {
       keepLines: true,
     }),
   );
-  if (spent.length > 0) console.error(formatCost(spent, extractModel));
+  if (spent.length > 0) console.error(formatCost(spent));
   code = 1;
 } finally {
   await chrome.close();
