@@ -233,6 +233,41 @@ describe("Generator", () => {
     );
   });
 
+  it("links to sign-in, inside the live region, when the session ended", async () => {
+    fetch.mockResolvedValueOnce(
+      Response.json({ error: "Sign in first" }, { status: 401 }),
+    );
+
+    await press("Generate");
+
+    const region = host.querySelector("[aria-live]")!;
+    expect(region.textContent).toContain("Your session ended");
+    const link = region.querySelector("a");
+    expect(link?.textContent).toBe("Sign in");
+    expect(link?.getAttribute("href")).toBe("/sign-in?next=%2Fdashboards");
+  });
+
+  it("shows no sign-in link for another refusal", async () => {
+    fetch.mockResolvedValueOnce(
+      Response.json({ error: "Too many requests" }, { status: 429 }),
+    );
+
+    await press("Generate");
+
+    expect(host.querySelector("[aria-live] a")).toBeNull();
+  });
+
+  it("says no page came back, and throws nothing, when a page has a root but no elements", async () => {
+    const body = stream();
+    fetch.mockResolvedValueOnce(body.response);
+    await press("Generate");
+    await body.send({ op: "add", path: "/root", value: "page" });
+
+    await body.end();
+
+    expect(host.textContent).toContain("No page came back");
+  });
+
   it("says the page was cut short when the stream breaks", async () => {
     const body = stream();
     fetch.mockResolvedValueOnce(body.response);
