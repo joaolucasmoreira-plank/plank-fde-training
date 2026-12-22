@@ -7,8 +7,8 @@
 // `dispatch --local 6 --cloud 12` gives each queued task an agent, in a git
 // worktree on this machine or in a Claude Code cloud session, until none is
 // queued. `merge --batch 6` reviews the pull requests and merges the approved
-// ones into one branch, `run` does both until nothing is left, and `status`
-// prints where each task is. GitHub holds the state, and .fleet.json which
+// ones into one branch, `run` does both until nothing is left, `status` prints
+// where each task is, and `report` how fast the run went. GitHub holds the state, and .fleet.json which
 // agent has each task and what its review said.
 import { execFile, execFileSync, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
@@ -43,6 +43,7 @@ import {
   squashOf,
   standing,
   verdicts,
+  withoutAttribution,
 } from "./fleet-merge.mjs";
 
 export const fleetSize = 50;
@@ -56,6 +57,8 @@ const fields = [
 ];
 // More issues than the repository has: past it, a task's issue could be missed.
 const issueLimit = 1000;
+// The same for pull requests, where a missed one could be a task's merge.
+const pullLimit = 500;
 
 /**
  * @typedef {{ title: string, issue: number | "new" | undefined, body: string,
@@ -355,7 +358,7 @@ const fleetSchema = z.record(
  * @typedef {{ number: number, state: string, headRefName: string,
  *   isCrossRepository: boolean, body: string, createdAt: string,
  *   updatedAt: string, baseRefName: string, headRefOid: string, mergeable?: string,
- *   mergeCommit?: { oid: string } | null,
+ *   mergeCommit?: { oid: string } | null, mergedAt?: string | null,
  *   statusCheckRollup: { status?: string, conclusion?: string,
  *     state?: string }[] }} Pull
  * @typedef {{ job: Job, entry?: Entry, busy: boolean, minutes?: number,
@@ -363,6 +366,48 @@ const fleetSchema = z.record(
  *   state: "queued" | "running" | "pull request" | "merged" | "reverted" |
  *     "closed" | "failed", pull?: Pull }} Row
  */
+
+/**
+ * When each task's brief was ready: when its issue got the fleet label, since
+ * some issues are older than the fleet.
+ *
+ * @param {(args: string[]) => string} gh
+ * @returns {Record<number, string>}
+ */
+export function briefTimes(gh) {
+  const query = `query($owner: String!, $repo: String!, $endCursor: String) {
+    repository(owner: $owner, name: $repo) {
+      issues(first: 100, after: $endCursor, labels: ["${label}"]) {
+        pageInfo { hasNextPage endCursor }
+        nodes {
+          number
+          timelineItems(first: 100, itemTypes: LABELED_EVENT) {
+            nodes { ... on LabeledEvent { createdAt label { name } } }
+          }
+        }
+      }
+    }
+  }`;
+  /** @type {{ data: { repository: { issues: { nodes: { number: number,
+   *   timelineItems: { nodes: { createdAt: string,
+   *     label: { name: string } }[] } }[] } } } }[]} */
+  const pages = JSON.parse(
+    gh([
+      ...["api", "graphql", "--paginate", "--slurp"],
+      ...["-F", "owner={owner}", "-F", "repo={repo}", "-f", `query=${query}`],
+    ]),
+  );
+  return Object.fromEntries(
+    pages
+      .flatMap(({ data }) => data.repository.issues.nodes)
+      .flatMap(({ number, timelineItems }) => {
+        const first = timelineItems.nodes.find(
+          (event) => event.label.name === label,
+        );
+        return first ? [[number, first.createdAt]] : [];
+      }),
+  );
+}
 
 /** @param {string} text */
 export const parseFleet = (text) => fleetSchema.parse(JSON.parse(text));
@@ -1122,6 +1167,15 @@ function queueWork(repo, gh) {
     );
 
   return {
+    clean: async ({ pull }) => {
+      const at = `repos/${repo}/pulls/${pull.number}`;
+      // Read again: the board's copy may be older than the last edit.
+      const body = JSON.parse(gh(["api", at])).body ?? "";
+      const cleaned = withoutAttribution(body);
+      if (cleaned === body) return;
+      gh(["api", "-X", "PATCH", at, "-F", "body=@-"], cleaned);
+    },
+
     review: async ({ pull }) => {
       const kept = reviewFile(pull.number, pull.headRefOid);
       if (existsSync(kept)) return readFileSync(kept, "utf8");
@@ -1343,7 +1397,8 @@ const usage = `Usage:
   node scripts/fleet.mjs dispatch --local <n> --cloud <n> [--retry <issue>]... [--dry-run]
   node scripts/fleet.mjs merge --batch <n>
   node scripts/fleet.mjs run --local <n> --cloud <n> --batch <n>
-  node scripts/fleet.mjs status`;
+  node scripts/fleet.mjs status
+  node scripts/fleet.mjs report`;
 
 /** @param {string} value */
 function count(value) {
@@ -1371,20 +1426,28 @@ async function main(args) {
     });
   const readBoard = () => {
     const list = ["list", "--state", "all", "--json"];
+    // Issues first: a merge in between must not look like a closed task.
+    const jobs = JSON.parse(
+      gh([
+        ...["issue", ...list, "number,title,body,state"],
+        ...["--label", label, "--limit", String(issueLimit)],
+      ]),
+    );
+    const pulls = JSON.parse(
+      gh([
+        ...["pr", ...list],
+        "number,state,headRefName,headRefOid,baseRefName,isCrossRepository,body,createdAt,updatedAt,mergeable,mergeCommit,mergedAt,statusCheckRollup",
+        ...["--limit", String(pullLimit)],
+      ]),
+    );
+    if (pulls.length >= pullLimit) {
+      throw new Error(
+        `There are more pull requests than the limit of ${pullLimit}. Raise it.`,
+      );
+    }
     return board(
-      JSON.parse(
-        gh([
-          ...["issue", ...list, "number,title,body,state"],
-          ...["--label", label, "--limit", String(issueLimit)],
-        ]),
-      ),
-      JSON.parse(
-        gh([
-          ...["pr", ...list],
-          "number,state,headRefName,headRefOid,baseRefName,isCrossRepository,body,createdAt,updatedAt,mergeable,mergeCommit,statusCheckRollup",
-          ...["--limit", "500"],
-        ]),
-      ),
+      jobs,
+      pulls,
       load(),
       execFileSync("ps", ["-axwwo", "command="], {
         encoding: "utf8",
@@ -1394,10 +1457,11 @@ async function main(args) {
     );
   };
 
-  const look = () => {
+  /** @type {<T>(read: () => T) => T} */
+  const retrying = (read) => {
     for (let attempt = 1; ; attempt += 1) {
       try {
-        return readBoard();
+        return read();
       } catch (error) {
         // A run lasts hours: one dropped connection shouldn't end it.
         if (attempt === 3) throw error;
@@ -1405,6 +1469,12 @@ async function main(args) {
       }
     }
   };
+  const look = () => retrying(readBoard);
+  const reported = (/** @type {Row[]} */ rows) =>
+    report(
+      rows,
+      retrying(() => briefTimes(gh)),
+    );
 
   const { positionals, values } = parseArgs({
     args,
@@ -1519,7 +1589,7 @@ async function main(args) {
         // With dispatch over, a queued task has no one to start it.
         const left = rows.filter(({ state }) => state !== "queued");
         if (last && finished(left)) {
-          console.log(report(rows));
+          console.log(reported(rows));
           if (!failure) return;
           const waiting = rows.flatMap(({ state, job }) =>
             state === "queued" ? [`#${job.number}`] : [],
@@ -1540,6 +1610,9 @@ async function main(args) {
     file(readFileSync(rest[0], "utf8"), { dryRun, gh });
   } else if (command === "status" && !rest.length && !lanes && !dryRun) {
     console.log(print(look()));
+  } else if (command === "report" && !rest.length && !lanes && !dryRun) {
+    if (batch) throw new Error(usage);
+    console.log(reported(look()));
   } else if (command === "dispatch" && !rest.length && local && cloud) {
     if (batch) throw new Error(usage);
     if (!dryRun) onMain();
