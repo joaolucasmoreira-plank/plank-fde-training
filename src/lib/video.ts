@@ -315,8 +315,10 @@ const describeInstructions = `You describe frames from a screen or phone recordi
 
 /**
  * One note per frame, `batch` frames per model call, each frame after a
- * text part with its time, 3 calls at a time. A call that answers with a
- * note missing, extra or at another time throws, and so does `signal` firing.
+ * text part with its time, 3 calls at a time, the next starting as soon as
+ * one ends. A call that answers with a note missing, extra or at another
+ * time throws, and so does `signal` firing. After a failure no call starts,
+ * the running ones end and count in `spent`, and the first to fail is thrown.
  */
 export async function describeFrames(
   frames: Frame[],
@@ -331,16 +333,25 @@ export async function describeFrames(
   for (let i = 0; i < frames.length; i += batch) {
     groups.push(frames.slice(i, i + batch));
   }
-  const scenes: Scene[] = [];
-  for (let i = 0; i < groups.length; i += parallelCalls) {
-    const wave = groups.slice(i, i + parallelCalls);
-    for (const notes of await Promise.all(
-      wave.map((group) => describeGroup(group, model, spent, signal)),
-    )) {
-      scenes.push(...notes);
+  const notes: Scene[][] = [];
+  let next = 0;
+  let failure: { error: unknown } | undefined;
+  const work = async () => {
+    while (!failure && !signal?.aborted && next < groups.length) {
+      const index = next++;
+      try {
+        notes[index] = await describeGroup(groups[index], model, spent, signal);
+      } catch (error) {
+        failure ??= { error };
+      }
     }
-  }
-  return scenes;
+  };
+  await Promise.all(
+    Array.from({ length: Math.min(parallelCalls, groups.length) }, work),
+  );
+  if (failure) throw failure.error;
+  signal?.throwIfAborted();
+  return notes.flat();
 }
 
 /** One model call's notes on `group`, checked against its frames' times. */
