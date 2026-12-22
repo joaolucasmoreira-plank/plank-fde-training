@@ -467,6 +467,8 @@ export async function indexKnowledge(
          select count(*)::int as removed from gone`,
         [paths],
       );
+  // The index changed: the next search checks it again.
+  checks.workbotEmbeddedAt = undefined;
   const [{ total, missing }] = await query<{ total: number; missing: number }>(
     `select count(*)::int as total,
        count(*) filter (where embedding is null)::int as missing
@@ -562,39 +564,40 @@ function allowedSections(only?: readonly string[]): Section[] {
   return [...new Set(only)] as Section[];
 }
 
-/** The question's words, stemmed by Postgres, as tsquery terms. */
-async function termsOf(question: string): Promise<string[]> {
-  // Letters and digits only, so nothing in the question is tsquery syntax.
-  const words = question.match(/[\p{L}\p{N}]+/gu)?.join(" ") ?? "";
-  if (words === "") return [];
-  const [{ lexemes }] = await query<{ lexemes: string[] }>(
-    `select array(
-       select distinct lexeme from unnest(to_tsvector('english', $1)) order by 1
-     ) as lexemes`,
-    [words],
-  );
-  // to_tsvector drops words like "the" and "how", so a question of only
-  // those has no terms.
-  return lexemes
-    .slice(0, MAX_TERMS)
-    .map((lexeme) => `'${lexeme.replaceAll("'", "''")}'`);
-}
-
 /** Chunks with any of the question's words, the ones with the most first. */
 async function searchWords(
   question: string,
   allowed: Section[],
 ): Promise<Hit[]> {
-  const terms = await termsOf(question);
-  if (terms.length === 0) return [];
+  // Letters and digits only, so nothing in the question is tsquery syntax.
+  // Postgres stems them in the query that searches: the distinct lexemes in
+  // order, the first MAX_TERMS, each quoted as a tsquery term. to_tsvector
+  // drops words like "the" and "how", so a question of only those has no
+  // terms, no tsquery, and matches nothing.
+  const words = question.match(/[\p{L}\p{N}]+/gu)?.join(" ") ?? "";
+  if (words === "") return [];
   const rows = await query<HitRow>(
-    `select path, section, slug, title, heading, text,
-       (select count(*) from unnest($2::text[]) term where tsv @@ term::tsquery)::int as score
-     from chunks
-     where tsv @@ $1::tsquery and section = any($3::text[])
-     order by score desc, ts_rank(tsv, $1::tsquery) desc, path, position
-     limit $4`,
-    [terms.join(" | "), terms, allowed, MAX_RESULTS],
+    `with terms as (
+       select coalesce(array_agg(quoted order by lexeme), '{}') as list
+       from (
+         select lexeme, '''' || replace(lexeme, '''', '''''') || '''' as quoted
+         from (
+           select distinct lexeme from unnest(to_tsvector('english', $1))
+         ) as distinct_lexemes
+         order by lexeme
+         limit ${MAX_TERMS}
+       ) as first_terms
+     ), q as (
+       select list, nullif(array_to_string(list, ' | '), '')::tsquery as tsq
+       from terms
+     )
+     select path, section, slug, title, heading, text,
+       (select count(*) from unnest(q.list) term where tsv @@ term::tsquery)::int as score
+     from chunks, q
+     where tsv @@ q.tsq and section = any($2::text[])
+     order by score desc, ts_rank(tsv, q.tsq) desc, path, position
+     limit $3`,
+    [words, allowed, MAX_RESULTS],
   );
   return rows as Hit[];
 }
@@ -606,17 +609,27 @@ async function searchVectors(
   allowed: Section[],
 ): Promise<Hit[]> {
   const [embedding] = await embedder.embed([question], "query");
+  // A chunk that lost its embedding since the last check is left out.
   const rows = await query<HitRow>(
     `select path, section, slug, title, heading, text,
        1 - (embedding <=> $1::vector) as score
      from chunks
-     where section = any($2::text[])
+     where section = any($2::text[]) and embedding is not null
      order by embedding <=> $1::vector, path, position
      limit $3`,
     [vectorText(embedding), allowed, MAX_RESULTS],
   );
   return rows.map((row) => ({ ...row, score: Number(row.score) }) as Hit);
 }
+
+/** How long a check that found every chunk embedded is trusted, in ms. */
+const CHECK_FOR = 60_000;
+
+// When a check last found every chunk embedded. Only a complete index is
+// remembered, so an incomplete or empty one is checked on every search.
+const checks = globalThis as typeof globalThis & {
+  workbotEmbeddedAt?: number;
+};
 
 /**
  * Searches the index as it is, without syncing it first: by meaning when an
@@ -640,15 +653,23 @@ export async function searchIndex(
   });
   if (embedder === undefined) return words();
 
-  const [{ total, missing }] = await query<{ total: number; missing: number }>(
-    `select count(*)::int as total,
-       count(*) filter (where embedding is null)::int as missing
-     from chunks`,
-  );
-  if (total === 0 || missing > 0) {
-    return words(
-      `${missing} of ${total} chunks in the index have no embedding, so this search matched words. Run pnpm knowledge:index with VOYAGE_API_KEY set to embed them.`,
+  const checkedAt = checks.workbotEmbeddedAt;
+  if (checkedAt === undefined || Date.now() - checkedAt >= CHECK_FOR) {
+    checks.workbotEmbeddedAt = undefined;
+    const [{ total, missing }] = await query<{
+      total: number;
+      missing: number;
+    }>(
+      `select count(*)::int as total,
+         count(*) filter (where embedding is null)::int as missing
+       from chunks`,
     );
+    if (total === 0 || missing > 0) {
+      return words(
+        `${missing} of ${total} chunks in the index have no embedding, so this search matched words. Run pnpm knowledge:index with VOYAGE_API_KEY set to embed them.`,
+      );
+    }
+    checks.workbotEmbeddedAt = Date.now();
   }
   if (allowed.length === 0 || !hasWords(question)) {
     return { mode: "vector", hits: [] };
