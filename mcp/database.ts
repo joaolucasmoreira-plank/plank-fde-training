@@ -15,7 +15,11 @@
 import { StdioServerTransport } from "@modelcontextprotocol/server/stdio";
 import postgres from "postgres";
 
-import { databaseServer, writeAccess } from "../src/mcp/database.ts";
+import {
+  databaseServer,
+  memoryAccess,
+  writeAccess,
+} from "../src/mcp/database.ts";
 
 // stdout carries the protocol, so messages go to stderr. Never print the URL:
 // it may hold a password.
@@ -67,8 +71,10 @@ async function query(
 }
 
 let reasons: string[];
+let secrets: string[];
 try {
   reasons = await writeAccess(query);
+  secrets = await memoryAccess(query);
 } catch (error) {
   await sql.end();
   fail(
@@ -82,6 +88,17 @@ if (reasons.length > 0) {
       "The database MCP server won't start: the role in MCP_DATABASE_URL can change the database, and it must only read.",
       ...reasons.map((reason) => `- ${reason}`),
       "mcp/database-role.sql creates a role that can only read.",
+    ].join("\n"),
+  );
+}
+
+if (secrets.length > 0) {
+  await sql.end();
+  fail(
+    [
+      "The database MCP server won't start: the role in MCP_DATABASE_URL can read what people told WorkBot about themselves, and it must not.",
+      ...secrets.map((reason) => `- ${reason}`),
+      "mcp/database-role.sql creates a role that can't.",
     ].join("\n"),
   );
 }

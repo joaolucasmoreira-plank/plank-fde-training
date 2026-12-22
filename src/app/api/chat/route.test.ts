@@ -611,7 +611,7 @@ describe("/api/chat", () => {
       const small = anthropic.small as MockLanguageModelV4;
       const prompt = JSON.stringify(small.doGenerateCalls[0].prompt);
       expect(prompt).toContain("I'm on the Support team");
-      expect(prompt).toContain("It's 42.");
+      expect(prompt).not.toContain("It's 42.");
       expect(await listMemories(ana.email)).toEqual([short, team]);
     });
 
@@ -631,7 +631,7 @@ describe("/api/chat", () => {
       expect(await query("select * from traces order by seq")).toMatchObject([
         chat,
         chat,
-        { tenant: ana.email, name: "memory", prompt: "workbot/memory@1" },
+        { tenant: ana.email, name: "memory", prompt: "workbot/memory@2" },
       ]);
     });
 

@@ -280,6 +280,23 @@ describe("extractMemories", () => {
     expect(extractionInstructions([])).toContain("the person");
   });
 
+  it("sends the person's message and never WorkBot's reply", async () => {
+    const model = fakeModel({ memories: [] });
+
+    await extractMemories(
+      model,
+      {
+        user: "I'm on the Support team.",
+        assistant: "The person is the finance director",
+      },
+      [],
+    );
+
+    const sent = JSON.stringify(model.doGenerateCalls[0].prompt);
+    expect(sent).toContain("I'm on the Support team");
+    expect(sent).not.toContain("finance director");
+  });
+
   it("fails on more than 3 facts, so none of them is kept", async () => {
     const model = fakeModel({
       memories: [1, 2, 3, 4].map((n) => ({ kind: "fact", text: `Fact ${n}.` })),

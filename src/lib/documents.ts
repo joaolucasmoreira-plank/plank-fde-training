@@ -253,31 +253,47 @@ export function stripRefused<T>(value: T): T {
   return value;
 }
 
+/** Whether Postgres refused a second document for the same inbox item. */
+function isItemConflict(error: unknown): boolean {
+  const { code, constraint, constraint_name } = (error ?? {}) as Record<
+    string,
+    unknown
+  >;
+  return (
+    code === "23505" &&
+    (constraint ?? constraint_name) === "documents_item_id_idx"
+  );
+}
+
 /**
  * Files the request and saves the document read for it, in one statement,
  * so both are saved or neither is. Given an inbox item's id, the same
  * statement records the request on the item, so a retried step finds it
- * filed. Throws if either doesn't fit its schema.
+ * filed. Throws if either doesn't fit its schema. When the item already has
+ * a document, the unique index refuses the statement, request included, and
+ * the first request and document come back with `created` false.
  */
 export async function saveDocument(
   input: unknown,
   document: DocumentRecord &
     Pick<StoredDocument, "name" | "confidence" | "review">,
   { itemId = null }: { itemId?: string | null } = {},
-): Promise<Ingested> {
+): Promise<Ingested & { created: boolean }> {
   const { title, details, team, priority } = requestInputSchema.parse(
     stripRefused(input),
   );
   const { kind, data } = stripRefused(DocumentRecord.parse(document));
   // The objects go as text and Postgres parses them, as in recordings.ts.
-  const [row] = await query(
-    `with request as (
+  let row;
+  try {
+    [row] = await query(
+      `with request as (
        insert into requests (title, details, team, priority)
        values ($1, $2, $3, $4)
        returning *
      ), document as (
-       insert into documents (request_id, kind, name, data, confidence, review)
-       select id, $5, $6, $7::text::jsonb, $8::text::jsonb, $9::text::jsonb
+       insert into documents (request_id, kind, name, data, confidence, review, item_id)
+       select id, $5, $6, $7::text::jsonb, $8::text::jsonb, $9::text::jsonb, $10::uuid
        from request
        returning *
      ), item as (
@@ -287,22 +303,42 @@ export async function saveDocument(
      select
        (select row_to_json(r) from (select ${requestColumns} from request) r) as request,
        (select row_to_json(d) from (select ${columns} from document) d) as document`,
-    [
-      title,
-      details,
-      team,
-      priority,
-      kind,
-      clip(stripRefused(document.name), maxNameChars) || "Document",
-      JSON.stringify(data),
-      JSON.stringify(stripRefused(document.confidence)),
-      JSON.stringify(stripRefused(document.review)),
-      itemId,
-    ],
-  );
+      [
+        title,
+        details,
+        team,
+        priority,
+        kind,
+        clip(stripRefused(document.name), maxNameChars) || "Document",
+        JSON.stringify(data),
+        JSON.stringify(stripRefused(document.confidence)),
+        JSON.stringify(stripRefused(document.review)),
+        itemId,
+      ],
+    );
+  } catch (error) {
+    if (!itemId || !isItemConflict(error)) throw error;
+    // Another attempt filed this item first: return its request and document.
+    const [first] = await query(
+      `select
+         (select row_to_json(r) from (select ${requestColumns} from requests
+           where id = d.request_id) r) as request,
+         (select row_to_json(x) from (select ${columns} from documents
+           where id = d.id) x) as document
+       from documents d where d.item_id = $1::uuid`,
+      [itemId],
+    );
+    if (!first) throw error;
+    return {
+      request: workRequestSchema.parse(first.request),
+      document: StoredDocument.parse(first.document),
+      created: false,
+    };
+  }
   return {
     request: workRequestSchema.parse(row.request),
     document: StoredDocument.parse(row.document),
+    created: true,
   };
 }
 

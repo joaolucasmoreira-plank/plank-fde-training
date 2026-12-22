@@ -481,6 +481,29 @@ describe("document-approval", () => {
     expect(trackAs).not.toHaveBeenCalled();
   });
 
+  it("doesn't count the event again when another attempt filed the item after the step's read", async () => {
+    // The document is saved, but the item's own link isn't set yet, as when
+    // the step reads the item between the other attempt's read and its save.
+    const { request } = await saveDocument(
+      toRequest({ kind: "invoice", data: invoice }),
+      {
+        kind: "invoice",
+        data: invoice,
+        name: "acme-INV-4471.pdf",
+        confidence: sure,
+        review: [],
+      },
+      { itemId },
+    );
+    await query("update inbox set request_id = null where id = $1", [itemId]);
+
+    const { result } = await engine().execute();
+
+    expect(result).toEqual({ status: "stored", requestId: request.id });
+    expect(await listRequests()).toHaveLength(1);
+    expect(trackAs).not.toHaveBeenCalled();
+  });
+
   it.each([
     "extracted",
     "awaiting_review",

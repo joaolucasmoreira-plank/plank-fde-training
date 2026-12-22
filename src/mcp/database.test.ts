@@ -9,6 +9,7 @@ import {
   databaseServer,
   MAX_ANSWER,
   MAX_ROWS,
+  memoryAccess,
   type Query,
   SAMPLE_ROWS,
   writeAccess,
@@ -250,6 +251,85 @@ describe("the database MCP server", () => {
         "requests",
         "traces",
       ]);
+    });
+  });
+
+  describe("memoryAccess", () => {
+    let db: PGlite;
+    const as =
+      (database: PGlite): Query =>
+      async (text, params) =>
+        (await database.query<Record<string, unknown>>(text, params as never[]))
+          .rows;
+    const readable = [
+      "It can read public.memories.",
+      "It can read public.memory_resets.",
+    ];
+
+    beforeEach(async () => {
+      db = new PGlite();
+      await db.exec(`
+        create table memories (id serial primary key, fact text, secret text);
+        create table memory_resets (id serial primary key);
+        create table notes (id serial primary key);
+        create role reader;
+        grant usage on schema public to reader;
+        grant select on notes to reader;
+      `);
+    });
+
+    afterEach(async () => {
+      await db.close();
+    });
+
+    it("finds nothing for a role that can't read them", async () => {
+      await db.exec("set role reader");
+
+      expect(await memoryAccess(as(db))).toEqual([]);
+    });
+
+    it("names a table the role can select", async () => {
+      await db.exec("grant select on memories to reader; set role reader");
+
+      expect(await memoryAccess(as(db))).toEqual([readable[0]]);
+    });
+
+    it("counts a grant on only some columns", async () => {
+      await db.exec(
+        "grant select (fact) on memories to reader; set role reader",
+      );
+
+      expect(await memoryAccess(as(db))).toEqual([readable[0]]);
+    });
+
+    it("counts a grant to public", async () => {
+      await db.exec("grant select on memory_resets to public; set role reader");
+
+      expect(await memoryAccess(as(db))).toEqual([readable[1]]);
+    });
+
+    it("counts pg_read_all_data", async () => {
+      await db.exec("grant pg_read_all_data to reader; set role reader");
+
+      expect(await memoryAccess(as(db))).toEqual(readable);
+    });
+
+    it("counts a role it's a member of, even without inheriting", async () => {
+      await db.exec(`
+        create role keeper;
+        grant select on memories to keeper;
+        grant keeper to reader with inherit false;
+        set role reader;
+      `);
+
+      expect(await memoryAccess(as(db))).toEqual([readable[0]]);
+    });
+
+    it("accepts a database without the tables", async () => {
+      await db.exec("drop table memories; drop table memory_resets");
+      await db.exec("set role reader");
+
+      expect(await memoryAccess(as(db))).toEqual([]);
     });
   });
 

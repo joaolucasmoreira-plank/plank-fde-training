@@ -1,8 +1,39 @@
+// @vitest-environment happy-dom
 import type { UIMessage } from "ai";
+import { act } from "react";
+import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { Message } from "./message";
+
+(
+  globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
+).IS_REACT_ACT_ENVIRONMENT = true;
+
+// Records that the highlighter was loaded, and stands in for it.
+const loaded = vi.hoisted(() => ({ count: 0 }));
+vi.mock("./markdown", () => {
+  loaded.count += 1;
+  return {
+    ChatMarkdown: ({ text }: { text: string }) => (
+      <div data-highlighted>{text}</div>
+    ),
+  };
+});
+
+const reply = (text: string): UIMessage => ({
+  id: "a",
+  role: "assistant",
+  parts: [{ type: "text", text }],
+});
+
+async function mount(text: string) {
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  await act(async () => root.render(<Message message={reply(text)} />));
+  return host;
+}
 
 const render = (message: UIMessage, live = true) =>
   renderToStaticMarkup(<Message message={message} live={live} />);
@@ -172,5 +203,65 @@ describe("Message", () => {
     });
 
     expect(markup).not.toContain("truncate");
+  });
+
+  it("renders a reply without a fence without loading the highlighter", async () => {
+    const host = await mount("It's **fine**, use `code` here.");
+
+    expect(host.innerHTML).toContain("<strong");
+    expect(host.querySelector("[data-highlighted]")).toBeNull();
+    expect(loaded.count).toBe(0);
+  });
+
+  it("shows a fenced reply plain first, then highlighted", async () => {
+    const text = "Run:\n\n```ts\nconst a = 1;\n```";
+    const host = document.createElement("div");
+    const root = createRoot(host);
+    // Without awaiting, the import has not resolved: the plain text shows.
+    act(() => root.render(<Message message={reply(text)} />));
+    expect(host.innerHTML).toContain("const a = 1;");
+    expect(host.innerHTML).toContain(">Copy</button>");
+    expect(host.querySelector("[data-highlighted]")).toBeNull();
+
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(host.querySelector("[data-highlighted]")).not.toBeNull();
+    expect(loaded.count).toBe(1);
+  });
+
+  it.each([
+    ["with ~~~", "~~~\ncode\n~~~"],
+    ["in a list item", "1. Run:\n\n    ```ts\n    code\n    ```"],
+    ["right after a list marker", "- ```ts\n  code\n  ```"],
+    ["in a quote", "> ```ts\n> code\n> ```"],
+  ])("recognizes a fence %s too", async (_where, text) => {
+    const host = await mount(text);
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(host.querySelector("[data-highlighted]")).not.toBeNull();
+  });
+
+  it("keeps the plain reply when the highlighter can't load", async () => {
+    vi.resetModules();
+    vi.doMock("./markdown", () => {
+      throw new Error("chunk failed");
+    });
+    const { Message: Fresh } = await import("./message");
+    const host = document.createElement("div");
+    const root = createRoot(host);
+    await act(async () =>
+      root.render(<Fresh message={reply("```\nconst a = 1;\n```")} />),
+    );
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(host.innerHTML).toContain("const a = 1;");
+    expect(host.innerHTML).toContain(">Copy</button>");
+    expect(host.querySelector("[data-highlighted]")).toBeNull();
+    vi.doUnmock("./markdown");
   });
 });

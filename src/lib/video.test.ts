@@ -273,6 +273,60 @@ function partsOf(call: Call): string[] {
   );
 }
 
+/**
+ * A model whose calls end when the test says: `answer(n)` or `fail(n, error)`
+ * ends the nth call started, and `started(n)` waits for n calls to have
+ * started. A call also ends, rejecting, when its signal fires.
+ */
+function controlled() {
+  const ends: ((end: () => unknown) => void)[] = [];
+  let watching: { count: number; resume: () => void } | undefined;
+  const model = new MockLanguageModelV4({
+    doGenerate: (options) =>
+      new Promise((resolve, reject) => {
+        ends.push((end) => {
+          try {
+            resolve(end() as never);
+          } catch (error) {
+            reject(error);
+          }
+        });
+        options.abortSignal?.addEventListener("abort", () =>
+          reject(options.abortSignal?.reason),
+        );
+        if (watching && ends.length >= watching.count) watching.resume();
+      }),
+  });
+  const response = (at: number) => ({
+    content: [{ type: "text" as const, text: JSON.stringify(notesFor([at])) }],
+    finishReason: { unified: "stop" as const, raw: undefined },
+    usage: {
+      inputTokens: {
+        total: 100,
+        noCache: 100,
+        cacheRead: undefined,
+        cacheWrite: undefined,
+      },
+      outputTokens: { total: 10, text: 10, reasoning: undefined },
+    },
+    warnings: [],
+  });
+  return {
+    model,
+    calls: () => ends.length,
+    started: (count: number) =>
+      new Promise<void>((resolve) => {
+        if (ends.length >= count) resolve();
+        else watching = { count, resume: resolve };
+      }),
+    answer: (n: number) => ends[n](() => response(frames[n].at)),
+    fail: (n: number, error: Error) =>
+      ends[n](() => {
+        throw error;
+      }),
+  };
+}
+
 const frames: Frame[] = [0, 2, 4, 6, 8, 10, 12].map((at) => ({
   at,
   png: Buffer.from(`frame ${at}`),
@@ -368,6 +422,132 @@ describe("describeFrames", () => {
 
     expect(model.doGenerateCalls).toHaveLength(6);
     expect(spent).toHaveLength(3);
+  });
+
+  it("waits for every running call after one fails, counting what they spent", async () => {
+    const gate = controlled();
+    const spent: Usage[] = [];
+
+    const outcome = describeFrames(frames, gate.model, spent, {
+      batch: 1,
+    }).then(
+      () => "answered",
+      (error: Error) => error.message,
+    );
+    await gate.started(3);
+    gate.fail(0, new Error("first broke"));
+    gate.answer(2);
+    let ended = false;
+    void outcome.then(() => (ended = true));
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(ended).toBe(false);
+    gate.answer(1);
+
+    expect(await outcome).toBe("first broke");
+    expect(spent).toHaveLength(2);
+    expect(gate.calls()).toBe(3);
+  });
+
+  it("throws the error of the first call to fail", async () => {
+    const gate = controlled();
+
+    const outcome = describeFrames(frames, gate.model, [], {
+      batch: 1,
+    }).catch((error: Error) => error.message);
+    await gate.started(3);
+    gate.fail(2, new Error("third broke first"));
+    gate.fail(0, new Error("first broke later"));
+    gate.fail(1, new Error("second broke last"));
+
+    expect(await outcome).toBe("third broke first");
+  });
+
+  it("starts the next call as soon as one finishes, never more than 3 at once", async () => {
+    const gate = controlled();
+
+    const result = describeFrames(frames.slice(0, 4), gate.model, [], {
+      batch: 1,
+    });
+    await gate.started(3);
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(gate.calls()).toBe(3);
+    gate.answer(1);
+    await gate.started(4);
+    gate.answer(0);
+    gate.answer(2);
+    gate.answer(3);
+
+    expect((await result).map((scene) => scene.at)).toEqual([0, 2, 4, 6]);
+  });
+
+  it("keeps the notes in the order of the frames, whatever order the calls end in", async () => {
+    const gate = controlled();
+
+    const result = describeFrames(frames.slice(0, 3), gate.model, [], {
+      batch: 1,
+    });
+    await gate.started(3);
+    gate.answer(2);
+    gate.answer(0);
+    gate.answer(1);
+
+    expect((await result).map((scene) => scene.at)).toEqual([0, 2, 4]);
+  });
+
+  it("works with no frames, with fewer than 3 calls and with exactly 3", async () => {
+    expect(await describeFrames([], scripted([]), [])).toEqual([]);
+    for (const count of [2, 3]) {
+      const answers = frames.slice(0, count).map((f) => notesFor([f.at]));
+      const scenes = await describeFrames(
+        frames.slice(0, count),
+        scripted(answers),
+        [],
+        { batch: 1 },
+      );
+      expect(scenes).toHaveLength(count);
+    }
+  });
+
+  it("starts no call after one fails", async () => {
+    const gate = controlled();
+
+    const outcome = describeFrames(frames, gate.model, [], {
+      batch: 1,
+    }).catch((error: Error) => error.message);
+    await gate.started(3);
+    gate.fail(0, new Error("broke"));
+    gate.answer(1);
+    gate.answer(2);
+
+    expect(await outcome).toBe("broke");
+    expect(gate.calls()).toBe(3);
+  });
+
+  it("throws the signal's reason, starting nothing more, unless a call had already failed", async () => {
+    const stop = new AbortController();
+    const gate = controlled();
+    const outcome = describeFrames(frames, gate.model, [], {
+      batch: 1,
+      signal: stop.signal,
+    }).catch((error: unknown) => error);
+    await gate.started(3);
+    const reason = new Error("stopped by caller");
+    stop.abort(reason);
+
+    expect(await outcome).toBe(reason);
+    expect(gate.calls()).toBe(3);
+
+    const again = new AbortController();
+    const second = controlled();
+    const failed = describeFrames(frames, second.model, [], {
+      batch: 1,
+      signal: again.signal,
+    }).catch((error: Error) => error.message);
+    await second.started(3);
+    second.fail(1, new Error("failed before"));
+    again.abort(new Error("then stopped"));
+
+    expect(await failed).toBe("failed before");
   });
 
   it("sends 8 frames a call by default", async () => {

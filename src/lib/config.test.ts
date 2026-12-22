@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 async function loadConfig() {
   vi.resetModules();
@@ -271,6 +271,12 @@ describe.each([
   ["allowedEmails", "AUTH_ALLOWED_EMAILS"],
   ["adminEmails", "ADMIN_EMAILS"],
 ] as const)("config.%s", (key, name) => {
+  // Every admin must be allowed to sign in; the cases that set the allowed
+  // list itself override this.
+  beforeEach(() => {
+    vi.stubEnv("AUTH_ALLOWED_EMAILS", "@example.com,@plank.example");
+  });
+
   it(`is empty when ${name} is unset or blank`, async () => {
     vi.stubEnv(name, " ");
 
@@ -314,6 +320,62 @@ describe("config.allowedEmails domains", () => {
       "@plank.example",
     ]);
   });
+});
+
+describe("config.adminEmails must be allowed to sign in", () => {
+  it("refuses an admin the allowed list doesn't cover, naming both variables", async () => {
+    vi.stubEnv("ADMIN_EMAILS", "ana@example.com");
+    vi.stubEnv("AUTH_ALLOWED_EMAILS", "bo@example.com");
+
+    const error = await loadConfig().catch((e: Error) => e);
+
+    expect(error).toBeInstanceOf(Error);
+    const message = (error as Error).message;
+    expect(message).toContain("ADMIN_EMAILS");
+    expect(message).toContain("AUTH_ALLOWED_EMAILS");
+    expect(message).toContain("ana@example.com");
+  });
+
+  it("refuses an admin when AUTH_ALLOWED_EMAILS is unset", async () => {
+    vi.stubEnv("ADMIN_EMAILS", "ana@example.com");
+    vi.stubEnv("AUTH_ALLOWED_EMAILS", "");
+
+    await expect(loadConfig()).rejects.toThrow("AUTH_ALLOWED_EMAILS");
+  });
+
+  it.each([
+    ["Bo@Example.com, ANA@example.com", "ana@example.com"],
+    ["@example.com", "Ana@Example.com"],
+  ])("accepts an admin listed as %s", async (allowed, admin) => {
+    vi.stubEnv("ADMIN_EMAILS", admin);
+    vi.stubEnv("AUTH_ALLOWED_EMAILS", allowed);
+
+    expect((await loadConfig()).adminEmails).toEqual([admin.toLowerCase()]);
+  });
+
+  it("lets a domain cover only itself, not its subdomains", async () => {
+    vi.stubEnv("ADMIN_EMAILS", "ana@mail.example.com");
+    vi.stubEnv("AUTH_ALLOWED_EMAILS", "@example.com");
+
+    await expect(loadConfig()).rejects.toThrow("ADMIN_EMAILS");
+  });
+
+  it("refuses when one of several admins isn't covered", async () => {
+    vi.stubEnv("ADMIN_EMAILS", "ana@example.com, bo@other.example");
+    vi.stubEnv("AUTH_ALLOWED_EMAILS", "@example.com");
+
+    await expect(loadConfig()).rejects.toThrow("bo@other.example");
+  });
+
+  it.each(["", " "])(
+    "ignores the allowed list with no admins (%j)",
+    async (admins) => {
+      vi.stubEnv("ADMIN_EMAILS", admins);
+      vi.stubEnv("AUTH_ALLOWED_EMAILS", "bo@example.com");
+
+      expect((await loadConfig()).adminEmails).toEqual([]);
+    },
+  );
 });
 
 describe("config.adminEmails domains", () => {

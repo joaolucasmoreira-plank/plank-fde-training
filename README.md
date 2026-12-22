@@ -112,16 +112,16 @@ starts with production's calls, so a preview can repeat production's alerts.
 
 In Postgres:
 
-| Data                                                                                                                    | Tables                                           | Kept                                                           |
-| ----------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------ | -------------------------------------------------------------- |
-| Accounts: names, emails and sessions                                                                                    | Neon Auth's own                                  | Until deleted in Neon                                          |
-| Requests, with their investigations, recordings' notes and documents' fields, which may name anyone                     | `requests`, `reports`, `recordings`, `documents` | Until the request is deleted                                   |
-| Notes the assistant saved                                                                                               | `notes`                                          | Not deleted                                                    |
-| What WorkBot remembers about each person, by email                                                                      | `memories`, `memory_resets`                      | Until they forget it at `/settings`; the date they asked stays |
-| Uploaded documents, whole, with the fields read from them and the uploader's email, even after their request is deleted | `inbox`                                          | Not deleted                                                    |
-| Messages to people, by email, which may quote a request's title or a file's name                                        | `notifications`                                  | Not deleted                                                    |
-| Who made each model call, by email, and its cost, never what was asked or answered                                      | `traces`                                         | Not deleted                                                    |
-| How often each person used a limited feature, by email                                                                  | `rate_limits`                                    | Until their next use                                           |
+| Data                                                                                                                    | Tables                                           | Kept                                                                                                    |
+| ----------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------ | ------------------------------------------------------------------------------------------------------- |
+| Accounts: names, emails and sessions                                                                                    | Neon Auth's own                                  | Until deleted in Neon                                                                                   |
+| Requests, with their investigations, recordings' notes and documents' fields, which may name anyone                     | `requests`, `reports`, `recordings`, `documents` | Until the request is deleted                                                                            |
+| Notes the assistant saved                                                                                               | `notes`                                          | Not deleted                                                                                             |
+| What WorkBot remembers about each person, by email                                                                      | `memories`, `memory_resets`                      | Until they forget it at `/settings`; the date they asked stays                                          |
+| Uploaded documents, whole, with the fields read from them and the uploader's email, even after their request is deleted | `inbox`                                          | Not deleted                                                                                             |
+| Messages to people, by email, which may quote a request's title or a file's name                                        | `notifications`                                  | Not deleted                                                                                             |
+| Who made each model call, by email, and its cost, never what was asked or answered                                      | `traces`                                         | Not deleted                                                                                             |
+| How often each person used a limited feature, by email, and sign-in attempts, by email and IP address                   | `rate_limits`                                    | Until their next use; sign-in attempts, until the next attempt by anyone once their 10 minutes are over |
 
 Outside Postgres:
 

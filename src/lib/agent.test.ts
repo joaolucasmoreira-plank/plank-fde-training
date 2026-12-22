@@ -30,6 +30,8 @@ const usage = (inputTokens = 10, outputTokens = 5) => ({
   },
 });
 
+const ten = { inputTokens: 10, outputTokens: 5 };
+
 const say = (text: string): Part => ({ type: "text", text });
 
 const call = (id: string, toolName: string, input: unknown): Part => ({
@@ -40,7 +42,7 @@ const call = (id: string, toolName: string, input: unknown): Part => ({
 });
 
 /** One model reply: its parts, and the tokens it used. */
-function reply(content: Part[], tokens = usage()): Generate {
+function reply(content: Part[], tokens: Generate["usage"] = usage()): Generate {
   return {
     content,
     finishReason: {
@@ -143,6 +145,126 @@ function run(model: MockLanguageModelV4, options: Partial<AgentOptions> = {}) {
     ...options,
   });
 }
+
+/** Tokens as the model reports them, with some of the prompt read from or written to the cache. */
+const cached = (
+  inputTokens: number,
+  outputTokens: number,
+  cacheRead: number,
+  cacheWrite = 0,
+) => ({
+  inputTokens: {
+    total: inputTokens,
+    noCache: inputTokens - cacheRead - cacheWrite,
+    cacheRead,
+    cacheWrite,
+  },
+  outputTokens: {
+    total: outputTokens,
+    text: outputTokens,
+    reasoning: undefined,
+  },
+});
+
+describe("runAgent caching", () => {
+  const marked = (message: { providerOptions?: unknown }) =>
+    message.providerOptions !== undefined;
+
+  it("marks the system prompt and the latest message, and no older one", async () => {
+    const model = scripted(
+      reply([call("c1", "lookup", { topic: "a" })]),
+      reply([call("c2", "lookup", { topic: "b" })]),
+      reply([say("20 days.")]),
+    );
+
+    const result = await run(model);
+
+    const first = model.doGenerateCalls[0].prompt;
+    expect(first.map(marked)).toEqual([true, true]);
+    const third = model.doGenerateCalls[2].prompt;
+    expect(third.map((m) => m.role)).toEqual([
+      "system",
+      "user",
+      "assistant",
+      "tool",
+      "assistant",
+      "tool",
+    ]);
+    expect(third.map(marked)).toEqual([true, false, false, false, false, true]);
+    expect(result.messages.some(marked)).toBe(false);
+  });
+
+  it("prices cache reads and writes at their own rates, and counts the whole prompt", async () => {
+    const model = scripted(
+      reply([call("c1", "lookup", { topic: "a" })], cached(1000, 100, 0, 800)),
+      reply([say("20 days.")], cached(2000, 50, 1800, 100)),
+    );
+    const spends: unknown[] = [];
+
+    const result = await run(model, {
+      on: { spend: (used) => spends.push(used) },
+    });
+
+    // Haiku: $0.1 in, $0.5 out, reads at a tenth, writes at 1.25 times.
+    const first = (200 + 800 * 1.25) * 1e-7 + 100 * 5e-7;
+    const second = (100 + 1800 * 0.1 + 100 * 1.25) * 1e-7 + 50 * 5e-7;
+    expect(result.usage.inputTokens).toBe(3000);
+    expect(result.usage.dollars).toBeCloseTo(first + second, 10);
+    expect(spends[1]).toEqual({
+      inputTokens: 2000,
+      outputTokens: 50,
+      cacheReadTokens: 1800,
+      cacheWriteTokens: 100,
+    });
+  });
+
+  it("prices a run with no cached tokens at full price", async () => {
+    const result = await run(scripted(reply([say("20 days.")])));
+    expect(result.usage.dollars).toBeCloseTo(10e-7 + 5 * 5e-7, 10);
+  });
+
+  it("prices the estimate as a cache write: just under, at and just over what's left", async () => {
+    const system = "x".repeat(4_000);
+    // About 1,000 + a few tokens in; as a write that costs 1.25 times.
+    const probe = scripted(reply([say("ok")]));
+    await run(probe, { system, tools: [], done: undefined });
+    const input = Math.ceil(
+      (system.length +
+        "How many vacation days do we get?".length +
+        "[]".length) /
+        4,
+    );
+    const write = (input * 1.25) / 1e7;
+    const calls = async (dollars: number) => {
+      const model = scripted(reply([say("ok")]));
+      await run(model, {
+        system,
+        tools: [],
+        done: undefined,
+        limits: { dollars },
+      });
+      return model.doGenerateCalls.length;
+    };
+    expect(await calls(write - 1e-9)).toBe(0);
+    expect(await calls(write)).toBe(0);
+    expect(await calls(write + 1e-6)).toBe(1);
+  });
+
+  it("stops before a step that finds nothing in the cache, after one that read from it", async () => {
+    const model = scripted(
+      reply([call("c1", "lookup", { topic: "a" })], cached(5000, 100, 4800)),
+      reply([say("20 days.")]),
+    );
+
+    // After the first call about $0.00058 is left: enough for the next
+    // 5,100 tokens as cache reads, not as a cache write ($0.00064).
+    const result = await run(model, { limits: { dollars: 0.0007 } });
+
+    expect(model.doGenerateCalls).toHaveLength(1);
+    expect(result.stopped).toBe("dollars");
+    expect(result.usage.dollars).toBeLessThanOrEqual(0.0007);
+  });
+});
 
 describe("runAgent", () => {
   it("sends the model the result of its tool call, then ends when the done tool runs", async () => {
@@ -519,13 +641,14 @@ describe("runAgent", () => {
     await run(plain, { tools: [finish], limits: { dollars: 0.001 } });
     await run(verbose, { tools: [wordy, finish], limits: { dollars: 0.001 } });
 
-    // 4,000 characters are about 1,000 input tokens: $0.0001 at Haiku's
-    // input price, so 200 fewer output tokens at its output price.
+    // 4,000 characters are about 1,000 input tokens, priced as a cache write
+    // (1.25 times): $0.000125 at Haiku's input price, so 250 fewer output
+    // tokens at its output price.
     const less =
       plain.doGenerateCalls[0].maxOutputTokens! -
       verbose.doGenerateCalls[0].maxOutputTokens!;
-    expect(less).toBeGreaterThanOrEqual(200);
-    expect(less).toBeLessThan(210);
+    expect(less).toBeGreaterThanOrEqual(250);
+    expect(less).toBeLessThan(262);
   });
 
   it("stops before the next call once the time is up", async () => {
@@ -642,7 +765,7 @@ describe("runAgent", () => {
     });
 
     expect(events).toEqual([
-      ["spend", { inputTokens: 10, outputTokens: 5 }],
+      ["spend", { ...ten, cacheReadTokens: 0, cacheWriteTokens: 0 }],
       ["thought", "Let me check the policy."],
       [
         "tool",
@@ -664,7 +787,7 @@ describe("runAgent", () => {
           failed: true,
         },
       ],
-      ["spend", { inputTokens: 10, outputTokens: 5 }],
+      ["spend", { ...ten, cacheReadTokens: 0, cacheWriteTokens: 0 }],
       ["thought", "Writing it up."],
       [
         "tool",
@@ -696,7 +819,9 @@ describe("runAgent", () => {
     await expect(
       run(model, { on: { spend: (used) => spent.push(used) } }),
     ).rejects.toThrow("The API is down.");
-    expect(spent).toEqual([{ inputTokens: 10, outputTokens: 5 }]);
+    expect(spent).toEqual([
+      { ...ten, cacheReadTokens: 0, cacheWriteTokens: 0 },
+    ]);
   });
 
   it("throws before calling a model it can't price", async () => {

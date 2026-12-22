@@ -52,6 +52,34 @@ export const transcriptionLimit: RateLimit = {
   windowSeconds: 10 * 60,
 };
 
+/** Codes sent to one email at the first sign-in step. */
+export const signInSendEmailLimit: RateLimit = {
+  name: "signin-send-email",
+  limit: 5,
+  windowSeconds: 10 * 60,
+};
+
+/** Codes sent from one IP address at the first sign-in step. */
+export const signInSendIpLimit: RateLimit = {
+  name: "signin-send-ip",
+  limit: 30,
+  windowSeconds: 10 * 60,
+};
+
+/** Codes checked for one email at the second sign-in step. */
+export const signInCheckEmailLimit: RateLimit = {
+  name: "signin-check-email",
+  limit: 10,
+  windowSeconds: 10 * 60,
+};
+
+/** Codes checked from one IP address at the second sign-in step. */
+export const signInCheckIpLimit: RateLimit = {
+  name: "signin-check-ip",
+  limit: 30,
+  windowSeconds: 10 * 60,
+};
+
 export type RateLimitResult = {
   allowed: boolean;
   /** Seconds until the current window ends and the count starts again. */
@@ -95,6 +123,28 @@ export async function takeRateLimit(
     [key, limit.windowSeconds],
   );
   return { allowed: row.count <= limit.limit, retryAfter: row.retryAfter };
+}
+
+/**
+ * Deletes every sign-in count whose window has ended, whoever it belongs to,
+ * so no email or IP address stays in the database for good. Counts still
+ * running and those of other limits stay. Rows another attempt is already
+ * deleting are skipped, so two attempts at once both work. Throws when the
+ * database doesn't answer.
+ */
+export async function pruneSignInCounts(): Promise<void> {
+  await query(
+    `delete from rate_limits
+     where ctid in (
+       select ctid from rate_limits
+       where starts_with(key, 'signin-')
+         and window_start < to_timestamp(
+           floor(extract(epoch from now()) / $1::integer) * $1::integer
+         )
+       for update skip locked
+     )`,
+    [signInSendEmailLimit.windowSeconds],
+  );
 }
 
 export { minutesToWait } from "@/lib/wait";

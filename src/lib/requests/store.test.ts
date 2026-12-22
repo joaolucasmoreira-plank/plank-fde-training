@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ZodError } from "zod";
 
+import { notify } from "@/lib/notify";
 import { query } from "@/lib/db";
 
 import { workRequestSchema } from "./model";
@@ -189,14 +190,68 @@ describe("openSince", () => {
     const done = await ago("Done", 10);
     await updateRequestStatus(done.id, "done");
 
-    const cutoff = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
-    expect((await openSince(cutoff)).map(({ title }) => title)).toEqual([
+    const now = new Date();
+    expect((await openSince(now)).map(({ title }) => title)).toEqual([
       "Older",
       "Old",
     ]);
-    expect((await openSince(cutoff, 1)).map(({ title }) => title)).toEqual([
+    expect((await openSince(now, 1)).map(({ title }) => title)).toEqual([
       "Older",
     ]);
+  });
+
+  it("leaves out what a check-in asked about in the 6 days before, before its limit", async () => {
+    const now = new Date("2026-12-22T09:00:00Z");
+    const day = (ago: number) =>
+      new Date(now.getTime() - ago * 24 * 60 * 60 * 1000)
+        .toISOString()
+        .slice(0, 10);
+    const requests = [];
+    for (let i = 0; i < 101; i++) {
+      const request = await createRequest({ ...valid, title: `R${i}` });
+      await query(
+        `update requests set created_at = $2::timestamptz where id = $1`,
+        [request.id, new Date(now.getTime() - (30 - i / 10) * 864e5)],
+      );
+      requests.push(request);
+    }
+    for (const { id } of requests.slice(0, 100)) {
+      await notify(
+        "team:it",
+        "Still needed?",
+        `/requests/${id}`,
+        `${id}:check-in:${day(1)}`,
+      );
+    }
+
+    expect((await openSince(now)).map(({ title }) => title)).toEqual(["R100"]);
+
+    // The 7th day after it was asked, a request is due again; today's stays.
+    await query("delete from notifications");
+    const [first, second] = requests;
+    await notify(
+      "team:it",
+      "Q",
+      `/requests/${first.id}`,
+      `${first.id}:check-in:${day(6)}`,
+    );
+    await notify(
+      "team:it",
+      "Q",
+      `/requests/${second.id}`,
+      `${second.id}:check-in:${day(7)}`,
+    );
+    const today = requests[2];
+    await notify(
+      "team:it",
+      "Q",
+      `/requests/${today.id}`,
+      `${today.id}:check-in:${day(0)}`,
+    );
+    const titles = (await openSince(now)).map(({ title }) => title);
+    expect(titles).not.toContain("R0");
+    expect(titles).toContain("R1");
+    expect(titles).toContain("R2");
   });
 });
 

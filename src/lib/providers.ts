@@ -83,7 +83,13 @@ export const maxRounds = 8;
 export type Option = "effort" | "temperature";
 
 /** The tokens one request used. */
-export type Usage = { inputTokens: number; outputTokens: number };
+export type Usage = {
+  /** The whole prompt: what was read from the cache and written to it included. */
+  inputTokens: number;
+  outputTokens: number;
+  cacheReadTokens?: number;
+  cacheWriteTokens?: number;
+};
 
 /** A model API: its models, the first being the default, and a way to stream a reply. */
 export type Provider = {
@@ -153,7 +159,16 @@ export function anthropic(options: AnthropicOptions = {}): Provider {
           messages,
           ...(completion.system === undefined
             ? {}
-            : { system: completion.system }),
+            : {
+                // The mark caches the tools too, which come before the system prompt.
+                system: [
+                  {
+                    type: "text" as const,
+                    text: completion.system,
+                    cache_control: { type: "ephemeral" as const },
+                  },
+                ],
+              }),
           ...(completion.effort === undefined
             ? {}
             : { output_config: { effort: completion.effort } }),
@@ -171,18 +186,12 @@ export function anthropic(options: AnthropicOptions = {}): Provider {
           // output tokens of the last message_delta, if any arrived.
           const partial = stream.currentMessage?.usage;
           if (partial !== undefined) {
-            events.usage?.({
-              inputTokens: partial.input_tokens,
-              outputTokens: partial.output_tokens,
-            });
+            events.usage?.(usageOf(tokensOf(partial)));
           }
           await endTrace({ error, tokens: partial && tokensOf(partial) });
           throw error;
         }
-        const spent = {
-          inputTokens: message.usage.input_tokens,
-          outputTokens: message.usage.output_tokens,
-        };
+        const spent = usageOf(tokensOf(message.usage));
         usage.push(spent);
         events.usage?.(spent);
         await endTrace({ tokens: tokensOf(message.usage) });
@@ -232,6 +241,15 @@ function tokensOf(usage: Anthropic.Usage) {
     output: usage.output_tokens,
     cacheRead,
     cacheWrite,
+  };
+}
+
+function usageOf(tokens: ReturnType<typeof tokensOf>): Usage {
+  return {
+    inputTokens: tokens.input,
+    outputTokens: tokens.output,
+    cacheReadTokens: tokens.cacheRead,
+    cacheWriteTokens: tokens.cacheWrite,
   };
 }
 
