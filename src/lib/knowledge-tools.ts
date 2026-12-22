@@ -10,6 +10,7 @@
 
 import { z } from "zod";
 
+import { reasonOf } from "./db.ts";
 import { voyageEmbedder, type Embedder } from "./embeddings.ts";
 import {
   anchorOf,
@@ -113,7 +114,16 @@ export function knowledgeTools(
         .describe("The question, in plain words."),
     }),
     run: async ({ query }) => {
-      const { mode, reason, hits } = await find(query, embedder, allowed);
+      let found: Awaited<ReturnType<typeof find>>;
+      try {
+        found = await find(query, embedder, allowed);
+      } catch (error) {
+        // Postgres and its driver name hosts and tables: the log gets the
+        // reason, on one line, and the model and the person a fixed message.
+        console.error(`find failed: ${reasonOf(error).replace(/\s+/g, " ")}`);
+        throw new Error("Search isn't available right now. Try ls or grep.");
+      }
+      const { mode, reason, hits } = found;
       if (hits.length === 0) {
         return "Nothing in the knowledge base matches. Try other words, or call ls to browse it.";
       }
