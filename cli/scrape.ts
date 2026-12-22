@@ -16,18 +16,16 @@ import {
   formatRecords,
   formatReport,
   parseScrapeArgs,
+  printedError,
   scrapeModel,
   Supplier,
 } from "./suppliers.ts";
-
-const message = (error: unknown) =>
-  error instanceof Error ? error.message : String(error);
 
 let args;
 try {
   args = parseScrapeArgs(process.argv.slice(2));
 } catch (error) {
-  console.error(message(error));
+  console.error(printedError(error));
   process.exit(1);
 }
 try {
@@ -41,6 +39,6 @@ try {
   // records are all written, or `> suppliers.json` could get half of them.
   process.stdout.write(`${formatRecords(result)}\n`, () => process.exit(0));
 } catch (error) {
-  console.error(`The scrape stopped: ${message(error)}`);
+  console.error(`The scrape stopped: ${printedError(error)}`);
   process.exit(1);
 }
