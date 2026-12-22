@@ -7,6 +7,7 @@ import {
   board,
   branchOf,
   brief,
+  briefTimes,
   checksOf,
   cloudSession,
   dispatch,
@@ -850,6 +851,41 @@ describe("dispatch", () => {
     await expect(
       world([202]).run({ limits: { local: 0, cloud: 3 } }),
     ).rejects.toThrow("no lane with a slot");
+  });
+});
+
+describe("briefTimes", () => {
+  it("reads when each issue first got the fleet label", () => {
+    const calls: string[][] = [];
+    const event = (createdAt: string, name: string) => ({
+      createdAt,
+      label: { name },
+    });
+    const page = (nodes: unknown[]) => ({
+      data: { repository: { issues: { nodes } } },
+    });
+    const times = briefTimes((args) => {
+      calls.push(args);
+      return JSON.stringify([
+        page([
+          {
+            number: 20,
+            timelineItems: {
+              nodes: [
+                event("2026-12-07T12:00:00Z", "bug"),
+                event("2026-12-21T19:00:00Z", "fleet"),
+                event("2026-12-21T20:00:00Z", "fleet"),
+              ],
+            },
+          },
+        ]),
+        page([{ number: 21, timelineItems: { nodes: [] } }]),
+      ]);
+    });
+    expect(times).toEqual({ 20: "2026-12-21T19:00:00Z" });
+    // It reads, and never changes anything.
+    expect(calls).toHaveLength(1);
+    expect(calls[0].join(" ")).not.toMatch(/mutation|-X|--method/);
   });
 });
 
