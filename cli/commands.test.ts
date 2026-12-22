@@ -713,6 +713,59 @@ describe("/reply", () => {
     ]);
   });
 
+  it("shows Anthropic once in /cost after a turn and a /reply", async () => {
+    const session = new Session({ provider: providers.anthropic });
+    await session.send("Hi", { text() {} });
+    await runPipelineReply(
+      "Can I refund $250?",
+      session,
+      vi.fn(),
+      async () => reply,
+    );
+
+    // The one turn's 1000 and 100, and the reply's 3000 and 300 on top.
+    expect(runCommand("/cost", session, providers).output).toBe(
+      "1 turn: 4000 input tokens, 400 output tokens, $0.0248",
+    );
+  });
+
+  it("adds a /reply to Anthropic's line, beside a provider that also answered", async () => {
+    const free = {
+      ...fakeProvider("Free", ["local"]),
+      models: [{ id: "local", price: { input: 0, output: 0 } }],
+    };
+    const session = new Session({ provider: providers.anthropic });
+    await session.send("Hi", { text() {} });
+    session.use(free);
+    await session.send("Hi again", { text() {} });
+    await runPipelineReply(
+      "Can I refund $250?",
+      session,
+      vi.fn(),
+      async () => reply,
+    );
+
+    expect(runCommand("/cost", session, providers).output).toBe(
+      [
+        "2 turns: 5000 input tokens, 500 output tokens, $0.0248",
+        "  Anthropic: 1 turn: 4000 input tokens, 400 output tokens, $0.0248",
+        "  Free: 1 turn: 1000 input tokens, 100 output tokens, $0.0000",
+      ].join("\n"),
+    );
+  });
+
+  it("counts a /reply under Anthropic whatever provider the session is on", async () => {
+    const session = new Session({ provider: providers.other });
+    await runPipelineReply(
+      "Can I refund $250?",
+      session,
+      vi.fn(),
+      async () => reply,
+    );
+
+    expect(session.providers()).toEqual(["Anthropic"]);
+  });
+
   it("shows a handoff, a block and a tool call on one line each, and how the reply ended", () => {
     const time = "2026-12-14T18:56:14.010Z";
 

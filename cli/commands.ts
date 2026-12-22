@@ -17,6 +17,7 @@ import {
 } from "../src/lib/investigate.ts";
 
 import {
+  anthropic,
   efforts,
   maxRounds,
   maxTemperature,
@@ -433,7 +434,7 @@ export async function runPipelineReply(
       session.record(
         model,
         { inputTokens, outputTokens },
-        "anthropic",
+        anthropic().name,
         dollars,
       );
     }
