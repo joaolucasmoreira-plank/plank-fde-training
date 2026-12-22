@@ -2,17 +2,27 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
 import { ChatMarkdown } from "./markdown";
+import { PlainMarkdown } from "./plain-markdown";
 import { PolicyBody } from "./policy-body";
 
-const render = (text: string) =>
-  renderToStaticMarkup(<ChatMarkdown text={text} />);
+describe.each([
+  ["ChatMarkdown", ChatMarkdown],
+  ["PlainMarkdown", PlainMarkdown],
+])("%s", (name, Component) => {
+  const render = (text: string) =>
+    renderToStaticMarkup(<Component text={text} />);
+  const highlights = name === "ChatMarkdown";
 
-describe("ChatMarkdown", () => {
   it("highlights fenced code and gives it a Copy button", () => {
     const markup = render("```ts\nconst answer = 42;\n```");
 
-    expect(markup).toContain('class="hljs language-ts"');
-    expect(markup).toContain('<span class="hljs-keyword">const</span>');
+    if (highlights) {
+      expect(markup).toContain('class="hljs language-ts"');
+      expect(markup).toContain('<span class="hljs-keyword">const</span>');
+    } else {
+      expect(markup).not.toContain("hljs");
+      expect(markup).toContain("const answer = 42;");
+    }
     expect(markup).toContain(">Copy</button>");
   });
 
