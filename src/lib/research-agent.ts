@@ -38,7 +38,11 @@ export type Notebook = {
   read: Set<string>;
   findings: Finding[];
   report?: string;
-  /** Every tool call, in the order they finished, the failed ones included. */
+  /**
+   * The calls that reached a tool, in the order they finished, the failed
+   * ones included. A call the framework refuses itself, such as one to a
+   * tool that doesn't exist, never gets here: its adapter adds it.
+   */
   toolCalls: ToolCall[];
 };
 
@@ -153,7 +157,7 @@ export function researchTools(notebook: Notebook): Tool[] {
     }),
   ];
 
-  // Logged here, so every framework's calls are counted the same way.
+  // Logged here, so a call that reaches a tool counts the same in every framework.
   return tools.map((definition) => ({
     ...definition,
     run: async (input, context) => {
