@@ -166,6 +166,28 @@ export async function writeAccess(query: Query): Promise<string[]> {
   return [...reasons, ...objects.map(({ reason }) => String(reason))];
 }
 
+/**
+ * What the role `query` runs as can read of what people told WorkBot: one
+ * sentence for each of `memories` and `memory_resets` it can select from, in
+ * any column. Counts every role it is a member of, even one it doesn't
+ * inherit from, since it could switch to it. Empty when it can read neither,
+ * or when the tables don't exist.
+ */
+export async function memoryAccess(query: Query): Promise<string[]> {
+  const rows = await query(
+    `select format('It can read public.%s.', t.name) as reason
+     from (values ('memories'), ('memory_resets')) as t(name)
+     where to_regclass('public.' || t.name) is not null
+       and exists (
+         select from pg_roles r
+         where pg_has_role(current_user, r.oid, 'member')
+           and has_any_column_privilege(r.oid,
+             to_regclass('public.' || t.name), 'select'))
+     order by t.name`,
+  );
+  return rows.map(({ reason }) => String(reason));
+}
+
 /** Quotes a name for use as an SQL identifier. */
 function identifier(name: string): string {
   return `"${name.replaceAll('"', '""')}"`;
