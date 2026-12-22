@@ -88,7 +88,7 @@ export function commentOf(review, head) {
       : `${review.trim()}\n\n**Verdict: ${verdict}**`;
 }
 
-/** The line a session ends its commits and pull requests with. */
+/** The line a cloud session ends its pull request with. */
 const generated = /^[\W_]*generated (with|by)\b[\W_]*claude\b/i;
 
 /**
@@ -118,13 +118,13 @@ export function withoutAttribution(body) {
  * @param {number} pull
  */
 export function squashOf(message, pull) {
-  const [subject, ...body] = message
-    .split("\n")
-    .filter(
-      (line) =>
-        !generated.test(line) &&
-        !/^\s*(co-authored-by|claude-session):/i.test(line),
-    );
+  const [subject, ...body] = message.split("\n").filter(
+    (line) =>
+      // Broader than `generated`: here a line too many costs little.
+      !/^(\s*(co-authored-by|claude-session):|[\W_]*generated (with|by)\b.*claude)/i.test(
+        line,
+      ),
+  );
   return { title: `${subject} (#${pull})`, body: body.join("\n").trim() };
 }
 
@@ -529,7 +529,7 @@ export function report(rows, briefs) {
           `Reverted: ${reverts} of ${merges} merges (${Math.round((reverts / merges) * 100)}%)`,
         ]
       : []),
-    `Had a fix session: ${rows.filter(({ entry }) => entry?.fix).length}`,
+    `Had a fix session: ${rows.filter(({ entry }) => entry?.fix?.pid).length}`,
     `Closed, queued or still going: ${other}`,
     `For a person: ${people.length}`,
     ...people.map(
