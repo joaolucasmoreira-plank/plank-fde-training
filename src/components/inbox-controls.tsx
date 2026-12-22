@@ -17,7 +17,10 @@ export const refreshEvery = 2000;
  * A new `active` value, such as the time of another send, starts again.
  * Answers whether it is still refreshing.
  */
-function useRefreshing(active: boolean | number | undefined, forMs?: number) {
+function useRefreshing(
+  active: boolean | number | string | undefined,
+  forMs?: number,
+) {
   const router = useRouter();
   const [stoppedFor, setStoppedFor] = useState<typeof active>();
   useEffect(() => {
@@ -41,8 +44,10 @@ function useRefreshing(active: boolean | number | undefined, forMs?: number) {
 /**
  * Refreshes the page while a document is still being read, for up to 5
  * minutes, so a run that never finishes doesn't keep the page polling.
+ * `running` is the running items' ids and statuses, empty when none runs: a
+ * new one, or an item moving to another status, starts the 5 minutes again.
  */
-export function InboxRefresh({ running }: { running: boolean }) {
+export function InboxRefresh({ running }: { running: string }) {
   useRefreshing(running, 5 * 60_000);
   return null;
 }
