@@ -79,6 +79,30 @@ describe("ChatMarkdown", () => {
     expect(markup).toContain("(https://evil.example/?q=secret)");
   });
 
+  it("shows the real host whole, whatever stands before or after it", () => {
+    const host = `${"long-name.".repeat(8)}evil.example`;
+    const user = `trusted.example${"a".repeat(80)}`;
+    const markup = render(
+      `[the policy](https://${user}@${host}/?q=${"s".repeat(80)})`,
+    );
+
+    expect(markup).toContain(`(https://${host}/?q=sss`);
+    expect(markup).toContain("s…)");
+    expect(markup).not.toContain("(https://trusted.example");
+  });
+
+  it("shows the host of an address written out with a user name", () => {
+    const address = "https://trusted.example@evil.example/";
+
+    expect(render(`[${address}](${address})`)).toContain("(evil.example)");
+  });
+
+  it("shows the address of a link with no host and a query", () => {
+    expect(render("[mail](mailto:a@evil.example?subject=hi)")).toContain(
+      "(mailto:a@evil.example?subject=hi)",
+    );
+  });
+
   it("adds no host to a link to WorkBot's own pages", () => {
     expect(render("[policies](/policies)")).not.toContain("(");
   });

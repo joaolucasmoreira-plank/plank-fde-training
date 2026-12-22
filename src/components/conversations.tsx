@@ -18,6 +18,7 @@ import {
   getConversations,
   getServerConversations,
   isBehind,
+  lastSignOut,
   saveConversation,
   subscribe,
   upsertConversation,
@@ -27,9 +28,16 @@ import {
 /**
  * The chat with the person's saved conversations beside it: a sidebar on
  * wider screens, a select and a New chat button on a phone. The page opens on
- * a new, empty conversation, which is saved once its first reply ends.
+ * a new, empty conversation, which is saved once its first reply ends. A
+ * sign-out, in this tab or another, starts it afresh: a chat still in memory
+ * would otherwise save again what the sign-out cleared.
  */
 export function Conversations({ owner }: { owner: string }) {
+  const signOut = useSyncExternalStore(subscribe, lastSignOut, () => null);
+  return <OpenConversations key={signOut} owner={owner} />;
+}
+
+function OpenConversations({ owner }: { owner: string }) {
   // Keep the new id out of the prerendered page: the build would otherwise
   // bake one id into the HTML that every visitor shares.
   use(io());

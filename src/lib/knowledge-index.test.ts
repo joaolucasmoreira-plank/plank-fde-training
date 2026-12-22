@@ -280,29 +280,36 @@ describe("indexKnowledge", () => {
     },
   );
 
-  it("changes and deletes no row when onlyMissing races a stored document", async () => {
-    const bigger = {
-      ...vpn,
-      body: `${vpn.body}\n## Another section\n\nMore words here.\n`,
-    };
-    const state = () =>
-      query(
-        `select path, position, title, heading, text, hash, embedding is not null as embedded
+  it.each([
+    ["longer", 4],
+    ["shorter", 3],
+  ])(
+    "changes, adds and deletes no row when onlyMissing races a %s stored version",
+    async (which, count) => {
+      const bigger = {
+        ...vpn,
+        body: `${vpn.body}\n## Another section\n\nMore words here.\n`,
+      };
+      const [stored, late] = which === "longer" ? [bigger, vpn] : [vpn, bigger];
+      const state = () =>
+        query(
+          `select path, position, title, heading, text, hash, embedding is not null as embedded
          from chunks order by path, position`,
-      );
-    let before: unknown[] = [];
-    const embedder = wordsEmbedder();
-    const embed = wordsEmbedder().embed;
-    // The write lands between the first search's read and its write.
-    embedder.embed.mockImplementation(async (texts, kind) => {
-      await indexKnowledge(wordsEmbedder(), { documents: [bigger] });
-      before = await state();
-      return embed(texts, kind);
-    });
-    await indexKnowledge(embedder, { documents: [vpn], onlyMissing: true });
-    expect(before).toHaveLength(4);
-    expect(await state()).toEqual(before);
-  });
+        );
+      let before: unknown[] = [];
+      const embedder = wordsEmbedder();
+      const embed = wordsEmbedder().embed;
+      // The write lands between the first search's read and its write.
+      embedder.embed.mockImplementation(async (texts, kind) => {
+        await indexKnowledge(wordsEmbedder(), { documents: [stored] });
+        before = await state();
+        return embed(texts, kind);
+      });
+      await indexKnowledge(embedder, { documents: [late], onlyMissing: true });
+      expect(before).toHaveLength(count);
+      expect(await state()).toEqual(before);
+    },
+  );
 
   it("keeps the same number of rows when two runs overlap", async () => {
     await Promise.all([

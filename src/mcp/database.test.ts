@@ -377,6 +377,17 @@ describe("what an answer holds", () => {
 
     expect(answer.truncated).toBe(true);
     expect(answer.message).toMatch(/cut/i);
-    expect(JSON.stringify(answer).length).toBeLessThan(MAX_ANSWER + 1_000);
+    expect(JSON.stringify(answer, null, 2).length).toBeLessThanOrEqual(
+      MAX_ANSWER,
+    );
+  });
+
+  it("keeps a cut answer full of quotes within the size, and still useful", async () => {
+    const answer = await answerWith([{ text: '"\\'.repeat(MAX_ANSWER) }]);
+
+    expect(answer.truncated).toBe(true);
+    const { length } = JSON.stringify(answer, null, 2);
+    expect(length).toBeLessThanOrEqual(MAX_ANSWER);
+    expect(length).toBeGreaterThan(MAX_ANSWER * 0.8);
   });
 });

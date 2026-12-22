@@ -11,7 +11,8 @@ function domProps<P extends ExtraProps>(props: P): Omit<P, "node"> {
   return rest;
 }
 
-const longestAddress = 60;
+/** The most characters shown of what follows an address's host. */
+const longestRest = 60;
 
 /**
  * Stands in for WorkBot's own origin, so a relative link resolves as the
@@ -19,7 +20,11 @@ const longestAddress = 60;
  */
 const ownOrigin = "https://workbot.invalid";
 
-/** What to show beside a link: its host, or its address when it has more. */
+/**
+ * What to show beside a link: its host, or its address when it has more. The
+ * host always shows whole, and a user name before it, which can pass for
+ * one, never does.
+ */
 function destination(href: string | undefined, text: string): string | null {
   if (!href) return null;
   let url: URL;
@@ -29,12 +34,13 @@ function destination(href: string | undefined, text: string): string | null {
     return null; // an address the browser can't resolve leads nowhere
   }
   if (url.origin === ownOrigin) return null; // a link to WorkBot's own pages
-  if (text === href || text === url.href) return null;
+  if ((text === href || text === url.href) && !url.username) return null;
   if (!url.search && !url.hash) return url.host;
-  const whole = url.href;
-  return whole.length > longestAddress
-    ? `${whole.slice(0, longestAddress)}…`
-    : whole;
+  const site = url.host ? `${url.protocol}//${url.host}` : url.protocol;
+  const rest = `${url.pathname}${url.search}${url.hash}`;
+  return rest.length > longestRest
+    ? `${site}${rest.slice(0, longestRest)}…`
+    : `${site}${rest}`;
 }
 
 function Link({ children, href, ...props }: ComponentProps<"a">) {

@@ -22,12 +22,39 @@ export function storageKey(owner: string): string {
   return `workbot:conversations:${owner.toLowerCase()}`;
 }
 
+const signOutKey = "workbot:signed-out";
+
+/**
+ * Marks the latest sign-out in this browser, in any tab. A reply asked for
+ * before it changed must not be saved: the conversations were cleared since.
+ */
+export function lastSignOut(): string | null {
+  try {
+    return localStorage.getItem(signOutKey);
+  } catch {
+    return null;
+  }
+}
+
 /** Removes one person's conversations from this browser. Never throws. */
 export function clearConversations(owner: string): void {
+  const marked = markSignOut();
   try {
     localStorage.removeItem(storageKey(owner));
   } catch {
     // Storage is blocked: there is nothing to clear, and signing out goes on.
+  }
+  // Full storage has room for the mark once the conversations are gone.
+  if (!marked) markSignOut();
+  for (const listener of listeners) listener();
+}
+
+function markSignOut(): boolean {
+  try {
+    localStorage.setItem(signOutKey, crypto.randomUUID());
+    return true;
+  } catch {
+    return false;
   }
 }
 
@@ -157,13 +184,18 @@ function read(owner: string): string | null {
 const listeners = new Set<() => void>();
 
 /**
- * Calls `listener` when a list changes, in this tab or another one. Returns
- * the function that stops it, as useSyncExternalStore expects.
+ * Calls `listener` when a list changes or someone signs out, in this tab or
+ * another one. Returns the function that stops it, as useSyncExternalStore
+ * expects.
  */
 export function subscribe(listener: () => void): () => void {
   listeners.add(listener);
   const fromOtherTab = (event: StorageEvent) => {
-    if (event.key === null || event.key.startsWith("workbot:conversations:"))
+    if (
+      event.key === null ||
+      event.key === signOutKey ||
+      event.key.startsWith("workbot:conversations:")
+    )
       listener();
   };
   if (typeof window !== "undefined")
@@ -266,7 +298,8 @@ export function withUnsaved(
 /**
  * Whether a chat kept from earlier in this visit is behind the newest copy of
  * its conversation in the list, as when another tab went on with it. A chat
- * whose reply couldn't be stored isn't: the list holds that reply too.
+ * whose reply couldn't be stored isn't: the list holds that reply too. Nor is
+ * one that holds all of the copy and more, such as a question that failed.
  */
 export function isBehind(
   list: readonly Conversation[],
@@ -274,7 +307,10 @@ export function isBehind(
   held: readonly UIMessage[],
 ): boolean {
   const newest = list.find((conversation) => conversation.id === id);
-  return newest !== undefined && differs(newest.messages, held);
+  return (
+    newest !== undefined &&
+    differs(newest.messages, held.slice(0, newest.messages.length))
+  );
 }
 
 /**

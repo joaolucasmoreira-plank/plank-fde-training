@@ -77,19 +77,28 @@ function stringify(value: unknown): string {
   );
 }
 
-// An answer over MAX_ANSWER is cut and wrapped, so it stays valid JSON.
+// An answer over MAX_ANSWER is cut and wrapped, so it stays valid JSON. The
+// wrapping escapes the text again, so the cut leaves room for that too.
 function toJson(value: unknown): string {
   const text = stringify(value);
   if (text.length <= MAX_ANSWER) return text;
-  return JSON.stringify(
-    {
-      truncated: true,
-      message: `The answer was ${text.length} characters, over the ${MAX_ANSWER} limit, so it was cut. Select fewer columns or rows, or aggregate.`,
-      start: text.slice(0, MAX_ANSWER),
-    },
-    null,
-    2,
-  );
+  const wrap = (length: number) =>
+    JSON.stringify(
+      {
+        truncated: true,
+        message: `The answer was ${text.length} characters, over the ${MAX_ANSWER} limit, so it was cut. Select fewer columns or rows, or aggregate.`,
+        start: text.slice(0, length),
+      },
+      null,
+      2,
+    );
+  let length = MAX_ANSWER;
+  let answer = wrap(length);
+  while (answer.length > MAX_ANSWER) {
+    length = Math.floor((length * MAX_ANSWER) / answer.length) - 1;
+    answer = wrap(length);
+  }
+  return answer;
 }
 
 function result(value: unknown) {

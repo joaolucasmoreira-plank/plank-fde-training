@@ -5,7 +5,11 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { Conversations } from "@/components/conversations";
-import { type Conversation, storageKey } from "@/lib/conversations";
+import {
+  clearConversations,
+  type Conversation,
+  storageKey,
+} from "@/lib/conversations";
 
 // `use(io())` waits on this; a fulfilled thenable doesn't suspend.
 vi.mock("next/cache", () => ({
@@ -190,5 +194,56 @@ describe("Conversations in step with another tab", () => {
     expect(host.textContent).toContain("Streaming question");
     expect(host.textContent).toContain("Third answer");
     expect(host.textContent).not.toContain("Second answer");
+  });
+
+  it("keeps a question that failed when another tab saves another chat", async () => {
+    fetch.mockRejectedValueOnce(new Error("offline"));
+    await type("Lost question");
+    await send();
+    await settle();
+
+    await otherTabSaves([
+      { ...conversation(newer, 5), id: "c2", title: "Other" },
+      conversation(older, 1),
+    ]);
+    expect(host.textContent).toContain("Lost question");
+  });
+
+  it("doesn't save a reply that ends after a sign-out, but saves the next", async () => {
+    let end = () => {};
+    fetch.mockResolvedValueOnce(
+      new Response(
+        new ReadableStream({
+          start(controller) {
+            const encoder = new TextEncoder();
+            for (const chunk of reply.slice(0, 3))
+              controller.enqueue(encoder.encode(chunk));
+            end = () => {
+              for (const chunk of reply.slice(3))
+                controller.enqueue(encoder.encode(chunk));
+              controller.close();
+            };
+          },
+        }),
+        { headers: { "content-type": "text/event-stream" } },
+      ),
+    );
+    await type("Private question");
+    await send();
+    await settle();
+
+    await act(async () => clearConversations(owner));
+    expect(host.textContent).not.toContain("Private question");
+    end();
+    await settle();
+    expect(localStorage.getItem(storageKey(owner))).toBeNull();
+
+    fetch.mockResolvedValueOnce(sse(reply));
+    await type("Next question");
+    await send();
+    await settle();
+    expect(stored()).toHaveLength(1);
+    expect(stored()[0]!.messages).toHaveLength(2);
+    expect(JSON.stringify(stored())).not.toContain("Private question");
   });
 });
