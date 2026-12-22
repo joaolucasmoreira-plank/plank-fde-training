@@ -64,6 +64,8 @@ An agent here is a model that chooses its next step, or a chain of model calls t
 
 Each pattern has the fewest moving parts its task allows. A chat question needs an unknown number of lookups, so one loop is enough. An investigation reads many pages, so specialists read them and the analyst sees only the findings. A web page with no API can only be seen, one screenshot at a time. The research chain's steps never change, so code orders them. A customer reply needs a second reader, so an editor may send it back twice, and code, not the prompt, refuses a reply without citations or approval.
 
+**One research agent for three frameworks** is defined in `src/lib/research-agent.ts`, and nothing runs it yet. It is there to compare LangGraph.js, the Claude Agent SDK and the OpenAI Agents SDK, so everything but the framework is shared: Haiku, one prompt, 12 model calls at most, 4 tools, 5 questions with the documents that answer them, and one result. Its tools are `search`, which matches words only, `read_url`, which reads only `knowledge://section/slug` addresses, `save_finding`, which refuses a source the run didn't read, and `write_report`. They write to a notebook made for each run, which also logs every call that reaches a tool; a call the framework refuses itself, such as one to a tool that doesn't exist, is for that framework's code to add. Each model call is priced on its own, and a model with no listed price is refused.
+
 Everything else is **fixed model calls** that choose no tools, on Haiku. Intake, document classification, extraction and memory take one call each, with a schema. A voice turn takes up to two, a recording one per 8 frames plus one to merge them, and a conversation summary is one call for plain text. Generated dashboards use `CHAT_MODEL`.
 
 **Prices** per million tokens, from `src/lib/models.ts`:
@@ -209,6 +211,7 @@ flowchart TB
         Intake["intake.ts → team, priority, title"]
         Investigate["investigate.ts<br/>research analyst + specialists"]
         Research["research.ts · web.ts · scrape.ts"]
+        ResearchAgent["research-agent.ts<br/>one agent for 3 frameworks, not run yet"]
         Docs["documents.ts: ingest<br/>extract.ts · document-model.ts<br/>classify → fittingKind → toRequest"]
         Video["video.ts: ffmpeg frames → notes → timeline"]
         Voice["voice-model.ts (reducer) · voice.ts<br/>recorder.ts (client)"]
@@ -258,6 +261,7 @@ flowchart TB
   Actions --> RateLimit
 
   RChat --> Chat --> Tools --> Knowledge
+  ResearchAgent --> Knowledge
   Chat --> Providers
   RIntake --> Intake
   RReq --> Neon
