@@ -394,6 +394,80 @@ describe("saveDocument", () => {
     expect(saved.data).toEqual(document.data);
   });
 
+  it("files an inbox item once, and returns the first request the second time", async () => {
+    const [{ id: itemId }] = await query<{ id: string }>(
+      `insert into inbox (name, uploader, media_type, file)
+       values ('a.pdf', 'ana@example.com', 'application/pdf', ''::bytea)
+       returning id`,
+    );
+    const save = () =>
+      saveDocument(
+        { title: "Pay Acme", details: "Pay it." },
+        {
+          kind: "email",
+          data: email,
+          name: "x.pdf",
+          confidence: {},
+          review: [],
+        },
+        { itemId },
+      );
+
+    const first = await save();
+    const second = await save();
+
+    expect(first.created).toBe(true);
+    expect(second.created).toBe(false);
+    expect(second.request).toEqual(first.request);
+    expect(second.document).toEqual(first.document);
+    expect(await query("select id from requests")).toHaveLength(1);
+    expect(await query("select id from documents")).toHaveLength(1);
+  });
+
+  it("files an item again once its request was deleted", async () => {
+    const [{ id: itemId }] = await query<{ id: string }>(
+      `insert into inbox (name, uploader, media_type, file)
+       values ('a.pdf', 'ana@example.com', 'application/pdf', ''::bytea)
+       returning id`,
+    );
+    const save = () =>
+      saveDocument(
+        { title: "Pay Acme", details: "Pay it." },
+        {
+          kind: "email",
+          data: email,
+          name: "x.pdf",
+          confidence: {},
+          review: [],
+        },
+        { itemId },
+      );
+    const first = await save();
+    await query("delete from requests where id = $1", [first.request.id]);
+
+    const again = await save();
+
+    expect(again.created).toBe(true);
+    expect(again.request.id).not.toBe(first.request.id);
+  });
+
+  it("files documents with no item as often as they come", async () => {
+    const save = () =>
+      saveDocument(
+        { title: "Pay Acme", details: "Pay it." },
+        {
+          kind: "email",
+          data: email,
+          name: "x.pdf",
+          confidence: {},
+          review: [],
+        },
+      );
+    await save();
+    await save();
+    expect(await query("select id from requests")).toHaveLength(2);
+  });
+
   it("is deleted with its request", async () => {
     const { request } = await ingest(
       { kind: "text", text: "Invoice" },

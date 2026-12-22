@@ -159,6 +159,12 @@ export const schema: readonly string[] = [
   )`,
   `create index if not exists documents_request_id_created_at_idx
     on documents (request_id, created_at, seq)`,
+  // The inbox item a document was filed from, so two overlapping attempts to
+  // file one item can't both succeed: the index refuses the second. No foreign
+  // key, since tests empty `inbox` on its own. Null for other documents.
+  `alter table documents add column if not exists item_id uuid`,
+  `create unique index if not exists documents_item_id_idx
+    on documents (item_id)`,
   // Documents waiting to be filed by the document-approval workflow
   // (src/inngest/document-approval.ts), with the uploaded file itself. Each
   // step writes its outcome here, so pages read an item's status from the

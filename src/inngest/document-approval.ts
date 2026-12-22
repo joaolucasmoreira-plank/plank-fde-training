@@ -196,7 +196,7 @@ export const documentApproval = inngest.createFunction(
             .join("; ")}`,
         );
       }
-      const { request } = await saveDocument(
+      const { request, created } = await saveDocument(
         toRequest(record.data),
         {
           ...record.data,
@@ -206,10 +206,13 @@ export const documentApproval = inngest.createFunction(
         },
         { itemId },
       );
-      trackAs(itemId, "request_submitted", {
-        ...requestProperties(request),
-        channel: "inbox",
-      });
+      // An overlapping attempt filed it first: it counts the event.
+      if (created) {
+        trackAs(itemId, "request_submitted", {
+          ...requestProperties(request),
+          channel: "inbox",
+        });
+      }
       const { id, title, team } = request;
       return { id, title, team };
     });
