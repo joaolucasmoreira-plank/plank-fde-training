@@ -1,4 +1,5 @@
 // Calls the real Anthropic API: run with `pnpm test:live`, never `pnpm test`.
+import { MemorySaver } from "@langchain/langgraph";
 import { expect, it } from "vitest";
 
 import { agentModel } from "./investigate";
@@ -9,11 +10,23 @@ import {
   type ResearchResult,
 } from "./research-agent";
 import { researchOnClaude } from "./research-claude";
+import { researchOnLangGraph } from "./research-langgraph";
 import { researchOnOpenAI } from "./research-openai";
 
-const question = questionOn("parent");
+const topic = "parent";
+const question = questionOn(topic);
 
 const runs: [string, () => Promise<ResearchResult>][] = [
+  [
+    "LangGraph.js",
+    () =>
+      researchOnLangGraph({
+        topic,
+        thread: "live",
+        model: agentModel(researchModel),
+        saver: new MemorySaver(),
+      }),
+  ],
   ["the Claude Agent SDK", () => researchOnClaude(question)],
   [
     "the OpenAI Agents SDK",
