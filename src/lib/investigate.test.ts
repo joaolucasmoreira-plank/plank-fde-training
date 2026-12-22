@@ -48,10 +48,7 @@ function reply(...content: Part[]): Generate {
   return withTokens(tokens(), ...content);
 }
 
-function withTokens(
-  usage: ReturnType<typeof tokens>,
-  ...content: Part[]
-): Generate {
+function withTokens(usage: Generate["usage"], ...content: Part[]): Generate {
   return {
     content,
     finishReason: {
@@ -295,6 +292,50 @@ describe("investigate", () => {
       "claude-haiku-5-5 100/20",
       "claude-sonnet-5-5 1000/100",
     ]);
+  });
+
+  it("prices cache reads and writes in an investigation's dollars, by agent and in total", async () => {
+    const cachedTokens = (read: number, write: number) => ({
+      inputTokens: {
+        total: 1000,
+        noCache: 1000 - read - write,
+        cacheRead: read,
+        cacheWrite: write,
+      },
+      outputTokens: { total: 100, text: 100, reasoning: undefined },
+    });
+    const lead = analyst(
+      withTokens(
+        cachedTokens(0, 900),
+        call("a1", "ask_knowledge_base", { request: "The limit?" }),
+      ),
+      withTokens(
+        cachedTokens(800, 100),
+        call("a2", "write_report", { report }),
+      ),
+    );
+    const small = specialists({ knowledge: knowledgeRun });
+    const spends: unknown[] = [];
+
+    const result = await investigate(
+      question,
+      { analyst: lead, specialist: small },
+      { ...noWeb, onSpend: (_, used) => spends.push(used) },
+    );
+
+    // Sonnet: $2 in, $10 out, reads at a twentieth, writes at 1.25 times.
+    const first = (100 + 900 * 1.25) * 2e-6 + 100 * 1e-5;
+    const second = (100 + 800 * 0.05 + 100 * 1.25) * 2e-6 + 100 * 1e-5;
+    expect(result.costs.analyst.dollars).toBeCloseTo(first + second, 10);
+    expect(result.costs.analyst.inputTokens).toBe(2000);
+    expect(result.total.dollars).toBeCloseTo(
+      first + second + result.costs.knowledge.dollars,
+      10,
+    );
+    expect(spends[0]).toMatchObject({
+      cacheReadTokens: 0,
+      cacheWriteTokens: 900,
+    });
   });
 
   it("gives a specialist the question, the analyst's request and the findings known so far", async () => {

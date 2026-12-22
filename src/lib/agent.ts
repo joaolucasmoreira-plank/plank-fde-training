@@ -16,6 +16,7 @@ import {
   type JSONSchema7,
   type LanguageModel,
   type ModelMessage,
+  type SystemModelMessage,
   type ToolSet,
 } from "ai";
 import { z } from "zod";
@@ -52,7 +53,12 @@ export type AgentEvents = {
    * Each model call's tokens, as soon as it answers, so a caller can price
    * every call on its own, even when a later one fails.
    */
-  spend?(usage: { inputTokens: number; outputTokens: number }): void;
+  spend?(usage: {
+    inputTokens: number;
+    outputTokens: number;
+    cacheReadTokens: number;
+    cacheWriteTokens: number;
+  }): void;
 };
 
 /**
@@ -198,8 +204,8 @@ export async function runAgent({
     try {
       step = await generateText({
         model,
-        system,
-        messages,
+        system: cacheMark(system),
+        messages: withLastMarked(messages),
         tools: toolSet,
         maxOutputTokens: Math.min(budget, stepOutputTokens),
         abortSignal: outOfTimeSignal,
@@ -213,6 +219,8 @@ export async function runAgent({
     const used = {
       inputTokens: step.usage.inputTokens ?? 0,
       outputTokens: step.usage.outputTokens ?? 0,
+      cacheReadTokens: step.usage.inputTokenDetails?.cacheReadTokens ?? 0,
+      cacheWriteTokens: step.usage.inputTokenDetails?.cacheWriteTokens ?? 0,
     };
     usage.inputTokens += used.inputTokens;
     usage.outputTokens += used.outputTokens;
@@ -341,16 +349,39 @@ function tokensIn(text: string): number {
 /**
  * How many tokens a call may write with the dollars left, after paying for
  * the tokens it reads: 0 when it can't pay for those, no cap on a free model.
+ * Every token it reads is priced as a cache write, the highest price: the
+ * last answer's cache reads say nothing about what the next call will find.
  */
 function outputBudget(model: Model, input: number, dollars: number): number {
+  const read = requestCost(model, {
+    inputTokens: input,
+    outputTokens: 0,
+    cacheWriteTokens: input,
+  });
+  const left = dollars - read;
+  if (left <= 0) return 0;
   const price =
     model.longPrompt !== undefined && input > model.longPrompt.over
       ? model.longPrompt.price
       : model.price;
-  const left = dollars - (input * price.input) / 1_000_000;
-  if (left <= 0) return 0;
   if (price.output === 0) return Number.POSITIVE_INFINITY;
   return Math.floor((left * 1_000_000) / price.output);
+}
+
+const ephemeral = { anthropic: { cacheControl: { type: "ephemeral" } } };
+
+/** The system prompt marked for Anthropic's cache, which also covers the tools before it. */
+function cacheMark(text: string): SystemModelMessage {
+  return { role: "system", content: text, providerOptions: ephemeral };
+}
+
+/** A copy of the conversation with only its latest message marked, so the run's own messages stay unmarked. */
+function withLastMarked(messages: ModelMessage[]): ModelMessage[] {
+  return messages.map((message, index) =>
+    index === messages.length - 1
+      ? { ...message, providerOptions: ephemeral }
+      : message,
+  );
 }
 
 /** A reply without its tool calls, or nothing when that leaves it empty. */

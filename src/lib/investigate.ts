@@ -29,7 +29,7 @@ import { config } from "./config.ts";
 import type { Embedder } from "./embeddings.ts";
 import { knowledgeTools } from "./knowledge-tools.ts";
 import { listDocuments, type DocumentListing } from "./knowledge.ts";
-import { anthropicModels, findModel } from "./models.ts";
+import { anthropicModels, findModel, requestCost } from "./models.ts";
 import { costOf } from "./providers.ts";
 import { tool, type Tool } from "./tool.ts";
 import { linksIn, readUrl, sameLink, webSearch } from "./tools.ts";
@@ -172,10 +172,7 @@ export type InvestigateOptions = {
   /** Each log entry, as it happens. */
   on?: (entry: Entry) => void;
   /** Each model call's tokens, with the model that made it, as soon as it answers. */
-  onSpend?: (
-    model: string,
-    usage: { inputTokens: number; outputTokens: number },
-  ) => void;
+  onSpend?: (model: string, usage: Spent) => void;
   /** The analyst's limits; investigationLimits for any left out. */
   limits?: Partial<AgentLimits>;
   /**
@@ -222,6 +219,14 @@ const none = (): Usage => ({
 });
 
 /** A browse_site run that threw and can't, or couldn't, be retried. */
+/** One model call's tokens: the whole prompt, what it wrote, and the part of the prompt the cache read or wrote. */
+type Spent = {
+  inputTokens: number;
+  outputTokens: number;
+  cacheReadTokens?: number;
+  cacheWriteTokens?: number;
+};
+
 type Failed = { outcome: "failed"; result: string };
 
 const reason = (error: unknown) =>
@@ -246,11 +251,7 @@ type Team = {
   record(entry: Unstamped): void;
   /** The specialists running now, each with what ends its log if it's cut off. */
   running: Set<(outcome: Stopped | "failed", steps?: number) => void>;
-  spend(
-    agent: AgentName,
-    model: Model,
-    used: { inputTokens: number; outputTokens: number },
-  ): void;
+  spend(agent: AgentName, model: Model, used: Spent): void;
 };
 
 /**
@@ -307,7 +308,7 @@ export async function investigate(
       // cost, though no longer in the run's.
       onSpend?.(model.modelId, used);
       if (ended) return;
-      const dollars = costOf(model.modelId, used);
+      const dollars = requestCost(findModel(model.modelId)!, used);
       const cost = costs[agent];
       cost.inputTokens += used.inputTokens;
       cost.outputTokens += used.outputTokens;
