@@ -444,6 +444,28 @@ describe("Session", () => {
     expect(cost.dollars).toBeCloseTo(0.0165, 10);
   });
 
+  it("prices cache reads and writes at their own rates, inside the whole prompt", async () => {
+    const { provider } = fakeProvider(["Hi."], {
+      inputTokens: 550,
+      outputTokens: 20,
+      cacheReadTokens: 400,
+      cacheWriteTokens: 50,
+    });
+    provider.models = [
+      { id: "cached", price: { input: 10, output: 50 }, cacheRead: 1 / 10 },
+    ];
+    const session = new Session({ provider });
+
+    await session.send("Hi", { text() {} });
+
+    // 100 new × $10, 400 read × $1, 50 written × $12.50, 20 out × $50 per million
+    // = 1000 + 400 + 625 + 1000 = $0.003025
+    const cost = session.cost();
+    expect(cost.inputTokens).toBe(550);
+    expect(cost.outputTokens).toBe(20);
+    expect(cost.dollars).toBeCloseTo(0.003025, 10);
+  });
+
   it("prices a turn whose prompt is over the model's long-prompt threshold at the higher price", async () => {
     const provider = longPromptProvider([
       { inputTokens: 100_000, outputTokens: 1000 },

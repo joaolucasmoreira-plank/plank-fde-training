@@ -21,7 +21,7 @@ type Block = { text: string[] } | { id: string; name: string; json: string[] };
 
 type ReplyOptions = {
   stopReason?: Anthropic.StopReason;
-  usage?: { input: number; output: number };
+  usage?: { input: number; output: number; read?: number; write?: number };
 };
 
 // The events of one streamed reply, as the Messages API sends them. The usage
@@ -107,8 +107,8 @@ function messageEvents(
       usage: {
         input_tokens: usage.input,
         output_tokens: usage.output,
-        cache_creation_input_tokens: null,
-        cache_read_input_tokens: null,
+        cache_creation_input_tokens: usage.write ?? null,
+        cache_read_input_tokens: usage.read ?? null,
         output_tokens_details: null,
         server_tool_use: null,
       },
@@ -281,7 +281,14 @@ describe("anthropic", () => {
     );
 
     expect(reply).toEqual({
-      usage: [{ inputTokens: 25, outputTokens: 12 }],
+      usage: [
+        {
+          inputTokens: 25,
+          outputTokens: 12,
+          cacheReadTokens: 0,
+          cacheWriteTokens: 0,
+        },
+      ],
       stop: "done",
     });
   });
@@ -318,6 +325,8 @@ describe("anthropic", () => {
     expect(usage).toHaveBeenCalledExactlyOnceWith({
       inputTokens: 25,
       outputTokens: 1,
+      cacheReadTokens: 0,
+      cacheWriteTokens: 0,
     });
   });
 
@@ -362,9 +371,67 @@ describe("anthropic", () => {
     expect(bodies[0]).toEqual({
       model: "claude-sonnet-5-5",
       messages,
-      system: "Be brief.",
+      system: [
+        {
+          type: "text",
+          text: "Be brief.",
+          cache_control: { type: "ephemeral" },
+        },
+      ],
       max_tokens: 500,
       stream: true,
+    });
+  });
+
+  it("counts the whole prompt in the input, with the cache's tokens apart", async () => {
+    const { fetch } = fakeFetch(
+      messageEvents([{ text: ["Hi"] }], {
+        usage: { input: 100, output: 12, read: 400, write: 50 },
+      }),
+    );
+
+    const reply = await anthropic({ apiKey: "sk-ant-test", fetch }).stream(
+      { messages: [{ role: "user", content: "Hi" }], system: "Be brief." },
+      { text() {} },
+    );
+
+    expect(reply.usage).toEqual([
+      {
+        inputTokens: 550,
+        outputTokens: 12,
+        cacheReadTokens: 400,
+        cacheWriteTokens: 50,
+      },
+    ]);
+  });
+
+  it("counts the cache's tokens of a reply that fails partway", async () => {
+    const [start] = replyEvents(["Hi"]);
+    if (start.type !== "message_start") throw new Error("not message_start");
+    start.message.usage.input_tokens = 100;
+    start.message.usage.cache_read_input_tokens = 400;
+    start.message.usage.cache_creation_input_tokens = 50;
+    const fetch = vi.fn(
+      async () =>
+        new Response(
+          `event: message_start\ndata: ${JSON.stringify(start)}\n\nevent: error\ndata: ${JSON.stringify({ type: "error", error: { type: "overloaded_error", message: "Overloaded" } })}\n\n`,
+          { headers: { "content-type": "text/event-stream" } },
+        ),
+    );
+    const usage = vi.fn();
+
+    await expect(
+      anthropic({ apiKey: "sk-ant-test", fetch }).stream(
+        { messages: [{ role: "user", content: "Hi" }] },
+        { text() {}, usage },
+      ),
+    ).rejects.toThrow("Overloaded");
+
+    expect(usage).toHaveBeenCalledExactlyOnceWith({
+      inputTokens: 550,
+      outputTokens: 1,
+      cacheReadTokens: 400,
+      cacheWriteTokens: 50,
     });
   });
 
@@ -531,8 +598,18 @@ describe("anthropic", () => {
       ]);
       expect(reply).toEqual({
         usage: [
-          { inputTokens: 100, outputTokens: 20 },
-          { inputTokens: 150, outputTokens: 10 },
+          {
+            inputTokens: 100,
+            outputTokens: 20,
+            cacheReadTokens: 0,
+            cacheWriteTokens: 0,
+          },
+          {
+            inputTokens: 150,
+            outputTokens: 10,
+            cacheReadTokens: 0,
+            cacheWriteTokens: 0,
+          },
         ],
         stop: "done",
       });
@@ -616,7 +693,12 @@ describe("anthropic", () => {
       expect(usage).toHaveBeenCalledTimes(maxRounds);
       expect(tool).toHaveBeenCalledTimes(maxRounds - 1);
       expect(reply).toEqual({
-        usage: Array(maxRounds).fill({ inputTokens: 100, outputTokens: 20 }),
+        usage: Array(maxRounds).fill({
+          inputTokens: 100,
+          outputTokens: 20,
+          cacheReadTokens: 0,
+          cacheWriteTokens: 0,
+        }),
         stop: "rounds",
       });
     });
