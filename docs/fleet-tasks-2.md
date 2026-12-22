@@ -382,6 +382,8 @@ Nobody can flood an allowed person's inbox with codes, or try codes without end.
 - [ ] An email counts as one whatever its letter case or the spaces around it;
 - [ ] An invalid email, a code that isn't 6 digits, and going back to change the email count against nothing;
 - [ ] Without an IP address, as on this machine, only the limits by email apply;
+- [ ] Any sign-in attempt that is counted also deletes the sign-in counts whose 10 minutes have passed, whoever they belong to, so no email or IP address stays in the database for good. Counts still running, and those of the other limits, stay;
+- [ ] Two attempts that delete the same old counts at once both work;
 - [ ] When the count can't be read, the form says "Sign-in isn't working right now. Try again in a minute." and Neon Auth isn't called.
 
 ### Constraints
@@ -394,16 +396,16 @@ Nobody can flood an allowed person's inbox with codes, or try codes without end.
 
 ### Related code and docs
 
-Changes: `src/lib/auth-actions.ts`, `src/lib/auth-actions.test.ts`, `src/lib/rate-limit.ts`
+Changes: `src/lib/auth-actions.ts`, `src/lib/auth-actions.test.ts`, `src/lib/rate-limit.ts`, `src/lib/rate-limit.test.ts`
 
 - `src/lib/auth-actions.ts:27-115` (`signIn`)
-- `src/lib/rate-limit.ts:72` (`takeRateLimit`), whose counts live in Postgres
+- `src/lib/rate-limit.ts:72` (`takeRateLimit`), whose counts live in Postgres. It deletes a person's old counts only when the same person comes back
 - `src/components/sign-in-form.tsx`, which shows `error` on both steps
 - `brain/architecture/decisions.md`, D5
 
 ### Test
 
-First, in `src/lib/auth-actions.test.ts`: the sixth request for a code to one email, from 6 different IP addresses, sends nothing and returns the message. Then each other limit just under it, at it and one over it, an email that isn't allowed, a missing IP address, "Send a new code" over the limit, and a count that can't be read. In every failing case, check every line logged for the email, the code and the IP address.
+First, in `src/lib/auth-actions.test.ts`: the sixth request for a code to one email, from 6 different IP addresses, sends nothing and returns the message. Then each other limit just under it, at it and one over it, an email that isn't allowed, a missing IP address, "Send a new code" over the limit, and a count that can't be read. In every failing case, check every line logged for the email, the code and the IP address. In `src/lib/rate-limit.test.ts`: an attempt by one email deletes another's old sign-in count, and keeps its running one and an old count of another limit.
 
 ## Pick memory facts from the person's text only
 
@@ -452,13 +454,13 @@ An investigation stops paying the full price for the same text at every step. Th
 - [ ] The marks aren't kept in the `messages` a run returns;
 - [ ] `usage.dollars` prices cache reads and writes at their own rates, and `usage.inputTokens` still counts the whole prompt, cached or not;
 - [ ] `on.spend` also gives `cacheReadTokens` and `cacheWriteTokens`, and an investigation's dollars by agent add up to the same total as its calls;
-- [ ] Before a step, the estimate prices as cached only the tokens the last answer reported as read from or written to the cache, and every other token at the price of a cache write;
-- [ ] When the last answer reports no cached tokens, as when the prompt is too short to cache, the estimate prices no token as cached;
+- [ ] Before a step, the estimate prices every token the call will read at the price of a cache write, the highest there is, whatever the last answer read from the cache;
+- [ ] A step that finds nothing in the cache, after one that did, still fits in the dollars that were left;
 - [ ] A run whose estimate doesn't fit in the dollars left still ends with `dollars`, without the call.
 
 ### Constraints
 
-- The dollar limit must hold: when in doubt, the estimate is too high, never too low.
+- The dollar limit must hold. A step that read from the cache doesn't mean that the next one will, so only what was spent is priced as cached, never what is about to be.
 - `requestCost` in `src/lib/models.ts` already prices cache reads and writes: use it, don't change it. The rate of a write is private there, so get the price of an estimate from `requestCost` too.
 - Three cases in `src/lib/agent.test.ts` have to change: the first call's estimate now uses the price of a cache write, so the one that counts a tool's description expects about 1.25 times as many tokens, and the 2 that compare what `spend` was given get the new counts.
 - Keep the fields of `AgentResult.usage` and of an investigation's costs as they are.
@@ -477,7 +479,7 @@ Changes: `src/lib/agent.ts`, `src/lib/agent.test.ts`, `src/lib/investigate.ts`, 
 
 ### Test
 
-First, in `src/lib/agent.test.ts`: with a model that reports cache reads on its second answer, the run's dollars equal the sum worked out by hand. Then: the marks on the first and third step; an estimate just under, at and just over the dollars left, with and without cached tokens; and a run with no cached tokens. In `src/lib/investigate.test.ts`: the dollars of an investigation with cached reads.
+First, in `src/lib/agent.test.ts`: with a model that reports cache reads on its second answer, the run's dollars equal the sum worked out by hand. Then: the marks on the first and third step; an estimate just under, at and just over the dollars left; a step with cache reads followed by one with none, which stays within the limit; and a run with no cached tokens. In `src/lib/investigate.test.ts`: the dollars of an investigation with cached reads.
 
 ## Cache the terminal chat's prompt and tools
 
