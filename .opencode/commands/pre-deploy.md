@@ -25,7 +25,7 @@ pnpm test 2>&1 && echo "RESULT: PASS" || echo "RESULT: FAIL"
 Run this and read its output:
 
 ```sh
-grep -rn "console\.log" src || echo "RESULT: grep exit $?"
+grep -rn --exclude="*.test.ts" --exclude="*.test.tsx" "console\.log" src || echo "RESULT: grep exit $?"
 ```
 
 ## Environment variables
