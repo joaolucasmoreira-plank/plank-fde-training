@@ -259,8 +259,10 @@ export function documentsCited(
   findings: ResearchResult["findings"],
 ): string {
   const { documents } = researchQuestions.find((one) => one.topic === topic)!;
+  const sources = new Set(findings.map(({ source }) => source));
+  // One lookup per document: each reads the whole knowledge base.
   const cited = documents.filter((document) =>
-    findings.some(({ source }) => source === getDocument(document)?.title),
+    sources.has(getDocument(document)?.title ?? ""),
   );
   return `${cited.length}/${documents.length}`;
 }
