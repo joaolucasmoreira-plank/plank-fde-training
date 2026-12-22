@@ -1,11 +1,20 @@
 "use server";
 
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 
 import { emailAllowed, emailCodes, neonAuth } from "@/lib/auth";
 import { safeNext } from "@/lib/auth-paths";
+import {
+  pruneSignInCounts,
+  signInCheckEmailLimit,
+  signInCheckIpLimit,
+  signInSendEmailLimit,
+  signInSendIpLimit,
+  takeRateLimit,
+  type RateLimit,
+} from "@/lib/rate-limit";
 
 /** Where the sign-in form is, and what it shows. */
 export type SignInState =
@@ -17,6 +26,39 @@ const codeSchema = z.string().regex(/^\d{6}$/);
 
 const notSetUp = "Sign-in isn't set up on this copy of WorkBot.";
 
+const tooMany = "Too many tries. Wait a few minutes, then try again.";
+const brokenMessage = "Sign-in isn't working right now. Try again in a minute.";
+
+/**
+ * Counts one sign-in attempt, by IP address first and by email only when that
+ * is allowed, and deletes the counts that have ended. Without an IP address,
+ * as on a machine with no proxy, only the email is limited. The first entry of
+ * x-forwarded-for is the client's: Vercel sets it and doesn't take it from the
+ * client. The counts are the same whether or not the email is allowed.
+ *
+ * Accepted: someone who knows an allowed address can use up its limit, and its
+ * owner then waits up to 10 minutes.
+ */
+async function withinLimits(
+  byEmail: RateLimit,
+  byIp: RateLimit,
+  email: string,
+): Promise<"ok" | "over" | "broken"> {
+  try {
+    await pruneSignInCounts();
+    const ip = (await headers()).get("x-forwarded-for")?.split(",")[0].trim();
+    if (ip && !(await takeRateLimit(byIp, ip)).allowed) return "over";
+    return (await takeRateLimit(byEmail, email)).allowed ? "ok" : "over";
+  } catch (error) {
+    // Only the error's name: a message could carry the email or the address.
+    console.error(
+      "Sign-in counts couldn't be read:",
+      error instanceof Error ? error.name : "unknown error",
+    );
+    return "broken";
+  }
+}
+
 /**
  * Signs in in two steps, without a password. First, with an email, sends a
  * 6-digit code to it, but only if AUTH_ALLOWED_EMAILS lists it; the answer is
@@ -25,7 +67,7 @@ const notSetUp = "Sign-in isn't set up on this copy of WorkBot.";
  * back to the first step, keeping the email, to use another one.
  */
 export async function signIn(
-  _previous: SignInState,
+  previous: SignInState,
   formData: FormData,
 ): Promise<SignInState> {
   const auth = emailCodes();
@@ -42,6 +84,15 @@ export async function signIn(
 
   const rawCode = formData.get("code");
   if (rawCode === null) {
+    // "Send a new code" posts these same fields: stay on the step it was on.
+    const stay = { step: previous.step, email } as SignInState;
+    const limits = await withinLimits(
+      signInSendEmailLimit,
+      signInSendIpLimit,
+      email,
+    );
+    if (limits === "over") return { ...stay, error: tooMany };
+    if (limits === "broken") return { ...stay, error: brokenMessage };
     if (emailAllowed(email)) {
       // Logged, but answered like a sent code: a different answer here would
       // tell anyone probing the form that this email is on the list.
@@ -73,14 +124,18 @@ export async function signIn(
     email,
     error: "That code didn't work. Check it, or send a new one.",
   } as const;
+  // Counted before the allowlist is looked at, so the answer is the same.
+  const limits = await withinLimits(
+    signInCheckEmailLimit,
+    signInCheckIpLimit,
+    email,
+  );
+  if (limits === "over") return { step: "code", email, error: tooMany };
+  if (limits === "broken") return { step: "code", email, error: brokenMessage };
   // No code went out to an email that isn't allowed, so none can work.
   if (!emailAllowed(email)) return wrongCode;
 
-  const broken = {
-    step: "code",
-    email,
-    error: "Sign-in isn't working right now. Try again in a minute.",
-  } as const;
+  const broken = { step: "code", email, error: brokenMessage } as const;
   let failure: { message?: string; status?: number } | null;
   try {
     ({ error: failure } = await auth.signIn.emailOtp({ email, otp: code }));
