@@ -5,6 +5,8 @@ import { query } from "@/lib/db";
 import {
   chatReplyLimit,
   minutesToWait,
+  pruneSignInCounts,
+  signInSendEmailLimit,
   requestCreationLimit,
   takeRateLimit,
   type RateLimit,
@@ -77,6 +79,28 @@ describe("takeRateLimit", () => {
   });
 });
 
+describe("pruneSignInCounts", () => {
+  it("deletes any email's ended sign-in count, keeping running ones and other limits", async () => {
+    await takeRateLimit(signInSendEmailLimit, "ana@example.com");
+    await takeRateLimit(signInSendEmailLimit, "bruno@example.com");
+    await takeRateLimit(three, "ana@example.com");
+    await query(
+      `update rate_limits set window_start = window_start - interval '1 hour'
+       where key in ('signin-send-email:ana@example.com', 'test:ana@example.com')`,
+    );
+
+    await Promise.all([pruneSignInCounts(), pruneSignInCounts()]);
+
+    const keys = await query<{ key: string }>(
+      "select key from rate_limits order by key",
+    );
+    expect(keys.map((row) => row.key)).toEqual([
+      "signin-send-email:bruno@example.com",
+      "test:ana@example.com",
+    ]);
+  });
+});
+
 describe("the limits", () => {
   it("allow 10 requests per 10 minutes and 20 chat replies per 5", () => {
     expect(requestCreationLimit).toMatchObject({
@@ -84,6 +108,13 @@ describe("the limits", () => {
       windowSeconds: 600,
     });
     expect(chatReplyLimit).toMatchObject({ limit: 20, windowSeconds: 300 });
+  });
+
+  it("allow 5 codes sent and 10 checked per email, 30 each per IP, in 10 minutes", () => {
+    expect(signInSendEmailLimit).toMatchObject({
+      limit: 5,
+      windowSeconds: 600,
+    });
   });
 });
 
