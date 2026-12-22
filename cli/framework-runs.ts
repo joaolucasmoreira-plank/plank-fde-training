@@ -3,6 +3,7 @@
 
 import { MemorySaver, type BaseCheckpointSaver } from "@langchain/langgraph";
 import { PostgresSaver } from "@langchain/langgraph-checkpoint-postgres";
+import postgres from "postgres";
 
 import {
   researchQuestions,
@@ -87,6 +88,40 @@ export async function openSaver(
   });
   await saver.setup();
   return { saver, kept: true };
+}
+
+/**
+ * Runs `run` while holding a lock on the thread, or throws when another
+ * process holds it, so 2 never continue one run and pay for its calls twice.
+ * Postgres drops the lock when the process ends, even when it's killed. The
+ * lock belongs to a transaction, not a session, so it also holds through a
+ * connection pooler such as Neon's.
+ */
+export async function holdThread<T>(
+  databaseUrl: string,
+  thread: string,
+  run: () => Promise<T>,
+): Promise<T> {
+  const sql = postgres(databaseUrl, { max: 1 });
+  try {
+    const { result } = await sql.begin(async (tx) => {
+      // The transaction sits idle for the whole run, which some servers end.
+      await tx`set local idle_in_transaction_session_timeout = 0`;
+      const [{ held }] = await tx`
+        select pg_try_advisory_xact_lock(
+          hashtextextended(${`${runsSchema}:${thread}`}, 0)
+        ) as held`;
+      if (held !== true) {
+        throw new Error(
+          `The run "${thread}" is already going in another terminal. Wait for it to end, or stop it first.`,
+        );
+      }
+      return { result: await run() };
+    });
+    return result;
+  } finally {
+    await sql.end();
+  }
 }
 
 /** A result as printed: the report, its sources, the findings and what it took. */

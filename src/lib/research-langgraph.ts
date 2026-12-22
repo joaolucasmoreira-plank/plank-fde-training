@@ -303,17 +303,22 @@ export async function researchOnLangGraph({
     recursionLimit: maxModelCalls * 2 + 1,
   };
   if (resume) {
-    const { values, tasks } = await graph.getState(config);
-    if (values.topic === undefined) {
+    const saved = (await saver.getTuple(config))?.checkpoint.channel_values;
+    if (saved === undefined) {
       throw new Error(
         `There is no saved run "${thread}". Leave out --thread to start one.`,
       );
     }
-    if (values.topic !== topic) {
+    // Killed as it started, a run holds only its input, not yet in the state.
+    const on = State.shape.topic.parse(
+      saved.topic ?? (saved[START] as Partial<State> | undefined)?.topic,
+    );
+    if (on !== topic) {
       throw new Error(
-        `The run "${thread}" is on the topic ${values.topic}, not ${topic}.`,
+        `The run "${thread}" is on the topic ${on}, not ${topic}.`,
       );
     }
+    const { values, tasks } = await graph.getState(config);
     // Not `next`, which leaves out a step that ran but whose checkpoint was
     // never saved: that run looks finished, and isn't.
     if (tasks.length === 0) return resultOf(values);

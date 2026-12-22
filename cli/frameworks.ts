@@ -16,6 +16,7 @@ import { withTrace } from "../src/lib/tracing.ts";
 import { printable } from "./commands.ts";
 import {
   formatResult,
+  holdThread,
   openSaver,
   parseFrameworksArgs,
 } from "./framework-runs.ts";
@@ -38,15 +39,19 @@ try {
     ),
   );
   try {
-    const result = await withTrace({ tenant: "terminal" }, () =>
-      researchOnLangGraph({
-        topic,
-        thread,
-        resume: given !== undefined,
-        model: agentModel(researchModel),
-        saver,
-      }),
-    );
+    const run = () =>
+      withTrace({ tenant: "terminal" }, () =>
+        researchOnLangGraph({
+          topic,
+          thread,
+          resume: given !== undefined,
+          model: agentModel(researchModel),
+          saver,
+        }),
+      );
+    const result = await (kept
+      ? holdThread(config.databaseUrl!, thread, run)
+      : run());
     console.log(printable(formatResult(result), { keepLines: true }));
     if (result.report === undefined) code = 1;
   } catch (error) {

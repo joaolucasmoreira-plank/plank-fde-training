@@ -1,12 +1,16 @@
 import { MemorySaver } from "@langchain/langgraph";
-import { describe, expect, it } from "vitest";
+import postgres from "postgres";
+import { describe, expect, it, vi } from "vitest";
 
 import {
   formatResult,
   frameworksUsage,
+  holdThread,
   openSaver,
   parseFrameworksArgs,
 } from "./framework-runs.ts";
+
+vi.mock("postgres", () => ({ default: vi.fn() }));
 
 describe("parseFrameworksArgs", () => {
   it("reads the flags, in either form", () => {
@@ -55,6 +59,36 @@ describe("openSaver", () => {
       );
     },
   );
+});
+
+// The embedded database has one session, so no second one can hold a lock: this
+// covers what the code does with Postgres's answer.
+describe("holdThread", () => {
+  const answering = (held: boolean) => {
+    const tx = vi.fn(async () => [{ held }]);
+    const end = vi.fn(async () => {});
+    vi.mocked(postgres).mockReturnValue({
+      begin: (body: (given: typeof tx) => unknown) => body(tx),
+      end,
+    } as never);
+    return end;
+  };
+
+  it("runs while it holds the thread, then lets it go", async () => {
+    const end = answering(true);
+    expect(await holdThread("postgres://x", "one", async () => 5)).toBe(5);
+    expect(end).toHaveBeenCalledOnce();
+  });
+
+  it("refuses a thread another process holds, without running", async () => {
+    const end = answering(false);
+    const run = vi.fn();
+    await expect(holdThread("postgres://x", "one", run)).rejects.toThrow(
+      'The run "one" is already going in another terminal.',
+    );
+    expect(run).not.toHaveBeenCalled();
+    expect(end).toHaveBeenCalledOnce();
+  });
 });
 
 describe("formatResult", () => {

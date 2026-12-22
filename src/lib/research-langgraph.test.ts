@@ -275,6 +275,31 @@ describe("researchOnLangGraph", () => {
     },
   );
 
+  it("continues a run killed as it started, with only its question saved", async () => {
+    const saver = new MemorySaver();
+    const { put, putWrites } = saver;
+    let puts = 0;
+    saver.put = (...given) => {
+      if (++puts > 1) throw new Error("killed");
+      return put.apply(saver, given);
+    };
+    saver.putWrites = () => {
+      throw new Error("killed");
+    };
+    const { go, state } = run(saver);
+    await expect(go(scripted(plan))).rejects.toThrow("killed");
+    expect(await state()).not.toHaveProperty("topic");
+    Object.assign(saver, { put, putWrites });
+
+    const model = scripted(plan, [read, save], done, report);
+    await expect(go(model, { resume: true, topic: "theft" })).rejects.toThrow(
+      'The run "one" is on the topic vendor, not theft.',
+    );
+    const result = await go(model, { resume: true });
+    expect(result.report).toBe("Finance checks first.");
+    expect(result.usage.modelCalls).toBe(4);
+  });
+
   it("gives a finished run's result without calling the model", async () => {
     const { go } = run();
     const first = await go(scripted(plan, [read, save], done, report));
