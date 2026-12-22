@@ -10,6 +10,14 @@ import { createRequest } from "@/lib/requests/store";
 
 vi.mock("next/server", () => ({ connection: vi.fn(async () => {}) }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
+const refreshing = vi.hoisted(() => vi.fn());
+vi.mock("@/components/inbox-controls", async (original) => ({
+  ...(await original<typeof import("@/components/inbox-controls")>()),
+  InboxRefresh: (props: { running: string }) => {
+    refreshing(props.running);
+    return null;
+  },
+}));
 vi.mock("@/inngest/client", () => ({ inngest: { send: vi.fn() } }));
 
 const requireAdmin = vi.hoisted(() =>
@@ -46,6 +54,42 @@ beforeEach(async () => {
 });
 
 describe("Inbox", () => {
+  describe("refresh", () => {
+    const running = async () => {
+      refreshing.mockClear();
+      await render();
+      return refreshing.mock.lastCall![0] as string;
+    };
+
+    it("is empty with nothing running, or only a document waiting for a review", async () => {
+      expect(await running()).toBe("");
+      await item("waiting.pdf", { status: "awaiting_review" });
+      expect(await running()).toBe("");
+    });
+
+    it("changes with a new running item and with a running item's status", async () => {
+      const first = await item("first.pdf", {});
+      const one = await running();
+      expect(one).toContain(first);
+      await item("second.pdf", {});
+      const two = await running();
+      expect(two).not.toBe(one);
+      await updateItem(first, { status: "extracted" });
+      expect(await running()).not.toBe(two);
+    });
+
+    it("doesn't change with the order of the running items", async () => {
+      const a = await item("a.pdf", {});
+      const b = await item("b.pdf", { status: "extracted" });
+      const before = await running();
+      await updateItem(a, { status: "extracted" });
+      await updateItem(b, { status: "received" });
+      await updateItem(a, { status: "received" });
+      await updateItem(b, { status: "extracted" });
+      expect(await running()).toBe(before);
+    });
+  });
+
   it("checks the visitor is an admin before reading the inbox", async () => {
     requireAdmin.mockRejectedValueOnce(
       new Error("NEXT_HTTP_ERROR_FALLBACK;404"),

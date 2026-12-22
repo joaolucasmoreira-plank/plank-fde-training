@@ -3,7 +3,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { ReviewButtons } from "@/components/inbox-controls";
+import { InboxRefresh, ReviewButtons } from "@/components/inbox-controls";
 
 // One router for every render, as Next.js gives.
 const { refresh, router } = vi.hoisted(() => {
@@ -97,6 +97,27 @@ describe("ReviewButtons", () => {
 
     expect(message()).toBe("This document isn't waiting for a review.");
     expect(buttons().every((button) => !button.disabled)).toBe(true);
+    expect(refresh).not.toHaveBeenCalled();
+  });
+});
+
+describe("InboxRefresh", () => {
+  it("stops after 5 minutes of the same value, and starts again with another", () => {
+    act(() => root.render(<InboxRefresh running="a:received" />));
+    act(() => vi.advanceTimersByTime(5 * 60_000));
+    const stopped = refresh.mock.calls.length;
+    expect(stopped).toBeGreaterThan(0);
+    act(() => vi.advanceTimersByTime(60_000));
+    expect(refresh).toHaveBeenCalledTimes(stopped);
+
+    act(() => root.render(<InboxRefresh running="a:received,b:received" />));
+    act(() => vi.advanceTimersByTime(4_000));
+    expect(refresh.mock.calls.length).toBe(stopped + 2);
+  });
+
+  it("doesn't refresh with nothing running", () => {
+    act(() => root.render(<InboxRefresh running="" />));
+    act(() => vi.advanceTimersByTime(60_000));
     expect(refresh).not.toHaveBeenCalled();
   });
 });
