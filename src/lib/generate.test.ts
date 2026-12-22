@@ -23,6 +23,15 @@ const summary: RequestSummary = {
     support: 0,
   },
   byPriority: { low: 1, normal: 0, high: 1, urgent: 1 },
+  openByTeam: {
+    operations: 0,
+    engineering: 0,
+    finance: 0,
+    people: 0,
+    it: 2,
+    support: 0,
+  },
+  openByPriority: { low: 1, normal: 0, high: 1, urgent: 0 },
   latest: [
     {
       id: "6f1d0c56-1c55-4a59-9d3a-2b1f9f3b8f10",
