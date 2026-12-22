@@ -13,14 +13,21 @@ import {
   sections,
   type KnowledgeDocument,
 } from "./knowledge.ts";
-import type { Tool } from "./tool.ts";
+import { runTool, type Tool } from "./tool.ts";
 
 // A made-up document, added to the real ones while `longDocument` is set.
-const mocks = vi.hoisted(() => ({ extra: undefined as unknown }));
+const mocks = vi.hoisted(() => ({
+  extra: undefined as unknown,
+  findError: undefined as Error | undefined,
+}));
 vi.mock("./knowledge.ts", async (importOriginal) => {
   const original = await importOriginal<typeof import("./knowledge.ts")>();
   return {
     ...original,
+    find: (...args: Parameters<typeof original.find>) => {
+      if (mocks.findError !== undefined) return Promise.reject(mocks.findError);
+      return original.find(...args);
+    },
     loadKnowledge: (...args: Parameters<typeof original.loadKnowledge>) => [
       ...original.loadKnowledge(...args),
       ...(mocks.extra === undefined ? [] : [mocks.extra as KnowledgeDocument]),
@@ -119,6 +126,32 @@ describe("find", () => {
     expect(await employee.find.run({ query: "zzqx" })).toBe(
       "Nothing in the knowledge base matches. Try other words, or call ls to browse it.",
     );
+  });
+
+  it("answers a generic message when the search throws, and logs only the reason", async () => {
+    mocks.findError = new Error("connect ECONNREFUSED db.internal:5432");
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const question = "Can a support agent refund damaged items?";
+      const call = await runTool(knowledgeTools(), "find", { query: question });
+
+      expect(call.failed).toBe(true);
+      expect(call.result).toBe(
+        "Search isn't available right now. Try ls or grep.",
+      );
+      expect(JSON.stringify(call)).not.toContain("db.internal");
+      const logged = log.mock.calls.flat().map(String);
+      expect(logged.join("\n")).toContain(
+        "connect ECONNREFUSED db.internal:5432",
+      );
+      expect(logged.every((line) => !line.includes("\n"))).toBe(true);
+      for (const word of ["support", "agent", "refund", "damaged"]) {
+        expect(logged.join(" ")).not.toContain(word);
+      }
+    } finally {
+      mocks.findError = undefined;
+      log.mockRestore();
+    }
   });
 
   it("refuses an empty question", async () => {
