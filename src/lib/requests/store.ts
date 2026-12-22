@@ -94,18 +94,39 @@ export async function listRequests(): Promise<WorkRequest[]> {
   return rows.map(toRequest);
 }
 
-/** The open requests created before `cutoff`, oldest first, at most `limit`. */
+/** How many days a request waits between two check-ins, and before the first. */
+export const staleDays = 7;
+
+const dayMs = 24 * 60 * 60 * 1000;
+
+/**
+ * The open requests created more than `staleDays` before `now` that no check-in
+ * has asked about in the `staleDays - 1` UTC days before `now`'s, oldest first,
+ * at most `limit`. A check-in is the outbox message keyed
+ * `<request id>:check-in:<YYYY-MM-DD>`; today's stays in the list, so its key
+ * is what stops a second message. Those asked about are left out before the
+ * limit, so a long list doesn't ask about the same oldest ones every day.
+ */
 export async function openSince(
-  cutoff: Date,
+  now: Date,
   limit = 100,
 ): Promise<WorkRequest[]> {
   const status: Status = "open";
+  const cutoff = new Date(now.getTime() - staleDays * dayMs);
+  const recent = Array.from({ length: staleDays - 1 }, (_, i) =>
+    new Date(now.getTime() - (i + 1) * dayMs).toISOString().slice(0, 10),
+  );
   const rows = await query(
     `select ${columns} from requests
      where status = $1 and created_at < $2
+       and not exists (
+         select 1 from notifications
+         where key in (select requests.id::text || ':check-in:' || d
+                       from unnest($4::text[]) as d)
+       )
      order by created_at, seq
      limit $3`,
-    [status, cutoff.toISOString(), limit],
+    [status, cutoff.toISOString(), limit, recent],
   );
   return rows.map(toRequest);
 }

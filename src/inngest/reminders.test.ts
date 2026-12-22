@@ -122,6 +122,31 @@ describe("reminders", () => {
     expect(await listNotifications()).toEqual(first);
   });
 
+  it("asks about a request once in 7 days", async () => {
+    const stale = await request("Replace the office printer", 20);
+    const on = async (date: string) => {
+      vi.useFakeTimers({ toFake: ["Date"], now: new Date(date) });
+      try {
+        return (await run()).result;
+      } finally {
+        vi.useRealTimers();
+      }
+    };
+
+    expect(await on("2026-12-10T09:00:00Z")).toMatchObject({ checkedIn: 1 });
+    expect(await on("2026-12-11T09:00:00Z")).toMatchObject({ checkedIn: 0 });
+    // A move to another team doesn't make it due sooner.
+    await updateRequest(stale.id, { ...stale, team: "people" });
+    expect(await on("2026-12-16T09:00:00Z")).toMatchObject({ checkedIn: 0 });
+    expect(await on("2026-12-17T09:00:00Z")).toMatchObject({ checkedIn: 1 });
+
+    expect(
+      (await listNotifications()).filter(({ recipient }) =>
+        recipient.startsWith("team:"),
+      ),
+    ).toHaveLength(2);
+  });
+
   it("skips what has moved on since the run found it, and uses a request's current team", async () => {
     const decided = await waiting("decided.pdf", 25);
     const closed = await request("Order chairs", 8);
