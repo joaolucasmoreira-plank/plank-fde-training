@@ -149,7 +149,7 @@ describe("uploadDocuments", () => {
 
     const ids = (await listInbox()).map(({ id }) => id);
     expect(ids).toHaveLength(2);
-    const logged = JSON.stringify(log.mock.calls.at(-1));
+    const logged = JSON.stringify(log.mock.calls);
     for (const id of ids) expect(logged).toContain(id);
     expect(logged).not.toContain("secret-");
     log.mockRestore();

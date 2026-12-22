@@ -76,12 +76,16 @@ export async function uploadDocuments(
       ),
     );
   } catch (error) {
-    console.error("Starting the inbox's runs failed:", reasonOf(error));
+    // Only the error's type: its message could hold a file's name.
+    console.error(
+      "Starting the inbox's runs failed:",
+      error instanceof Error ? error.name : typeof error,
+    );
     const ids = stored.map(({ id }) => id);
     try {
       await discard(ids);
     } catch {
-      // Only the ids: the error's own message could hold a file's name.
+      // Only the ids, for the same reason.
       console.error("Discarding the inbox items failed; left behind:", ids);
     }
     return {
