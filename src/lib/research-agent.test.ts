@@ -250,6 +250,7 @@ describe("researchQuestions", () => {
   it("are 5, each answered by documents that exist", () => {
     expect(researchQuestions).toHaveLength(5);
     expect(new Set(researchQuestions.map((q) => q.question)).size).toBe(5);
+    expect(new Set(researchQuestions.map((q) => q.topic)).size).toBe(5);
     for (const { documents } of researchQuestions) {
       expect(documents.length).toBeGreaterThan(1);
       for (const path of documents) {

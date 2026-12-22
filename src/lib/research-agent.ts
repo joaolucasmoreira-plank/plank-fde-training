@@ -231,13 +231,10 @@ export function dollarsOf(
   return calls.reduce((total, call) => total + requestCost(model, call), 0);
 }
 
-/** The questions every framework answers, with the documents that answer each. */
-export const researchQuestions: readonly {
-  question: string;
-  /** <section>/<slug> paths. */
-  documents: readonly string[];
-}[] = [
+/** The questions every framework answers, each with a short name and the documents that answer it. */
+export const researchQuestions = [
   {
+    topic: "vendor",
     question:
       "What must happen before we pay a new software supplier that will handle customer data?",
     documents: [
@@ -248,6 +245,7 @@ export const researchQuestions: readonly {
     ],
   },
   {
+    topic: "theft",
     question:
       "What must someone do, and by when, if a laptop with customer data on it is stolen while they work abroad?",
     documents: [
@@ -257,11 +255,13 @@ export const researchQuestions: readonly {
     ],
   },
   {
+    topic: "parent",
     question:
       "What does a new parent need to arrange for their leave and their child's health cover, and by when?",
     documents: ["people/parental-leave", "people/health-benefits"],
   },
   {
+    topic: "incident",
     question:
       "Who does what in a SEV1 incident, from declaring it to the review afterwards?",
     documents: [
@@ -271,6 +271,7 @@ export const researchQuestions: readonly {
     ],
   },
   {
+    topic: "leaving",
     question:
       "What happens to a person's laptop, accounts, final pay and records when they leave the company?",
     documents: [
@@ -280,4 +281,11 @@ export const researchQuestions: readonly {
       "policies/data-retention",
     ],
   },
-];
+] as const satisfies readonly {
+  topic: string;
+  question: string;
+  /** <section>/<slug> paths. */
+  documents: readonly string[];
+}[];
+
+export type ResearchTopic = (typeof researchQuestions)[number]["topic"];
