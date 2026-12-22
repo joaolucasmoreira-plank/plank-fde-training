@@ -110,6 +110,7 @@ Use pnpm only, never npm or yarn.
 - `pnpm inngest`: start the Inngest dev server at http://localhost:8288, pointed at `pnpm dev`'s `/api/inngest`, which it syncs. Its runs, events and functions show there. `pnpm install` downloads it with the `inngest-cli` package, which `allowBuilds` in `pnpm-workspace.yaml` lets run its install script.
 - `pnpm chat`: chat with WorkBot in the terminal; `/help` lists its commands. `cli/AGENTS.md` has its flags, the research chain and the Qwen setup. Anthropic replies cost a little; Qwen runs free through Ollama, and only the terminal chat calls it, never the deployed app.
 - `pnpm compare:retrieval`: answer 10 questions about the knowledge base both ways, from the best chunks and by the research analyst, and compare them. About 3 cents a run.
+- `pnpm frameworks --only langgraph --topic <name> [--thread <id>]`: run the shared research agent (`src/lib/research-agent.ts`) on an agent framework. With Postgres, a run that was killed continues with its `--thread`. About half a cent a run.
 - `pnpm scrape <url> [--pages n]`: scrape suppliers from a web page as JSON. About a tenth of a cent a page.
 - `pnpm browse --start <url> [--steps n] "<task>"`: do a task in a web page from screenshots, in the installed Chrome. About $0.0003 a step.
 - `pnpm video <file> [--every n] [--ask "<question>"]`: read a recording's picture, never its sound, into a timeline, with the ffmpeg `pnpm install` downloads.
