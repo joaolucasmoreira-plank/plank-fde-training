@@ -245,6 +245,26 @@ it("counts the calls the SDK adds by itself toward the 12", async () => {
   const result = await researchOnClaude("What do vendors need?");
   expect(result.report).toBeUndefined();
   expect(result.usage.modelCalls).toBe(maxModelCalls);
+  // At most one more is sent before the process is killed.
+  await new Promise((done) => setTimeout(done, 200));
+  expect(requests.length).toBeLessThanOrEqual(maxModelCalls + 1);
+}, 30_000);
+
+it("stops at 12 when an earlier empty answer put the SDK's own count behind", async () => {
+  const lookUp = () => [shared("search", { query: "vendor" })];
+  script = [
+    lookUp(),
+    [],
+    ...Array.from({ length: 9 }, lookUp),
+    [...lookUp(), call("Bash", { command: "ls" })],
+  ];
+  const result = await researchOnClaude("What do vendors need?");
+  expect(result.usage.modelCalls).toBe(maxModelCalls);
+  // The 12th call's tool still runs, as on the other frameworks.
+  expect(result.toolCalls).toHaveLength(maxModelCalls);
+  expect(result.toolCalls.filter(({ failed }) => failed)).toHaveLength(1);
+  await new Promise((done) => setTimeout(done, 200));
+  expect(requests).toHaveLength(maxModelCalls);
 }, 30_000);
 
 it("traces a call that was cut off as failed, and doesn't count it", async () => {

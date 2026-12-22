@@ -4,6 +4,7 @@
 // and what is counted. Node runs this file outside Next.js, so it imports by
 // relative path.
 
+import { spawn, type ChildProcess } from "node:child_process";
 import { tmpdir } from "node:os";
 
 import {
@@ -86,6 +87,7 @@ async function run(question: string): Promise<ClaudeResult> {
   let usage: ApiUsage = {};
   let answered = false;
   let limited = false;
+  let claude: ChildProcess | undefined;
   let result: SDKResultMessage | undefined;
 
   const hear = async (message: SDKMessage) => {
@@ -98,27 +100,27 @@ async function run(question: string): Promise<ClaudeResult> {
         saveTrace ??= startTrace(researchModel);
         usage = { ...event.message.usage };
         answered = false;
-        // maxTurns doesn't count the calls the SDK adds by itself, such as
-        // one that follows an empty answer.
-        if (calls.length >= maxModelCalls) {
-          limited = true;
-          await saveTrace({ stopped: true });
-          return;
-        }
-      }
-      if (event.type === "message_delta") {
+      } else if (event.type === "message_delta") {
+        // The last event with usage: the answer is whole.
         answered = true;
         for (const [key, value] of Object.entries(event.usage)) {
           if (value !== null) Object.assign(usage, { [key]: value });
         }
-      }
-      if (event.type === "message_stop" && !answered) {
-        // Cut off midway: the SDK closes the stream, then tries again.
-        await saveTrace?.({ error: new Error("The answer was cut off.") });
-        saveTrace = startTrace(researchModel);
-      } else if (event.type === "message_stop") {
         const call = usageOf(usage);
         calls.push(call);
+        // maxTurns doesn't count the calls the SDK adds by itself, such as one
+        // right after an empty answer. So a 12th call that uses tools ends the
+        // run in the PostToolBatch hook, and one that doesn't ends it here. The
+        // SDK asks again within milliseconds, with no hook in between, so a
+        // 13th request may still go out: killing the process cuts it off.
+        if (
+          calls.length > maxModelCalls ||
+          (calls.length === maxModelCalls &&
+            event.delta.stop_reason !== "tool_use")
+        ) {
+          limited = true;
+          claude?.kill("SIGKILL");
+        }
         await saveTrace?.({
           tokens: {
             input: call.inputTokens,
@@ -128,6 +130,10 @@ async function run(question: string): Promise<ClaudeResult> {
           },
         });
         saveTrace = undefined;
+      } else if (event.type === "message_stop" && !answered) {
+        // Cut off midway: the SDK closes the stream, then tries again.
+        await saveTrace?.({ error: new Error("The answer was cut off.") });
+        saveTrace = startTrace(researchModel);
       }
     } else if (message.type === "assistant") {
       for (const block of message.message.content) {
@@ -212,6 +218,19 @@ async function run(question: string): Promise<ClaudeResult> {
         maxTurns: maxModelCalls,
         includePartialMessages: true,
         abortController,
+        settingsDelivery: "initialize",
+        // As the SDK would start it, but kept, since the SDK's own ways to stop
+        // it leave it 2 seconds, enough for another whole call.
+        spawnClaudeCodeProcess: ({ command, args, cwd, env, signal }) => {
+          const child = spawn(command, args, {
+            cwd,
+            env: env as NodeJS.ProcessEnv,
+            signal,
+            stdio: ["pipe", "pipe", "ignore"],
+          });
+          claude = child;
+          return child;
+        },
         hooks: {
           PreToolUse: [
             {
@@ -228,11 +247,16 @@ async function run(question: string): Promise<ClaudeResult> {
               ],
             },
           ],
+          // Runs once a call's tools have all answered, before the next call.
+          PostToolBatch: [
+            {
+              hooks: [async () => ({ continue: calls.length < maxModelCalls })],
+            },
+          ],
         },
       },
     })) {
       await hear(message);
-      // Leaving the loop ends the process, and the call it had started.
       if (limited) break;
     }
   } catch (error) {
