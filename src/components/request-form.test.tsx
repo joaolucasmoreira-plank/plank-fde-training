@@ -1,3 +1,6 @@
+// @vitest-environment happy-dom
+import { act } from "react";
+import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 
@@ -136,5 +139,52 @@ describe("RequestForm", () => {
     expect(markup).toMatch(submits("team", "it"));
     expect(markup).toContain(">Save changes</button>");
     expect(markup).not.toContain("Submit request");
+  });
+
+  describe("announcing errors the server answers with", () => {
+    /** Renders the form, submits it and lets the action's answer settle. */
+    async function submitWith(
+      errors: { title?: string; team?: string },
+      props: { submitLabel?: string } = {},
+    ) {
+      const host = document.createElement("div");
+      document.body.append(host);
+      const root = createRoot(host);
+      const action = vi.fn(async () => ({ errors }));
+      act(() => root.render(<RequestForm action={action} {...props} />));
+      expect(host.querySelector('[role="alert"]')).toBeNull();
+
+      const form = host.querySelector("form")!;
+      await act(async () => {
+        form.dispatchEvent(
+          new SubmitEvent("submit", { bubbles: true, cancelable: true }),
+        );
+        for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 0));
+      });
+      const alerts = [...host.querySelectorAll('[role="alert"]')];
+      act(() => root.unmount());
+      host.remove();
+      return alerts;
+    }
+
+    it("announces a text field's error", async () => {
+      const alerts = await submitWith({ title: "Enter a title." });
+      expect(alerts.map((a) => a.textContent)).toEqual(["Enter a title."]);
+      expect(alerts[0].id).toBe("title-error");
+    });
+
+    it("announces a select's error", async () => {
+      const alerts = await submitWith({ team: "Choose a team." });
+      expect(alerts.map((a) => a.textContent)).toEqual(["Choose a team."]);
+      expect(alerts[0].id).toBe("team-error");
+    });
+
+    it("announces them on the edit form too", async () => {
+      const alerts = await submitWith(
+        { title: "Enter a title." },
+        { submitLabel: "Save changes" },
+      );
+      expect(alerts.map((a) => a.textContent)).toEqual(["Enter a title."]);
+    });
   });
 });
