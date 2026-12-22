@@ -1,16 +1,22 @@
-// How `pnpm frameworks` reads its arguments, chooses where runs are saved and
-// prints a result. Plain functions, so tests call them without a model.
+// How `pnpm frameworks` reads its arguments, chooses where runs are saved,
+// compares the frameworks and prints the results. Plain functions, so tests call them without a model.
+
+import { mkdir, rm, writeFile } from "node:fs/promises";
+import path from "node:path";
 
 import { MemorySaver, type BaseCheckpointSaver } from "@langchain/langgraph";
 import { PostgresSaver } from "@langchain/langgraph-checkpoint-postgres";
 import postgres, { type TransactionSql } from "postgres";
 
+import { getDocument } from "../src/lib/knowledge.ts";
 import {
   maxModelCalls,
+  questionOn,
   researchQuestions,
   type ResearchResult,
   type ResearchTopic,
 } from "../src/lib/research-agent.ts";
+import { printable } from "./commands.ts";
 
 /** The frameworks that run the shared research agent. */
 export const frameworks = ["langgraph", "claude", "openai"] as const;
@@ -18,7 +24,8 @@ export type Framework = (typeof frameworks)[number];
 
 const topics = researchQuestions.map(({ topic }) => topic);
 
-export const frameworksUsage = `Usage: pnpm frameworks --only <framework> --topic <topic> [--thread <id>, langgraph only]
+export const frameworksUsage = `Usage: pnpm frameworks, to compare them all on every topic
+       pnpm frameworks --only <framework> --topic <topic> [--thread <id>, langgraph only]
 Frameworks: ${frameworks.join(", ")}
 Topics: ${topics.join(", ")}`;
 
@@ -29,8 +36,14 @@ export type FrameworksArgs = {
   thread?: string;
 };
 
-/** Reads the flags, or throws a message that ends with the usage. */
-export function parseFrameworksArgs(argv: string[]): FrameworksArgs {
+/**
+ * Reads the flags, or throws a message that ends with the usage. Without any,
+ * it returns undefined: compare them all.
+ */
+export function parseFrameworksArgs(
+  argv: string[],
+): FrameworksArgs | undefined {
+  if (argv.length === 0) return undefined;
   const fail = (message: string): never => {
     throw new Error(`${message}\n${frameworksUsage}`);
   };
@@ -178,4 +191,129 @@ export function formatResult(result: ResearchResult): string {
       `$${dollars.toFixed(4)}, ${(milliseconds / 1000).toFixed(1)} seconds`,
     ].join("\n"),
   ].join("\n\n");
+}
+
+/** How one run of the comparison ended: with a result, or with what stopped it. */
+export type Outcome = {
+  topic: ResearchTopic;
+  framework: Framework;
+} & (
+  | { result: ResearchResult; error?: undefined }
+  | { result?: undefined; error: string }
+);
+
+/**
+ * Runs every framework on every topic, one after another, so no run slows
+ * another down. Each report is saved in `folder`, once the reports of the last
+ * comparison are gone, so the two never mix, even when this one is stopped.
+ */
+export async function compareFrameworks(
+  runs: Record<Framework, (topic: ResearchTopic) => Promise<ResearchResult>>,
+  folder: string,
+  onOutcome: (outcome: Outcome) => void,
+): Promise<Outcome[]> {
+  const planned = topics.flatMap((topic) =>
+    frameworks.map((framework) => ({
+      topic,
+      framework,
+      file: path.join(folder, `${topic}-${framework}.md`),
+    })),
+  );
+  await mkdir(folder, { recursive: true });
+  for (const { file } of planned) await rm(file, { force: true });
+  const outcomes: Outcome[] = [];
+  for (const { topic, framework, file } of planned) {
+    const outcome: Outcome = await runs[framework](topic).then(
+      (result) => ({ topic, framework, result }),
+      (error: unknown) => ({
+        topic,
+        framework,
+        error: error instanceof Error ? error.message : String(error),
+      }),
+    );
+    outcomes.push(outcome);
+    onOutcome(outcome);
+    if (outcome.result?.report !== undefined) {
+      const text = `# ${questionOn(topic)}\n\n${formatResult(outcome.result)}\n`;
+      await writeFile(file, printable(text, { keepLines: true }));
+    }
+  }
+  return outcomes;
+}
+
+/** Whether a run wrote a report, and if not, why. */
+export function endOf({ result, error }: Outcome): string {
+  if (result === undefined) return `failed: ${error}`;
+  return result.report === undefined
+    ? `no report: ${whyNoReport(result)}`
+    : "report";
+}
+
+/** Whether every run wrote a report. The command exits 1 when one didn't. */
+export const allReported = (outcomes: readonly Outcome[]): boolean =>
+  outcomes.every(({ result }) => result?.report !== undefined);
+
+/** How many of the topic's listed documents the findings cite, such as 3/4. */
+export function documentsCited(
+  topic: ResearchTopic,
+  findings: ResearchResult["findings"],
+): string {
+  const { documents } = researchQuestions.find((one) => one.topic === topic)!;
+  const cited = documents.filter((document) =>
+    findings.some(({ source }) => source === getDocument(document)?.title),
+  );
+  return `${cited.length}/${documents.length}`;
+}
+
+/** The comparison as printed: a Markdown table, then a line per framework. */
+export function formatComparison(outcomes: readonly Outcome[]): string {
+  const number = (value: number) => value.toLocaleString("en-US");
+  const seconds = (value: number) => `${(value / 1000).toFixed(1)} s`;
+  const rows = outcomes.map((outcome) => {
+    const { topic, framework, result } = outcome;
+    const cells = result
+      ? [
+          seconds(result.milliseconds),
+          result.toolCalls.length,
+          `${number(result.usage.inputTokens)} (${number(result.usage.cacheReadTokens)})`,
+          number(result.usage.outputTokens),
+          `$${result.dollars.toFixed(4)}`,
+          result.findings.length,
+          documentsCited(topic, result.findings),
+        ]
+      : Array<string>(7).fill("–");
+    // An error can hold line breaks and pipes, which would break the table.
+    const end = printable(endOf(outcome)).replaceAll("|", "\\|");
+    return [topic, framework, ...cells, end];
+  });
+  const headings = [
+    "Topic",
+    "Framework",
+    "Time",
+    "Tool calls",
+    "Tokens in (cached)",
+    "Tokens out",
+    "Cost",
+    "Findings",
+    "Documents cited",
+    "Ended with",
+  ];
+  const table = [headings, headings.map(() => "---"), ...rows]
+    .map((cells) => `| ${cells.join(" | ")} |`)
+    .join("\n");
+  const totals = frameworks.map((name) => {
+    const all = outcomes.filter(({ framework }) => framework === name);
+    const results = all.flatMap(({ result }) => result ?? []);
+    const sum = (of: (result: ResearchResult) => number) =>
+      results.reduce((total, result) => total + of(result), 0);
+    const failed = all.length - results.length;
+    const runs = `- ${name}: ${all.length} runs${failed > 0 ? ` (${failed} failed, left out of the numbers)` : ""}`;
+    if (results.length === 0) return runs;
+    return [
+      runs,
+      `${seconds(sum(({ milliseconds }) => milliseconds) / results.length)} and ${(sum(({ toolCalls }) => toolCalls.length) / results.length).toFixed(1)} tool calls per run on average`,
+      `$${sum(({ dollars }) => dollars).toFixed(4)} in total`,
+    ].join(", ");
+  });
+  return `${table}\n\n${totals.join("\n")}`;
 }

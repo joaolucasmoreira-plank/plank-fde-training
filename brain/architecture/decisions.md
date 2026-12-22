@@ -1,6 +1,6 @@
 # Decisions
 
-What we decided while building WorkBot from Day 5 to Day 21, why, and what it would take to go back. Cite one by its number, such as D8.
+What we decided while building WorkBot from Day 5 to Day 23, why, and what it would take to go back. Cite one by its number, such as D8.
 
 - A number is never reused, and never changes.
 - A decision is never deleted. When one is reversed, it stays here with "Reversed by D<n>, Day <n>" under its heading, and the new decision gets the next number.
@@ -68,7 +68,7 @@ What we decided while building WorkBot from Day 5 to Day 21, why, and what it wo
 
 - **Day:** 11
 - **Decision:** Agents in the deployed app run on our own loop, which stops at a number of steps, an amount of dollars or a length of time, whichever comes first.
-- **Why:** An agent that doesn't stop costs money without limit, and we wanted to stop on dollars as well as steps. The price: we maintain the loop. The terminal's reply pipeline, from Day 12, is the exception: it uses the Claude Agent SDK.
+- **Why:** An agent that doesn't stop costs money without limit, and we wanted to stop on dollars as well as steps. The price: we maintain the loop. The terminal's reply pipeline, from Day 12, is the exception: it uses the Claude Agent SDK. On Day 23 we compared three frameworks and kept the loop: see [D15](#d15-no-agent-framework-in-the-deployed-app).
 - **To reverse:** Medium. One agent uses the loop, the research analyst with its specialists. Moving it to a framework means rebuilding the three limits and the cost count there, then running the live tests again.
 - **Code:** [`src/lib/agent.ts`](../../src/lib/agent.ts), [`src/lib/investigate.ts`](../../src/lib/investigate.ts), [`src/lib/reply.ts`](../../src/lib/reply.ts)
 
@@ -119,3 +119,11 @@ What we decided while building WorkBot from Day 5 to Day 21, why, and what it wo
 - **Why:** A bad prompt can be rolled back from the next message, and a new one tried on a few people first. The price: the live prompt isn't in git, and the chat can't answer when it can't read the table.
 - **To reverse:** Easy. Copy the live version's text into the code, and have the chat use the code's prompt as the terminal does. The split and the comparison by version would be lost.
 - **Code:** [`src/lib/prompts.ts`](../../src/lib/prompts.ts), [`src/lib/system-prompt.ts`](../../src/lib/system-prompt.ts)
+
+## D15. No agent framework in the deployed app
+
+- **Day:** 23
+- **Decision:** Agents in the deployed app stay on our own loop, as D8 chose. The Claude Agent SDK stays on the terminal's reply pipeline. LangGraph.js and the OpenAI Agents SDK run only in `pnpm frameworks`, which compares the three.
+- **Why:** We ran one research agent on all three, on 5 questions. No framework did the job clearly better: every run wrote a report, and each framework's reports had mistakes. The one clear gap was cost: the Claude Agent SDK cost about half as much, mostly from prompt caching, which our loop already does. The price: we maintain the loop, and a run in the app can't resume after a restart, as LangGraph's can.
+- **To reverse:** Medium, as for D8: one agent uses the loop. The research agent already runs on each framework, so start from its code. Look again if an agent in the app must survive a restart.
+- **Code:** [`docs/frameworks.md`](../../docs/frameworks.md), [`src/lib/research-agent.ts`](../../src/lib/research-agent.ts), [`cli/frameworks.ts`](../../cli/frameworks.ts)

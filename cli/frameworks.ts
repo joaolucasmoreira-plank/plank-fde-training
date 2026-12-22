@@ -1,5 +1,7 @@
-// Runs the shared research agent on one agent framework:
+// Runs the shared research agent on every agent framework and topic, to
+// compare them, or on one of each:
 //
+//   pnpm frameworks
 //   pnpm frameworks --only claude --topic vendor
 //   pnpm frameworks --only langgraph --topic vendor [--thread <id>]
 //
@@ -9,6 +11,8 @@
 // condition.
 
 import { randomUUID } from "node:crypto";
+
+import { MemorySaver } from "@langchain/langgraph";
 
 import { config } from "../src/lib/config.ts";
 import { agentModel } from "../src/lib/investigate.ts";
@@ -24,6 +28,10 @@ import { researchOnOpenAI } from "../src/lib/research-openai.ts";
 import { withTrace } from "../src/lib/tracing.ts";
 import { printable } from "./commands.ts";
 import {
+  allReported,
+  compareFrameworks,
+  endOf,
+  formatComparison,
   formatResult,
   holdThread,
   openSaver,
@@ -72,17 +80,47 @@ const runs: Record<
     researchOnOpenAI(questionOn(topic), agentModel(researchModel)),
 };
 
+const reportsFolder = ".data/frameworks";
+
+/** Compares them all, and says whether every run wrote a report. */
+async function compareAll(): Promise<boolean> {
+  const outcomes = await compareFrameworks(
+    {
+      ...runs,
+      // In memory: the others save nothing, so saving would only slow it.
+      langgraph: (topic) =>
+        researchOnLangGraph({
+          topic,
+          thread: randomUUID(),
+          resume: false,
+          model: agentModel(researchModel),
+          saver: new MemorySaver(),
+        }),
+    },
+    reportsFolder,
+    (outcome) =>
+      console.error(
+        printable(`${outcome.topic}, ${outcome.framework}: ${endOf(outcome)}`),
+      ),
+  );
+  console.log(`\n${formatComparison(outcomes)}`);
+  console.log(`\nThe reports are in ${reportsFolder}/.`);
+  return allReported(outcomes);
+}
+
 let code = 0;
 try {
-  const { only, topic, thread } = parseFrameworksArgs(process.argv.slice(2));
+  const args = parseFrameworksArgs(process.argv.slice(2));
   if (!config.anthropicApiKey) {
     throw new Error("Set ANTHROPIC_API_KEY in .env.local.");
   }
-  const result = await withTrace({ tenant: "terminal" }, () =>
-    runs[only](topic, thread),
-  );
-  console.log(printable(formatResult(result), { keepLines: true }));
-  if (result.report === undefined) code = 1;
+  const reported = await withTrace({ tenant: "terminal" }, async () => {
+    if (args === undefined) return compareAll();
+    const result = await runs[args.only](args.topic, args.thread);
+    console.log(printable(formatResult(result), { keepLines: true }));
+    return result.report !== undefined;
+  });
+  if (!reported) code = 1;
 } catch (error) {
   console.error(
     printable(error instanceof Error ? error.message : String(error), {

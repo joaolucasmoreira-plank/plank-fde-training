@@ -70,7 +70,7 @@ Each pattern has the fewest moving parts its task allows. A chat question needs 
 
 `src/lib/research-claude.ts` is the agent on the Claude Agent SDK: one agent, whose loop the SDK runs in a separate Claude Code process. The code around it serves the 4 tools, turns off everything the SDK would add from this machine that can be turned off, and counts each model call from the events the SDK streams, since its messages don't give a call's full tokens. A hook logs the tool calls about to run. `src/lib/research-openai.ts` is the agent on the OpenAI Agents SDK, as a Researcher that hands off to a Writer, both on Claude through the AI SDK. A guardrail in code refuses a question outside the agent's remit before any model call, and the SDK's tracing to OpenAI is off.
 
-When comparing the three, count what isn't shared. LangGraph has its plan, its separate writing step and the 3 short messages that introduce them. The OpenAI agents have a few instructions each and a handoff that takes a model call. The Claude Agent SDK adds a short note about the machine and the date, and caches the prompt by itself, which makes its runs cheaper.
+When comparing the three, count what isn't shared. LangGraph has its plan, its separate writing step and the 3 short messages that introduce them. The OpenAI agents have a few instructions each and a handoff that takes a model call. The Claude Agent SDK adds a short note about the machine and the date, and caches the prompt by itself, which makes its runs cheaper. None of them runs in the deployed app, which keeps its own loop; the Claude Agent SDK stays on the reply pipeline. [The comparison](frameworks.md) has the 15 runs and the reasons.
 
 Everything else is **fixed model calls** that choose no tools, on Haiku. Intake, document classification, extraction and memory take one call each, with a schema. A voice turn takes up to two, a recording one per 8 frames plus one to merge them, and a conversation summary is one call for plain text. Generated dashboards use `CHAT_MODEL`.
 
@@ -128,7 +128,7 @@ A document sent through the new-request page or `POST /api/documents` skips the 
 ## Tradeoffs
 
 - **Haiku by default**, over Sonnet everywhere. Price: weaker answers on hard questions; Sonnet costs 20 times as much.
-- **Our own agent loop**, over a framework. Price: we maintain it; it stops on dollars and time.
+- **Our own agent loop**, over a framework. Price: we maintain it; it stops on dollars and time. We ran LangGraph.js, the Claude Agent SDK and the OpenAI Agents SDK side by side and kept it: [the comparison](frameworks.md) has the numbers and the reasons.
 - **Postgres for vectors and rate limits**, over a vector store and Redis. Price: one outage stops everything, and each limited call costs a query.
 - **Conversations in the browser**, over a server table. Price: they don't follow a person to another device, and support can't read them.
 - **A person reviews doubtful inbox documents**, over filing everything. Price: up to 3 days' delay.
