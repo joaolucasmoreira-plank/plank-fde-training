@@ -4,8 +4,11 @@ import { getToolName, isToolUIPart, type UIMessage } from "ai";
 import { PlainMarkdown } from "@/components/plain-markdown";
 import { ToolCall } from "@/components/tool-call";
 
-/** A line that opens a fenced block, with ``` or ~~~. */
-const fence = /^ {0,3}(```|~~~)/m;
+/**
+ * A line that may open a fenced block, with ``` or ~~~, in a list or a quote
+ * too. A match that isn't one only loads the highlighter for nothing.
+ */
+const fence = /^[ \t>]*(?:(?:[-*+]|\d+[.)])[ \t]+)*(?:```|~~~)/m;
 
 type Highlighted = ComponentType<{ text: string }>;
 let loading: Promise<Highlighted> | undefined;

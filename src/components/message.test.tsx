@@ -230,8 +230,13 @@ describe("Message", () => {
     expect(loaded.count).toBe(1);
   });
 
-  it("recognizes a ~~~ fence too", async () => {
-    const host = await mount("~~~\ncode\n~~~");
+  it.each([
+    ["with ~~~", "~~~\ncode\n~~~"],
+    ["in a list item", "1. Run:\n\n    ```ts\n    code\n    ```"],
+    ["right after a list marker", "- ```ts\n  code\n  ```"],
+    ["in a quote", "> ```ts\n> code\n> ```"],
+  ])("recognizes a fence %s too", async (_where, text) => {
+    const host = await mount(text);
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 0));
     });

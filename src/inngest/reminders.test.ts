@@ -124,6 +124,11 @@ describe("reminders", () => {
 
   it("asks about a request once in 7 days", async () => {
     const stale = await request("Replace the office printer", 20);
+    // A fixed date, since the runs below have fixed dates too.
+    await query("update requests set created_at = $2 where id = $1", [
+      stale.id,
+      "2026-11-20T09:00:00Z",
+    ]);
     const on = async (date: string) => {
       vi.useFakeTimers({ toFake: ["Date"], now: new Date(date) });
       try {
