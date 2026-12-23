@@ -2,14 +2,14 @@ import "server-only";
 
 import { z } from "zod";
 
-import { query } from "@/lib/db";
+import { query } from "../db.ts";
 
 import {
   requestInputSchema,
   workRequestSchema,
   type Status,
   type WorkRequest,
-} from "./model";
+} from "./model.ts";
 
 // Every query selects these, so each row has the shape of a WorkRequest.
 // The time is formatted in SQL as an ISO string in UTC, as

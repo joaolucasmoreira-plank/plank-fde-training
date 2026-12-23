@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { priorities, statuses, teams } from "./options";
+import { priorities, statuses, teams } from "./options.ts";
 
 export { priorities, statuses, teams };
 

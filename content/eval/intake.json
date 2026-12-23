@@ -1,0 +1,74 @@
+[
+  {
+    "id": "toner-low",
+    "message": "Hi, the printer by reception says the toner is running low. There's still some left, so no rush, but could someone order a new cartridge? Thanks, Priya",
+    "team": "operations",
+    "priority": "low"
+  },
+  {
+    "id": "visitor-badges",
+    "message": "Hello, we have four visitors coming next Thursday for a workshop. Please book the large meeting room and prepare visitor badges for them. Best, Tom",
+    "team": "operations",
+    "priority": "normal"
+  },
+  {
+    "id": "workbot-down",
+    "message": "WorkBot has been showing an error page to everyone for the last ten minutes. The whole support floor uses it and nobody can work. Please look at this right now.",
+    "team": "engineering",
+    "priority": "urgent"
+  },
+  {
+    "id": "export-feature",
+    "message": "It would be nice if WorkBot could export the list of requests as a spreadsheet. There's no rush at all, just an idea for whenever you plan new features.",
+    "team": "engineering",
+    "priority": "low"
+  },
+  {
+    "id": "invoice-today",
+    "message": "The caterer's invoice for $840 has to be paid today, or they will cancel tomorrow's lunch. Can you send the payment this afternoon? Marta",
+    "team": "finance",
+    "priority": "high"
+  },
+  {
+    "id": "expense-claim",
+    "message": "Hi team, I'm claiming back a $62 train ticket from my trip to the client last week. The receipt is attached. Thank you, Jonas",
+    "team": "finance",
+    "priority": "normal"
+  },
+  {
+    "id": "parental-leave",
+    "message": "Hello, my partner and I are expecting a baby in the spring. I'd like to know how much parental leave I can take and which form to fill in. Regards, Sam",
+    "team": "people",
+    "priority": "normal"
+  },
+  {
+    "id": "contract-letter",
+    "message": "My landlord needs a letter that confirms my employment, and I have to hand it in today or I lose the flat. Could HR write it this morning? Lena",
+    "team": "people",
+    "priority": "high"
+  },
+  {
+    "id": "office-network-down",
+    "message": "The Wi-Fi and the wired network are down on the whole second floor. About forty people can't work at all. We need someone here immediately.",
+    "team": "it",
+    "priority": "urgent"
+  },
+  {
+    "id": "locked-account",
+    "message": "I'm locked out of my email account after typing the wrong password, and I can't do anything until it's reset. Can you unlock it today please? Omar",
+    "team": "it",
+    "priority": "high"
+  },
+  {
+    "id": "damaged-order",
+    "message": "Dear WorkBot team, I'm a customer. Two of the six chairs in my last order arrived with broken legs. I'd like replacements, please. Kind regards, Helen Ford",
+    "team": "support",
+    "priority": "normal"
+  },
+  {
+    "id": "supplier-question",
+    "message": "Good morning, we supply packaging to several companies in your area and wondered whether your firm accepts new suppliers. No hurry, answer whenever it suits you. Best, Ravi at Northbox",
+    "team": "support",
+    "priority": "low"
+  }
+]

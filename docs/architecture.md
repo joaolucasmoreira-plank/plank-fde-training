@@ -77,24 +77,7 @@ When comparing the three, count what isn't shared. LangGraph has its plan, its s
 
 Everything else is **fixed model calls** that choose no tools. Intake, document classification, extraction and memory take one call each, with a schema. A voice turn takes up to two, a recording one per 8 frames plus one to merge them, and a conversation summary is one call for plain text. A generated dashboard is one call.
 
-**One table picks the model.** Each call names its task, and `src/lib/routing.ts` gives the task its routes, in order:
-
-| Task        | Used for                                      | First route       | Then              | Last           |
-| ----------- | --------------------------------------------- | ----------------- | ----------------- | -------------- |
-| `chat`      | Web chat replies                              | `anthropic/small` | `anthropic/large` | `google/small` |
-| `generate`  | Dashboards and other generated pages          | `anthropic/large` | `anthropic/small` | `google/large` |
-| `research`  | The research analyst                          | `anthropic/large` | `anthropic/small` | `google/large` |
-| `summarize` | Conversation summaries                        | `anthropic/small` | `anthropic/large` | `google/small` |
-| `extract`   | Document records, facts to remember           | `anthropic/small` | `anthropic/large` | `google/small` |
-| `triage`    | Intake, voice line, telling a document's kind | `anthropic/small` | `anthropic/large` | `google/small` |
-| `read`      | Research specialists, web pages, recordings   | `anthropic/small` | `anthropic/large` | `google/small` |
-| `judge`     | Scoring answers in `pnpm eval`                | `anthropic/small` | `anthropic/large` | `google/small` |
-
-**A call its model can't answer goes to the next one.** `chain` in the same module moves on after a rate limit, a server error or a failed connection, never after a refusal, a bad request, a wrong key or a time limit, which covers the whole chain. An agent's dollar limit can be passed by one step when a dearer model takes over. A streamed reply moves on only before its first words. Each call starts at the first model again, so one chat reply can use two models. A fallback whose key is missing is left out. Google comes last because its free tier may use what it's sent: during an Anthropic outage, what the task works on goes there. To keep it from going, unset `GEMINI_API_KEY`.
-
-When every model fails, the AI SDK tries the whole chain twice more, then the chat keeps the message and says "WorkBot cannot reach its model right now. Try again in a minute.", with a Retry button. To rehearse it, `OUTAGE` names providers or models that fail with no request made, such as `OUTAGE=claude-haiku-5-5` or `OUTAGE=anthropic,google`; `/admin/traces` shows each failed call and the one that answered. Costs count the model that answered.
-
-The `ROUTES` setting puts another route first, such as `ROUTES=chat=google/small`, with the task's others behind it, and a pair it doesn't know stops the build. The research chain, the reply pipeline, the framework comparison and the terminal chat's replies aren't routed.
+**One table picks the model.** Each call names one of 8 tasks, and `src/lib/routing.ts` gives the task its models in order. Haiku comes first for most; Sonnet for generated pages and the research analyst. After a rate limit, a server error or a failed connection, the call goes to Claude's other size, then to Google's Gemini. The research chain, the reply pipeline, the framework comparison and the terminal chat's replies aren't routed. [Routing](routing.md) has the table with the reason for each row, how the providers differ, what the person sees when models fail, and how each model scored in `pnpm routes`: on chat, extraction and triage Haiku came within 0.04 of Sonnet, for a 16th to a 19th of the cost, and the large Gemini was too overloaded to measure.
 
 **Prices** per million tokens, from `src/lib/models.ts`:
 
@@ -151,7 +134,7 @@ A document sent through the new-request page or `POST /api/documents` skips the 
 
 ## Tradeoffs
 
-- **Haiku for most tasks**, and Sonnet only for generated pages and the research analyst. Price: weaker answers on hard questions; Sonnet costs 20 times as much.
+- **Haiku for most tasks**, and Sonnet only for generated pages and the research analyst. Price: weaker answers on hard questions; Sonnet costs 20 times as much per token. On the 3 tasks [we measured](routing.md#the-measurements), Haiku scored within 0.04 of it.
 - **Our own agent loop**, over a framework. Price: we maintain it; it stops on dollars and time. We ran LangGraph.js, the Claude Agent SDK and the OpenAI Agents SDK side by side and kept it, for 2 reasons: no framework did the job clearly better, and the one clear gap, cost, comes mostly from prompt caching, which our loop already does. [The comparison](frameworks.md) has the numbers.
 - **Postgres for vectors and rate limits**, over a vector store and Redis. Price: one outage stops everything, and each limited call costs a query.
 - **Conversations in the browser**, over a server table. Price: they don't follow a person to another device, and support can't read them.
@@ -164,20 +147,20 @@ A document sent through the new-request page or `POST /api/documents` skips the 
 **What exists**
 
 - **Limits.** Per person: 20 chat and voice turns every 5 minutes; every 10 minutes, 10 new requests, 20 generated dashboards, 30 voice clips, 5 investigations and 5 recordings. Agents also stop on steps, and some on dollars and time. Reading a recording stops at 240 seconds.
-- **Retries.** The app's model calls retry twice, and intake and voice once, each time through every model of the task. Extraction gets 3 tries to fit its schema. Each workflow step retries 3 times; then a document not yet stored, rejected or expired is marked `failed`.
+- **Retries.** The app's model calls retry twice, and intake and voice once, each time through [every model of the task](routing.md#a-model-that-fails). Extraction gets 3 tries to fit its schema. Each workflow step retries 3 times; then a document not yet stored, rejected or expired is marked `failed`.
 - **Guards.** Every page and route that reads or changes requests checks sign-in. `read_url` opens only public addresses, and in the chat only links from the conversation. Keys on messages and one run per item stop duplicates.
 - **Alerts.** An hourly check messages operations if over 10% of the hour's calls failed, out of at least 10, or if 24 hours' spend passed $5 (`ALERT_DAILY_DOLLARS`): at most one failure alert an hour and one spend alert a day.
 
 **When a service is down**
 
-| Service       | What happens                                                                                                      |
-| ------------- | ----------------------------------------------------------------------------------------------------------------- |
-| Voyage        | Search falls back to matching words                                                                               |
-| Cohere        | The voice line says it couldn't make that out; typing still works                                                 |
-| Anthropic     | Each task moves to Gemini, within its free tier's limits; with Gemini down too, only the request form still works |
-| **Postgres**  | **No fallback.** Requests can't be read or saved, and the chat answers 503                                        |
-| **Neon Auth** | **No fallback.** Everyone counts as signed out                                                                    |
-| **Inngest**   | **No fallback.** Inbox uploads are refused and can be sent again; direct uploads still work                       |
+| Service       | What happens                                                                                                                                                                                     |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Voyage        | Search falls back to matching words                                                                                                                                                              |
+| Cohere        | The voice line says it couldn't make that out; typing still works                                                                                                                                |
+| Anthropic     | Each task moves to Gemini, within its free tier's limits, though its large model, for generated pages and research, is often overloaded; with Gemini down too, only the request form still works |
+| **Postgres**  | **No fallback.** Requests can't be read or saved, and the chat answers 503                                                                                                                       |
+| **Neon Auth** | **No fallback.** Everyone counts as signed out                                                                                                                                                   |
+| **Inngest**   | **No fallback.** Inbox uploads are refused and can be sent again; direct uploads still work                                                                                                      |
 
 **What's missing**, each a proposed backlog item:
 
@@ -194,7 +177,7 @@ flowchart TB
   subgraph Clients["Clients"]
     Browser["Browser (signed-in employee)"]
     Visitor["Public visitor"]
-    Terminal["Terminal: pnpm chat / scrape / browse / video / extract / eval / knowledge:index"]
+    Terminal["Terminal: pnpm chat / scrape / browse / video / extract / eval / routes / knowledge:index"]
     ClaudeCode["Claude Code (.mcp.json)"]
   end
 
@@ -249,7 +232,7 @@ flowchart TB
         Providers["routing.ts: task → model<br/>providers.ts · models.ts · catalog.ts"]
         Analytics["analytics (PostHog events)"]
         Prompts["prompts.ts: promptOf<br/>versions · split"]
-        Tracing["tracing.ts: withTrace · traced<br/>traceSummary"]
+        Tracing["tracing.ts: withTrace · traced<br/>traceSummary · spend"]
       end
 
       subgraph Inngest["src/inngest"]

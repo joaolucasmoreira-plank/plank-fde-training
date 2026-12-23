@@ -7,6 +7,7 @@ import * as db from "./db.ts";
 import { query } from "./db.ts";
 import {
   recordTrace,
+  spend,
   traced,
   traceSummary,
   traceTotals,
@@ -468,5 +469,58 @@ describe("traceTotals", () => {
     expect(totals).toMatchObject({ calls: 3, errors: 1 });
     expect(totals.dollars).toBeCloseTo(1.5, 10);
     expect((await traceSummary(24)).dollars).toBeCloseTo(totals.dollars, 10);
+  });
+});
+
+describe("spend", () => {
+  it("adds up one model's calls under the tenant and names since a moment", async () => {
+    await query("truncate traces");
+    const add = (values: Record<string, unknown>, ago = "0 seconds") => {
+      const row = {
+        tenant: "routes",
+        name: "classify",
+        model: "claude-haiku-5-5",
+        dollars: 1,
+        ms: 100,
+        ok: true,
+        ...values,
+      };
+      return query(
+        `insert into traces (tenant, name, prompt, model, dollars, ms, ok, stopped, created_at)
+         values ($1, $2, 'p', $3, $4, $5, $6, false, now() - $7::interval)`,
+        [...Object.values(row), ago],
+      );
+    };
+    await add({});
+    await add({ name: "extract", ms: 200 });
+    // A failed call counts, but isn't timed.
+    await add({ dollars: null, ms: 9_000, ok: false });
+    // None of these is on the bill.
+    await add({ name: "judge" });
+    await add({ tenant: "eval" });
+    await add({ model: "claude-sonnet-5-5" });
+    await add({}, "1 hour");
+
+    const context = {
+      tenant: "routes",
+      names: ["classify", "extract"],
+      model: "claude-haiku-5-5",
+    };
+    const minuteAgo = new Date(Date.now() - 60_000);
+    expect(await spend(context, minuteAgo)).toEqual({
+      calls: 3,
+      dollars: 2,
+      p95: 195,
+      unpriced: 0,
+    });
+    expect(await spend({ ...context, names: ["none"] }, minuteAgo)).toEqual({
+      calls: 0,
+      dollars: 0,
+      p95: null,
+      unpriced: 0,
+    });
+
+    await add({ dollars: null });
+    expect(await spend(context, minuteAgo)).toMatchObject({ unpriced: 1 });
   });
 });
