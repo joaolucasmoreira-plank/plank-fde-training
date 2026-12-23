@@ -8,6 +8,9 @@ import { margin, type Run } from "../src/lib/scoreboard.ts";
 /** The least a task's mean may be: under it, whole kinds of case are failing. */
 export const floor = 0.7;
 
+/** What averaging decimals may take off a mean: 20 scores of 0.7 come to a hair under it. */
+const dust = 1e-9;
+
 export type HardFailure = {
   id: string;
   reason: string;
@@ -20,6 +23,8 @@ export type Result = {
   hard: HardFailure[];
   /** Calls another model answered because the first was down. */
   fallbacks: number;
+  /** Calls whose trace wasn't saved, or has no price. */
+  uncounted: number;
 };
 
 /** The last recorded run a new one can be compared with: the same task, size and judge. */
@@ -37,14 +42,14 @@ export const failures = (results: Result[]): string[] =>
       ({ id, reason, times }) =>
         `${run.task}, ${id}: ${reason} (${times} of ${run.runs} answers)`,
     ),
-    ...(run.mean < floor
+    ...(run.mean < floor - dust
       ? [`${run.task}: the mean, ${run.mean.toFixed(3)}, is under ${floor}.`]
       : []),
   ]);
 
 /** What to look at, though it fails nothing. */
 export const warnings = (results: Result[], recorded: Run[]): string[] =>
-  results.flatMap(({ run, fallbacks }) => {
+  results.flatMap(({ run, fallbacks, uncounted }) => {
     const last = lastLike(recorded, run);
     const change = noiseOf(run.sd, run.cases * run.runs);
     return [
@@ -56,6 +61,11 @@ export const warnings = (results: Result[], recorded: Run[]): string[] =>
       ...(fallbacks > 0
         ? [
             `${run.task}: ${fallbacks} ${fallbacks === 1 ? "call was" : "calls were"} answered by a fallback, so the scores aren't all ${run.route}'s.`,
+          ]
+        : []),
+      ...(uncounted > 0
+        ? [
+            `${run.task}: ${uncounted} of its calls ${uncounted === 1 ? "wasn't" : "weren't"} saved with a price, so it cost more than this says.`,
           ]
         : []),
     ];

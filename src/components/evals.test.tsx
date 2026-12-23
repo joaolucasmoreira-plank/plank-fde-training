@@ -72,8 +72,9 @@ describe("Evals", () => {
     expect(page).toContain("264 min, p90 333");
   });
 
-  it("lists the runs newest first, with a line of the full ones only", async () => {
+  it("lists the runs newest first, with a line of the full ones by the same judge", async () => {
     readScoreboard.mockResolvedValueOnce([
+      run(0, { mean: 0.7, judge: "anthropic/small" }),
       run(1, { mean: 0.8, hard: 1 }),
       run(2, { mean: 0.92 }),
       run(3, { mean: 0.5, smoke: true, cases: 10 }),
@@ -84,7 +85,7 @@ describe("Evals", () => {
 
     expect(page).toContain("chat: 0.92 ± 0.03 on anthropic/small");
     expect(page).toContain(
-      "23 Dec, 12:02 01c6ab7 35 × 2 full anthropic/small code 0.92 ± 0.03 0 $0.200 2600 ms",
+      "23 Dec, 12:02 01c6ab7 35 × 2 full anthropic/small code anthropic/large 0.92 ± 0.03 0 $0.200 2600 ms",
     );
     expect(page).toContain(
       "triage: 0.90 ± 0.03 on anthropic/small, smoke only",

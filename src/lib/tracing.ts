@@ -83,6 +83,10 @@ export const saveTimeoutMs = 2_000;
 
 const maxErrorLength = 500;
 
+let unsaved = 0;
+/** How many traces this process couldn't save, so a sum of them can be told incomplete. */
+export const unsavedTraces = () => unsaved;
+
 // Why a call failed, without what was said: these errors quote the reply.
 function errorText(error: unknown): string {
   const quotes =
@@ -142,6 +146,7 @@ export async function recordTrace(
       late,
     ]);
   } catch (failure) {
+    unsaved++;
     console.error("A model call's trace wasn't saved:", reasonOf(failure));
   } finally {
     clearTimeout(timer);

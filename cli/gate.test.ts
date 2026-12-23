@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { stats } from "../src/lib/eval.ts";
 import type { Run } from "../src/lib/scoreboard.ts";
 import { failures, report, warnings, type Result } from "./gate.ts";
 
@@ -23,13 +24,23 @@ const run = (changes: Partial<Run> = {}): Run => ({
 const result = (
   changes: Partial<Run> = {},
   rest: Partial<Result> = {},
-): Result => ({ run: run(changes), hard: [], fallbacks: 0, ...rest });
+): Result => ({
+  run: run(changes),
+  hard: [],
+  fallbacks: 0,
+  uncounted: 0,
+  ...rest,
+});
 
 const essay = { id: "off-topic", reason: 'Contains "Robespierre".', times: 1 };
 
 describe("failures", () => {
   it("passes at a mean of 0.7 with no hard failure", () => {
     expect(failures([result({ mean: 0.7 })])).toEqual([]);
+    // Averaged, these come to a hair under 0.7.
+    const { mean } = stats(Array.from({ length: 20 }, () => 0.7));
+    expect(mean).toBeLessThan(0.7);
+    expect(failures([result({ mean })])).toEqual([]);
   });
 
   it("names each hard failure, however good the mean, and each low mean", () => {
@@ -67,9 +78,12 @@ describe("warnings", () => {
     ).toEqual([]);
   });
 
-  it("says when a fallback answered", () => {
+  it("says when a fallback answered, or a call wasn't counted", () => {
     expect(warnings([result({}, { fallbacks: 1 })], [])[0]).toMatch(
       /1 call was answered by a fallback/,
+    );
+    expect(warnings([result({}, { uncounted: 2 })], [])[0]).toMatch(
+      /2 of its calls weren't saved with a price/,
     );
   });
 });

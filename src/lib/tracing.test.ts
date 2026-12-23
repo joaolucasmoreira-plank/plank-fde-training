@@ -11,6 +11,7 @@ import {
   traced,
   traceSummary,
   traceTotals,
+  unsavedTraces,
   withTrace,
 } from "./tracing.ts";
 
@@ -363,8 +364,10 @@ describe("recordTrace", () => {
     vi.spyOn(db, "query").mockReturnValue(new Promise(() => {}));
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
 
+    const before = unsavedTraces();
     await recordTrace(trace, 5);
 
+    expect(unsavedTraces()).toBe(before + 1);
     expect(log).toHaveBeenCalledWith(
       "A model call's trace wasn't saved:",
       "no answer within 5 ms",

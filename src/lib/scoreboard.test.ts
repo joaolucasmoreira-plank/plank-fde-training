@@ -47,6 +47,12 @@ describe("parseScoreboard", () => {
       reason,
     );
   });
+
+  it("refuses a last line with no line break, which the next run would join", () => {
+    expect(() => parseScoreboard(`${line()}\n${line()}`)).toThrow(
+      "Line 2 of the scoreboard needs a line break after it.",
+    );
+  });
 });
 
 describe("frameworkMeans", () => {

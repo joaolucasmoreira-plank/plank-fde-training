@@ -149,6 +149,7 @@ function TaskRuns({ task, newest }: { task: EvalTask; newest: Run[] }) {
   // The small set has other cases, so its scores don't belong on one line.
   const full = newest.filter(({ smoke }) => !smoke);
   const latest = full[0] ?? newest[0];
+  const judged = newest.some(({ judge }) => judge !== null);
   return (
     <AdminSection
       id={task}
@@ -156,6 +157,8 @@ function TaskRuns({ task, newest }: { task: EvalTask; newest: Run[] }) {
       aside={
         <Sparkline
           means={full
+            // Two judges' scores can't be compared (D17).
+            .filter(({ judge }) => judge === latest.judge)
             .slice(0, shown)
             .map(({ mean }) => mean)
             .toReversed()}
@@ -167,6 +170,7 @@ function TaskRuns({ task, newest }: { task: EvalTask; newest: Run[] }) {
         "Cases",
         "Route",
         "Prompt",
+        ...(judged ? ["Judge"] : []),
         "Mean",
         "Hard",
         "Spend",
@@ -187,6 +191,9 @@ function TaskRuns({ task, newest }: { task: EvalTask; newest: Run[] }) {
           </TableCell>
           <TableCell className="font-mono text-xs">{run.route}</TableCell>
           <TableCell className="font-mono text-xs">{run.prompt}</TableCell>
+          {judged && (
+            <TableCell className="font-mono text-xs">{run.judge}</TableCell>
+          )}
           <TableCell>{score(run)}</TableCell>
           <TableCell
             className={

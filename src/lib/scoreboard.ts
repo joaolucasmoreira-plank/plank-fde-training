@@ -47,8 +47,12 @@ export type Run = z.infer<typeof Run>;
 /** Reads content/eval/scoreboard.jsonl's runs, oldest first, or throws the number of the first wrong line. */
 export function parseScoreboard(jsonl: string): Run[] {
   const lines = jsonl.split("\n");
-  // The last line ends with a line break too.
-  if (lines.at(-1) === "") lines.pop();
+  // Without the last line break, the next run would join the last one's line.
+  if (lines.pop() !== "") {
+    throw new Error(
+      `Line ${lines.length + 1} of the scoreboard needs a line break after it.`,
+    );
+  }
   return lines.map((line, index) => {
     let json: unknown;
     try {

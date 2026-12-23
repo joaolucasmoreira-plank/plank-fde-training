@@ -27,7 +27,7 @@ import {
   scoreboardFile,
   type EvalTask,
 } from "../src/lib/scoreboard.ts";
-import { spend, withTrace } from "../src/lib/tracing.ts";
+import { spend, unsavedTraces, withTrace } from "../src/lib/tracing.ts";
 import { printable } from "./commands.ts";
 import { failures, report, warnings, type Result } from "./gate.ts";
 import { findPrompt, parseEvalArgs, pickCases, runEval } from "./golden.ts";
@@ -91,12 +91,13 @@ try {
   for (const [index, { task, title, cases }] of suites.entries()) {
     if (index > 0) console.log("");
     const since = new Date();
+    const unsaved = unsavedTraces();
     const { hard, mean, sd } = await withTrace({ tenant }, () =>
       // A row quotes the model's words, so control characters print as escapes.
       runEval({ title, cases, runs, modelFor, print: say }),
     );
     if (!measured) continue;
-    const { dollars, fallbacks } = await spend({ tenant }, since);
+    const { dollars, fallbacks, unpriced } = await spend({ tenant }, since);
     const { p95 } = await spend({ tenant, names: traceNames[task] }, since);
     results.push({
       run: {
@@ -117,6 +118,7 @@ try {
       },
       hard,
       fallbacks,
+      uncounted: unsavedTraces() - unsaved + unpriced,
     });
   }
 
@@ -131,8 +133,11 @@ try {
     if (asked.gate && failed.length > 0) code = 1;
   }
   if (asked.record) {
-    // Another model's answers would count for the route's.
-    const own = results.filter(({ fallbacks }) => fallbacks === 0);
+    // Another model's answers would count for the route's, and a call that
+    // wasn't counted may be one.
+    const own = results.filter(
+      ({ fallbacks, uncounted }) => fallbacks + uncounted === 0,
+    );
     await appendFile(
       scoreboardFile(),
       own.map(({ run }) => `${JSON.stringify(run)}\n`).join(""),
