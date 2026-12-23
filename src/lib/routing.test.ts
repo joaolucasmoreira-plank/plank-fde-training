@@ -357,28 +357,44 @@ describe("an outage", () => {
     expect(urls[0]).toContain("gemini-3.5-flash-lite");
   });
 
-  it("says Gemini answered when it did, so the call is priced as Gemini's", async () => {
-    settings.outage = "anthropic";
-    vi.resetModules();
-    const { modelFor } = await import("./routing");
-    vi.stubGlobal("fetch", async () =>
-      Response.json({
-        candidates: [
-          { content: { parts: [{ text: "Hi" }] }, finishReason: "STOP" },
-        ],
-      }),
-    );
-    try {
-      const { response } = await generateText({
-        model: modelFor("read"),
-        prompt: "Hi",
-        maxRetries: 0,
-      });
-      expect(response.modelId).toBe("gemini-3.5-flash-lite");
-    } finally {
-      vi.unstubAllGlobals();
-    }
+  const google = {
+    candidates: [
+      { content: { parts: [{ text: "Hi" }] }, finishReason: "STOP" },
+    ],
+  };
+  const claude = (model?: string) => ({
+    type: "message",
+    id: "msg_1",
+    role: "assistant",
+    model,
+    content: [{ type: "text", text: "Hi" }],
+    stop_reason: "end_turn",
+    usage: { input_tokens: 10, output_tokens: 5 },
   });
+
+  it.each([
+    ["anthropic", google, "gemini-3.5-flash-lite"],
+    ["claude-haiku-5-5", claude(), "claude-sonnet-5-5"],
+    ["claude-haiku-5-5", claude("some-alias"), "claude-sonnet-5-5"],
+  ])(
+    "of %s names the model that answered, whatever its answer says",
+    async (outage, answer, id) => {
+      settings.outage = outage;
+      vi.resetModules();
+      const { modelFor } = await import("./routing");
+      vi.stubGlobal("fetch", async () => Response.json(answer));
+      try {
+        const { response } = await generateText({
+          model: modelFor("read"),
+          prompt: "Hi",
+          maxRetries: 0,
+        });
+        expect(response.modelId).toBe(id);
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    },
+  );
 
   it("leaves out a fallback whose key is missing or another provider's", async () => {
     for (const key of [undefined, "sk-ant-api03-test"]) {

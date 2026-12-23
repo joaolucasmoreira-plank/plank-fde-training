@@ -8,7 +8,12 @@ import "server-only";
 
 import { createAnthropic } from "@ai-sdk/anthropic";
 import { createGoogle } from "@ai-sdk/google";
-import { APICallError, defaultSettingsMiddleware, wrapLanguageModel } from "ai";
+import {
+  APICallError,
+  defaultSettingsMiddleware,
+  wrapLanguageModel,
+  type LanguageModelMiddleware,
+} from "ai";
 
 import { config } from "./config.ts";
 import { anthropicModels, googleModels, type Model } from "./models.ts";
@@ -135,6 +140,18 @@ const keyOf = (provider: ProviderName) =>
   provider === "anthropic" ? config.anthropicApiKey : config.geminiApiKey;
 
 /**
+ * Names the model in each answer, which prices the call: Google's answers
+ * name none, and the AI SDK would put the chain's first model there.
+ */
+const named: LanguageModelMiddleware = {
+  specificationVersion: "v4",
+  wrapGenerate: async ({ doGenerate, model: { modelId } }) => {
+    const answer = await doGenerate();
+    return { ...answer, response: { ...answer.response, modelId } };
+  },
+};
+
+/**
  * A provider's model through the AI SDK, with each call saved as a trace. A
  * key that isn't the provider's throws, so it's never sent to the wrong one.
  */
@@ -147,7 +164,12 @@ export function aiModel(provider: ProviderName, id: string) {
   }
   if (down.has(id)) return traced(failing(id));
   if (provider === "anthropic") {
-    return traced(createAnthropic({ apiKey })(id));
+    return traced(
+      wrapLanguageModel({
+        model: createAnthropic({ apiKey })(id),
+        middleware: named,
+      }),
+    );
   }
   return traced(
     wrapLanguageModel({
@@ -167,14 +189,7 @@ export function aiModel(provider: ProviderName, id: string) {
             },
           },
         }),
-        {
-          specificationVersion: "v4",
-          // Google's answers don't name their model, which prices the call.
-          wrapGenerate: async ({ doGenerate }) => {
-            const answer = await doGenerate();
-            return { ...answer, response: { ...answer.response, modelId: id } };
-          },
-        },
+        named,
       ],
     }),
   );
