@@ -35,10 +35,10 @@ import {
 import { z } from "zod";
 
 import {
-  evalPassed,
   finished,
   fleetBranch,
   mergeRound,
+  fleetNumbers,
   report,
   reviewIn,
   squashOf,
@@ -1360,9 +1360,9 @@ function queueWork(repo, gh) {
         process.execPath,
         "--conditions=react-server",
         "--disable-warning=MODULE_TYPELESS_PACKAGE_JSON",
-        ...["cli/eval.ts", "--task", "chat", "--smoke"],
+        ...["cli/eval.ts", "--task", "all", "--smoke", "--gate"],
       );
-      return { ok: smoke.ok && evalPassed(smoke.text), log };
+      return { ok: smoke.ok, log };
     },
 
     publish: async (without) => {
@@ -1401,7 +1401,7 @@ const usage = `Usage:
   node scripts/fleet.mjs merge --batch <n>
   node scripts/fleet.mjs run --local <n> --cloud <n> --batch <n>
   node scripts/fleet.mjs status
-  node scripts/fleet.mjs report`;
+  node scripts/fleet.mjs report [--json <document>]`;
 
 /** @param {string} value */
 function count(value) {
@@ -1484,6 +1484,7 @@ async function main(args) {
     allowPositionals: true,
     options: {
       "dry-run": { type: "boolean" },
+      json: { type: "string" },
       local: { type: "string" },
       cloud: { type: "string" },
       batch: { type: "string" },
@@ -1492,7 +1493,7 @@ async function main(args) {
   });
   const [command, ...rest] = positionals;
   const dryRun = values["dry-run"];
-  const { local, cloud, retry, batch } = values;
+  const { local, cloud, retry, batch, json } = values;
   const lanes = local !== undefined || cloud !== undefined || retry;
 
   const onMain = () => {
@@ -1609,13 +1610,32 @@ async function main(args) {
     }
   };
 
+  if (json !== undefined && command !== "report") throw new Error(usage);
   if (command === "file" && rest.length === 1 && !lanes) {
     file(readFileSync(rest[0], "utf8"), { dryRun, gh });
   } else if (command === "status" && !rest.length && !lanes && !dryRun) {
     console.log(print(look()));
   } else if (command === "report" && !rest.length && !lanes && !dryRun) {
     if (batch) throw new Error(usage);
-    console.log(reported(look()));
+    if (json === undefined) return console.log(reported(look()));
+    const tasks = tasksIn(readFileSync(json, "utf8"));
+    const rows = look().filter(({ job }) =>
+      tasks.some(({ title, issue }) =>
+        issue === "new" ? title === job.title : issue === job.number,
+      ),
+    );
+    if (!tasks.length || rows.length !== tasks.length) {
+      throw new Error(
+        `${json} has ${tasks.length} tasks, and ${rows.length} of the fleet's issues match them.`,
+      );
+    }
+    const numbers = fleetNumbers(
+      rows,
+      retrying(() => briefTimes(gh)),
+    );
+    const file = path.join(root, "content/eval/fleet.json");
+    writeFileSync(file, `${JSON.stringify(numbers, null, 2)}\n`);
+    console.log(`Wrote the numbers of ${rows.length} tasks to ${file}.`);
   } else if (command === "dispatch" && !rest.length && local && cloud) {
     if (batch) throw new Error(usage);
     if (!dryRun) onMain();

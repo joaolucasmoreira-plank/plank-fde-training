@@ -194,7 +194,7 @@ flowchart TB
         PChat["/chat"]
         PVoice["/voice"]
         PKnow["/knowledge · /policies (public)"]
-        PAdmin["/admin · overview · inbox · traces · prompts · assistant · settings"]
+        PAdmin["/admin · overview · inbox · traces · prompts · evals · assistant · settings"]
         PDash["/dashboards · /settings"]
       end
 
@@ -232,7 +232,8 @@ flowchart TB
         Providers["routing.ts: task → model<br/>providers.ts · models.ts · catalog.ts"]
         Analytics["analytics (PostHog events)"]
         Prompts["prompts.ts: promptOf<br/>versions · split"]
-        Tracing["tracing.ts: withTrace · traced<br/>traceSummary · spend"]
+        Tracing["tracing.ts: withTrace · traced<br/>traceSummary · modelHealth · spend"]
+        Scoreboard["scoreboard.ts<br/>eval runs · frameworks · fleet"]
       end
 
       subgraph Inngest["src/inngest"]
@@ -305,6 +306,7 @@ flowchart TB
   Providers -. "when Claude is down,<br/>or ROUTES says so" .-> Gemini
   Providers --> Tracing --> Neon
   PAdmin --> Tracing
+  PAdmin --> Scoreboard
   PAdmin --> Prompts --> Neon
   RChat --> Prompts
   Providers -.terminal only.-> Ollama

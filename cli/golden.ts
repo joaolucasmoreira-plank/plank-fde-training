@@ -6,19 +6,21 @@ import { parseArgs } from "node:util";
 
 import type { LanguageModel } from "ai";
 
-import { evalTasks, type Case, type EvalTask } from "../src/lib/eval-suite.ts";
-import { noise, stats } from "../src/lib/eval.ts";
+import type { Case } from "../src/lib/eval-suite.ts";
+import { noiseOf, stats } from "../src/lib/eval.ts";
 import { versions, type Prompt } from "../src/lib/prompts.ts";
+import { evalTasks, type EvalTask } from "../src/lib/scoreboard.ts";
 import {
   systemName,
   systemPrompt,
   systemVersion,
 } from "../src/lib/system-prompt.ts";
 import { cell } from "./extraction-eval.ts";
+import type { HardFailure } from "./gate.ts";
 
 const maxRuns = 10;
 
-const usage = `Usage: pnpm eval [--task ${evalTasks.join("|")}|all] [--only <case id> | --smoke] [--prompt ${systemName}@<version>] [--runs 1-${maxRuns}]`;
+const usage = `Usage: pnpm eval [--task ${evalTasks.join("|")}|all] [--only <case id> | --smoke] [--prompt ${systemName}@<version>] [--runs 1-${maxRuns}] [--gate] [--record] [--report <file>]`;
 
 export type EvalArgs = {
   tasks: EvalTask[];
@@ -26,6 +28,12 @@ export type EvalArgs = {
   runs: number;
   /** Which cases to run: every one, the smoke set or the one with an id. */
   only: "all" | "smoke" | { id: string };
+  /** Whether a failure of the gate fails the run. */
+  gate: boolean;
+  /** Whether to add the run to the scoreboard. */
+  record: boolean;
+  /** Where to write the report, if anywhere. */
+  report?: string;
 };
 
 /** Reads the flags, or throws a message that ends with the usage line. */
@@ -39,6 +47,9 @@ export function parseEvalArgs(argv: string[]): EvalArgs {
         runs: { type: "string", default: "2" },
         only: { type: "string" },
         smoke: { type: "boolean", default: false },
+        gate: { type: "boolean", default: false },
+        record: { type: "boolean", default: false },
+        report: { type: "string" },
       },
     });
     const runs = Number(values.runs);
@@ -55,10 +66,14 @@ export function parseEvalArgs(argv: string[]): EvalArgs {
         `--task must be one of ${evalTasks.join(", ")}, all, not "${values.task}".`,
       );
     }
-    const { only, smoke, prompt } = values;
+    const { only, smoke, prompt, gate, record, report } = values;
     if (only !== undefined && (smoke || tasks.length > 1)) {
       throw new Error("--only runs one case of one task, without --smoke.");
     }
+    if (only !== undefined && record) {
+      throw new Error("--record needs every case, or --smoke, not --only.");
+    }
+    if (report === "") throw new Error("--report needs a file.");
     if (prompt !== undefined && !tasks.includes("chat")) {
       throw new Error(
         "--prompt is the chat's, so it needs --task chat or all.",
@@ -69,6 +84,9 @@ export function parseEvalArgs(argv: string[]): EvalArgs {
       prompt: prompt ?? systemVersion,
       runs,
       only: only !== undefined ? { id: only } : smoke ? "smoke" : "all",
+      gate,
+      record,
+      report,
     };
   } catch (error) {
     throw new Error(`${(error as Error).message}\n${usage}`);
@@ -129,6 +147,7 @@ const atOnce = 8;
 /**
  * Answers and scores each case `runs` times, a few cases at once, and prints
  * their rows in order, then the mean of every score and what counts as noise.
+ * Returns the mean, its spread and the cases that failed outright.
  * A model call that fails stops it, so a case is never scored on an answer it
  * didn't give.
  */
@@ -138,13 +157,14 @@ export async function runEval({
   runs,
   modelFor,
   print,
-}: EvalOptions): Promise<void> {
+}: EvalOptions): Promise<{ mean: number; sd: number; hard: HardFailure[] }> {
   print(
     `${title}, ${cases.length} ${cases.length === 1 ? "case" : "cases"}, ${runs} ${runs === 1 ? "run" : "runs"} each\n`,
   );
   print("| Case | Kind | Mean | SD | Last reason |");
   print("| --- | --- | --- | --- | --- |");
   const all: number[] = [];
+  const hard: HardFailure[] = [];
   const step = Math.max(1, Math.floor(atOnce / runs));
   for (let start = 0; start < cases.length; start += step) {
     const scored = await settled(
@@ -160,6 +180,10 @@ export async function runEval({
       const scores = results.map(({ score }) => score);
       all.push(...scores);
       const { mean, sd } = stats(scores);
+      const failed = results.filter((result) => result.hard);
+      if (failed.length > 0) {
+        hard.push({ id, reason: failed[0].reason, times: failed.length });
+      }
       const reason = shorten(results[runs - 1].reason);
       print(
         `| ${cell(id)} | ${cell(kind)} | ${mean.toFixed(2)} | ${sd.toFixed(2)} | ${cell(reason)} |`,
@@ -168,6 +192,7 @@ export async function runEval({
   }
   const { mean, sd } = stats(all);
   print(
-    `\nMean ${mean.toFixed(2)}, SD ${sd.toFixed(2)} over ${all.length} scored answers; a change under ${noise(all).toFixed(2)} is noise at this size`,
+    `\nMean ${mean.toFixed(2)}, SD ${sd.toFixed(2)} over ${all.length} scored answers; a change under ${noiseOf(sd, all.length).toFixed(2)} is noise at this size`,
   );
+  return { mean, sd, hard };
 }

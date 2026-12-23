@@ -11,6 +11,7 @@ import {
   traced,
   traceSummary,
   traceTotals,
+  unsavedTraces,
   withTrace,
 } from "./tracing.ts";
 
@@ -363,8 +364,10 @@ describe("recordTrace", () => {
     vi.spyOn(db, "query").mockReturnValue(new Promise(() => {}));
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
 
+    const before = unsavedTraces();
     await recordTrace(trace, 5);
 
+    expect(unsavedTraces()).toBe(before + 1);
     expect(log).toHaveBeenCalledWith(
       "A model call's trace wasn't saved:",
       "no answer within 5 ms",
@@ -512,15 +515,22 @@ describe("spend", () => {
       dollars: 2,
       p95: 195,
       unpriced: 0,
+      fallbacks: 0,
     });
     expect(await spend({ ...context, names: ["none"] }, minuteAgo)).toEqual({
       calls: 0,
       dollars: 0,
       p95: null,
       unpriced: 0,
+      fallbacks: 0,
     });
 
     await add({ dollars: null });
     expect(await spend(context, minuteAgo)).toMatchObject({ unpriced: 1 });
+    // Without names or a model, everything the tenant was charged.
+    expect(await spend({ tenant: "routes" }, minuteAgo)).toMatchObject({
+      calls: 6,
+      dollars: 4,
+    });
   });
 });

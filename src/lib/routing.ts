@@ -17,7 +17,7 @@ import {
 
 import { config } from "./config.ts";
 import { anthropicModels, googleModels, type Model } from "./models.ts";
-import { traced } from "./tracing.ts";
+import { traced, withTrace } from "./tracing.ts";
 
 type Size = "small" | "large";
 
@@ -243,6 +243,9 @@ async function orNext<T>(
   }
 }
 
+/** Marks the traces of the calls `call` makes: a model answering for one that was down. */
+const fallback = <T>(call: () => T): T => withTrace({ fallback: true }, call);
+
 /**
  * The first model, with each call it can't answer for now going to the next,
  * and so on. A stream moves on only while it hasn't started. When all fail,
@@ -257,9 +260,9 @@ export function chain(
       middleware: {
         specificationVersion: "v4",
         wrapGenerate: ({ doGenerate, params }) =>
-          orNext(doGenerate, () => next.doGenerate(params)),
+          orNext(doGenerate, () => fallback(() => next.doGenerate(params))),
         wrapStream: ({ doStream, params }) =>
-          orNext(doStream, () => next.doStream(params)),
+          orNext(doStream, () => fallback(() => next.doStream(params))),
       },
     }),
   );

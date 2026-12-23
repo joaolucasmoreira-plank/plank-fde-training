@@ -30,6 +30,12 @@ const nextConfig: NextConfig = {
     "/api/chat": ["./content/knowledge/**/*.md"],
     "/knowledge": ["./content/knowledge/**/*.md"],
     "/knowledge/**": ["./content/knowledge/**/*.md"],
+    // The files src/lib/scoreboard.ts reads.
+    "/admin/evals": [
+      "./content/eval/scoreboard.jsonl",
+      "./content/eval/fleet.json",
+      "./docs/frameworks.md",
+    ],
     // Attaching a recording runs ffmpeg, which tracing can't see.
     "/requests/*": ["./node_modules/ffmpeg-static/ffmpeg"],
     // So does transcribing a voice line clip.

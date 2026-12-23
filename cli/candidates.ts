@@ -14,7 +14,7 @@ import {
   schemas,
   type Kind,
 } from "../src/lib/document-model.ts";
-import { evalTasks, type EvalTask } from "../src/lib/eval-suite.ts";
+import { evalTasks, type EvalTask } from "../src/lib/scoreboard.ts";
 import {
   parseGolden,
   parseIntake,

@@ -1,0 +1,10 @@
+{
+  "tasks": 50,
+  "merged": 50,
+  "minutes": 169.7,
+  "reverted": 0,
+  "briefToMerge": {
+    "median": 264,
+    "p90": 333
+  }
+}

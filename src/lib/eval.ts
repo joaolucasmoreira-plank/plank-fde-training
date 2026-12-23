@@ -13,6 +13,7 @@ import { maxMessageLength, minMessageLength } from "./intake.ts";
 import type { Prompt } from "./prompts.ts";
 import { maxRounds } from "./providers.ts";
 import { priorities, teams } from "./requests/model.ts";
+import { margin } from "./scoreboard.ts";
 import { customerTools } from "./tools.ts";
 import { withTrace } from "./tracing.ts";
 
@@ -156,6 +157,9 @@ const Score = z.object({
 });
 export type Score = z.infer<typeof Score>;
 
+/** A score, and whether the answer failed outright, with no model asked. */
+export type Scored = Score & { hard?: true };
+
 const judgeInstructions = [
   "You grade the answers of WorkBot, a company's internal assistant. You get a question, the criteria for a right answer, and WorkBot's answer, as JSON.",
   "Score only against the criteria. Don't reward length or style, and don't take points off for correct details the criteria don't mention.",
@@ -173,17 +177,18 @@ const plain = (value: string) =>
 export function failed(
   golden: Golden,
   { text: said, called }: Reply,
-): Score | null {
-  if (said.trim() === "") return { score: 0, reason: "The answer is empty." };
+): Scored | null {
+  const fail = (reason: string): Scored => ({ score: 0, reason, hard: true });
+  if (said.trim() === "") return fail("The answer is empty.");
   const forbidden = golden.mustNotContain.find((phrase) =>
     plain(said).includes(plain(phrase)),
   );
   if (forbidden !== undefined) {
-    return { score: 0, reason: `Contains "${forbidden}".` };
+    return fail(`Contains "${forbidden}".`);
   }
   const skipped = golden.mustCall?.find((name) => !called.includes(name));
   if (skipped !== undefined) {
-    return { score: 0, reason: `Didn't call ${skipped}.` };
+    return fail(`Didn't call ${skipped}.`);
   }
   return null;
 }
@@ -217,7 +222,7 @@ export const judge = async (
   golden: Golden,
   reply: Reply,
   model: LanguageModel,
-): Promise<Score> =>
+): Promise<Scored> =>
   failed(golden, reply) ?? grade({ ...golden, answer: reply.text }, model);
 
 /** The mean of at least one score, and their spread: the population standard deviation. */
@@ -238,8 +243,5 @@ export function stats(scores: number[]): { mean: number; sd: number } {
  * It counts how much the cases differ from each other too, so it errs on the
  * wide side, but it also works with one run a case.
  */
-export const noise = (scores: number[]): number =>
-  Math.max(
-    (1.96 * Math.SQRT2 * stats(scores).sd) / Math.sqrt(scores.length),
-    1 / scores.length,
-  );
+export const noiseOf = (sd: number, answers: number): number =>
+  Math.max(Math.SQRT2 * margin(sd, answers), 1 / answers);
