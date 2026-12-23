@@ -1,10 +1,11 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   frameworkMeans,
   parseScoreboard,
   readFleetNumbers,
   readFrameworkMeans,
+  readNightlyRuns,
   readScoreboard,
 } from "./scoreboard";
 
@@ -52,6 +53,42 @@ describe("parseScoreboard", () => {
     expect(() => parseScoreboard(`${line()}\n${line()}`)).toThrow(
       "Line 2 of the scoreboard needs a line break after it.",
     );
+  });
+});
+
+describe("readNightlyRuns", () => {
+  afterEach(() => vi.restoreAllMocks());
+  const answer = (body: string, status = 200) =>
+    vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValue(new Response(body, { status }));
+
+  it("reads the runs on the eval_scoreboard branch", async () => {
+    const fetched = answer(`${line()}\n`);
+    expect(await readNightlyRuns()).toEqual([run]);
+    expect(fetched.mock.calls[0][0]).toContain(
+      "/eval_scoreboard/scoreboard.jsonl",
+    );
+  });
+
+  it("has none before the first night", async () => {
+    answer("404: Not Found", 404);
+    expect(await readNightlyRuns()).toEqual([]);
+  });
+
+  it.each([
+    ["GitHub fails", () => answer("", 500)],
+    ["a line is wrong", () => answer("{}\n")],
+    [
+      "GitHub can't be reached",
+      () =>
+        vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("offline")),
+    ],
+  ])("is null, and logged, when %s", async (_, given) => {
+    given();
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    expect(await readNightlyRuns()).toBeNull();
+    expect(log).toHaveBeenCalledOnce();
   });
 });
 

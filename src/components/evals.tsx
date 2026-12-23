@@ -8,6 +8,7 @@ import {
   margin,
   readFleetNumbers,
   readFrameworkMeans,
+  readNightlyRuns,
   readScoreboard,
   type EvalTask,
   type Run,
@@ -29,20 +30,23 @@ const score = ({ mean, sd, cases, runs }: Run) =>
   `${mean.toFixed(2)} ± ${margin(sd, cases * runs).toFixed(2)}`;
 
 /**
- * Each eval's recorded runs, then the last day's failed calls and fallbacks,
+ * Each eval's recorded runs, the nightly ones too, then the last day's failed calls and fallbacks,
  * the framework comparison and the fleet's first tasks. Admins only: anyone
  * else goes to sign in, or gets the not-found page.
  */
 export async function Evals() {
   await requireAdmin("/admin/evals");
   await connection();
-  const [recorded, health, frameworks, fleet] = await Promise.all([
+  const [recorded, nightly, health, frameworks, fleet] = await Promise.all([
     readScoreboard(),
+    readNightlyRuns(),
     modelHealth(24),
     readFrameworkMeans(),
     readFleetNumbers(),
   ]);
-  const newest = recorded.toReversed();
+  const newest = [...recorded, ...(nightly ?? [])].sort(
+    (a, b) => Date.parse(b.at) - Date.parse(a.at),
+  );
   const total = (field: "failed" | "stoodIn") =>
     health
       .reduce((sum, model) => sum + model[field], 0)
@@ -50,6 +54,12 @@ export async function Evals() {
 
   return (
     <>
+      {nightly === null && (
+        <p className="text-sm text-muted-foreground">
+          The nightly runs couldn&apos;t be read from GitHub, so they&apos;re
+          missing here.
+        </p>
+      )}
       {evalTasks.map((task) => (
         <TaskRuns
           key={task}

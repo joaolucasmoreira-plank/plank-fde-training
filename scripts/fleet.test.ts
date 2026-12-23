@@ -110,7 +110,7 @@ function github(issues: Issue[], failAt?: string) {
 }
 
 const documents = readdirSync(path.join(root, "docs")).filter((name) =>
-  /^fleet-tasks.*\.md$/.test(name),
+  /^(fleet|eval)-tasks.*\.md$/.test(name),
 );
 
 describe.each(documents)("docs/%s", (name) => {

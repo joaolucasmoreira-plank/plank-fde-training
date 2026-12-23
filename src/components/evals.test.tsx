@@ -9,18 +9,20 @@ import { recordTrace } from "@/lib/tracing";
 
 vi.mock("next/server", () => ({ connection: vi.fn(async () => {}) }));
 
-const { requireAdmin, readScoreboard } = vi.hoisted(() => ({
+const { requireAdmin, readScoreboard, readNightlyRuns } = vi.hoisted(() => ({
   requireAdmin: vi.fn<(path: string) => Promise<User>>(async () => ({
     email: "ada@example.com",
     name: "Ada",
     admin: true,
   })),
   readScoreboard: vi.fn<() => Promise<Run[]>>(async () => []),
+  readNightlyRuns: vi.fn<() => Promise<Run[] | null>>(async () => []),
 }));
 vi.mock("@/lib/auth", () => ({ requireAdmin }));
 vi.mock("@/lib/scoreboard", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/scoreboard")>()),
   readScoreboard,
+  readNightlyRuns,
 }));
 
 const render = async () => renderToStaticMarkup(await Evals());
@@ -96,6 +98,25 @@ describe("Evals", () => {
     );
     // One run makes no line.
     expect(markup.match(/<polyline/g)).toHaveLength(1);
+  });
+
+  it("puts the nightly runs among the recorded ones, by date", async () => {
+    readScoreboard.mockResolvedValueOnce([run(1), run(3, { mean: 0.95 })]);
+    readNightlyRuns.mockResolvedValueOnce([run(2), run(4, { mean: 0.97 })]);
+    const markup = await render();
+
+    expect(text(markup)).toContain("chat: 0.97");
+    expect(markup).toContain("4 full runs: 0.90, 0.90, 0.95, 0.97");
+    expect(text(markup)).not.toContain("couldn&#x27;t be read");
+  });
+
+  it("shows the recorded runs when the nightly ones can't be read, and says so", async () => {
+    readScoreboard.mockResolvedValueOnce([run(1)]);
+    readNightlyRuns.mockResolvedValueOnce(null);
+    const page = text(await render());
+
+    expect(page).toContain("The nightly runs couldn&#x27;t be read");
+    expect(page).toContain("chat: 0.90");
   });
 
   it("lists the 20 newest runs of a task", async () => {

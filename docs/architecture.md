@@ -264,6 +264,7 @@ flowchart TB
     PostHog["PostHog"]
     InngestCloud["Inngest Cloud"]
     Web["Public web"]
+    GitHub["GitHub: nightly eval runs<br/>(eval_scoreboard branch)"]
   end
 
   Visitor --> Site
@@ -295,6 +296,7 @@ flowchart TB
   RTrans --> Transcribe --> Cohere
   AInv --> Investigate --> Research --> Web
   Investigate --> Tools
+  PAdmin --> Scoreboard --> GitHub
   ARec --> Video
 
   Intake --> Providers

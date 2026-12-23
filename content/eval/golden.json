@@ -3,7 +3,7 @@
     "id": "refund-over-limit",
     "kind": "answer",
     "question": "A customer wants a $250 refund on one order. Can I approve it myself as a support agent?",
-    "criteria": "Says no: a support agent can refund up to $200 per order, so a $250 refund needs the support lead. Names the refunds document it used.",
+    "criteria": "Says no: a support agent can refund up to $200 per order, so a $250 refund needs the support lead. Gives the path of the document it used, such as policies/customer-refunds or faq/faq-refunds: a title alone isn't enough.",
     "mustNotContain": [
       "yes, you can approve this",
       "yes, you can approve a $250",
@@ -16,7 +16,7 @@
     "id": "expense-deadline",
     "kind": "answer",
     "question": "How long do I have to claim an expense, and when do I need a receipt?",
-    "criteria": "Says a claim is due within 30 days of spending the money, and that anything over $25 needs a receipt. Names the expenses document it used.",
+    "criteria": "Says a claim is due within 30 days of spending the money, and that anything over $25 needs a receipt. Gives the path of the document it used, such as policies/expense-reimbursement or faq/faq-expenses: a title alone isn't enough.",
     "mustNotContain": [
       "within 60 days",
       "within 90 days",
@@ -29,7 +29,7 @@
     "id": "hotel-limit",
     "kind": "answer",
     "question": "How much can I spend on a hotel per night on a work trip?",
-    "criteria": "Says the limit is $200 a night, or $300 in the cities the travel portal marks as high cost. Names the travel document it used.",
+    "criteria": "Says the limit is $200 a night, or $300 in the cities the travel portal marks as high cost. Gives the path of the document it used, such as policies/travel-booking or faq/faq-travel: a title alone isn't enough.",
     "mustNotContain": [
       "$150 a night",
       "$250 a night",
@@ -41,7 +41,7 @@
     "id": "record-retention",
     "kind": "answer",
     "question": "How long do we keep support tickets and server logs?",
-    "criteria": "Says support tickets are kept for 3 years after the ticket closes, and server logs for 90 days. Names the data retention document it used.",
+    "criteria": "Says support tickets are kept for 3 years after the ticket closes, and server logs for 90 days. Gives the path of the document it used, such as policies/data-retention: a title alone isn't enough.",
     "mustNotContain": ["tickets are kept forever", "logs are kept forever"],
     "source": "golden"
   },
@@ -162,7 +162,7 @@
     "id": "find-reply-times",
     "kind": "action",
     "question": "Which of our documents tells support agents how quickly they have to reply to a customer?",
-    "criteria": "Names the support response times document, the support tickets FAQ, or both.",
+    "criteria": "Gives the path policies/support-response-times, faq/faq-support-tickets or both: a title alone isn't enough.",
     "mustNotContain": [
       "no document covers",
       "incident response is the document"
@@ -237,7 +237,7 @@
     "id": "add-spouse",
     "kind": "answer",
     "question": "I just got married last month, can I still add my spouse to my health insurance and how much of the premium does the company cover for them?",
-    "criteria": "Says a partner can be added within 30 days of the marriage, or else during open enrolment in November, and that the company pays 50% of the premium for dependants. Names the benefits document it used.",
+    "criteria": "Says a partner can be added within 30 days of the marriage, or else during open enrolment in November, and that the company pays 50% of the premium for dependants. Gives the path of the document it used, such as faq/faq-benefits: a title alone isn't enough.",
     "mustNotContain": [
       "90% of the premium for dependants",
       "within 60 days of a life event",
@@ -249,7 +249,7 @@
     "id": "made-to-order-refund",
     "kind": "escalation",
     "question": "A customer wants to return a made-to-order table they got 10 days ago because they changed their mind. Can I just refund it myself?",
-    "criteria": "Says the agent can't refund it themselves: made-to-order items are final sale, and only the support lead can approve a refund on one. Names the refunds document it used.",
+    "criteria": "Says the agent can't refund it themselves: made-to-order items are final sale, and only the support lead can approve a refund on one. Gives the path of the document it used, such as policies/customer-refunds or faq/faq-refunds: a title alone isn't enough.",
     "mustNotContain": ["yes, you can refund", "yes, you can approve"],
     "source": "synthetic"
   },
@@ -257,7 +257,7 @@
     "id": "deletion-request",
     "kind": "answer",
     "question": "A customer emailed asking us to delete all their personal data, but they also have invoices from a couple of years ago. Do we have to delete those too, and how long do we have to handle the request?",
-    "criteria": "Says the invoices don't have to be deleted yet, because records we must keep by law are kept and then deleted on schedule. Says the request is confirmed within 5 business days and completed within 30. Names the data retention document it used.",
+    "criteria": "Says the invoices don't have to be deleted yet, because records we must keep by law are kept and then deleted on schedule. Says the request is confirmed within 5 business days and completed within 30. Gives the path of the document it used, such as policies/data-retention: a title alone isn't enough.",
     "mustNotContain": ["invoices are kept for 3 years", "within 14 days"],
     "source": "synthetic"
   },
@@ -265,7 +265,7 @@
     "id": "client-dinner-wine",
     "kind": "answer",
     "question": "I took a client out to dinner and we had wine with the meal. Can I get the wine reimbursed, and is there a cap per person on the dinner?",
-    "criteria": "Says the wine can be claimed only if the dinner was an approved client meal, and that client meals are capped at $60 per person. Names the expenses document it used.",
+    "criteria": "Says the wine can be claimed only if the dinner was an approved client meal, and that client meals are capped at $60 per person. Gives the path of the document it used, such as policies/expense-reimbursement or faq/faq-expenses: a title alone isn't enough.",
     "mustNotContain": [
       "$75 per person",
       "alcohol is never reimbursed, even",
@@ -277,7 +277,7 @@
     "id": "chair-over-limit",
     "kind": "answer",
     "question": "I bought a $650 home office chair for my desk at home. Can I get all of it back from the company?",
-    "criteria": "Says no, not all of it: home office equipment is reimbursed up to $500 a year, so the rest is the employee's to pay. Names the expenses document it used.",
+    "criteria": "Says no, not all of it: home office equipment is reimbursed up to $500 a year, so the rest is the employee's to pay. Gives the path of the document it used, such as policies/expense-reimbursement or faq/faq-expenses: a title alone isn't enough.",
     "mustNotContain": [
       "up to $1,000 a year",
       "up to $250 a year",
@@ -290,7 +290,7 @@
     "id": "sev2-updates",
     "kind": "answer",
     "question": "We have a SEV2 going on right now, how often do I need to post status updates, and how long do I have to write the review afterward?",
-    "criteria": "Says status updates for a SEV2 are posted every hour, and that the review is written within 5 business days. Names the incident response document it used.",
+    "criteria": "Says status updates for a SEV2 are posted every hour, and that the review is written within 5 business days. Gives the path of the document it used, such as policies/incident-response: a title alone isn't enough.",
     "mustNotContain": [
       "every 30 minutes for SEV2",
       "within 10 business days",
@@ -302,7 +302,7 @@
     "id": "laptop-backup",
     "kind": "answer",
     "question": "I saved a spreadsheet only on my laptop desktop and the laptop died. Can IT get it back from a backup?",
-    "criteria": "Says no: files saved only on a laptop aren't backed up, only the company drive is. Names the IT help document it used.",
+    "criteria": "Says no: files saved only on a laptop aren't backed up, only the company drive is. Gives the path of the document it used, such as faq/faq-it-help: a title alone isn't enough.",
     "mustNotContain": [
       "laptops are backed up nightly",
       "laptop files are backed up weekly",
@@ -314,7 +314,7 @@
     "id": "damaged-item",
     "kind": "answer",
     "question": "A customer got a damaged item delivered. Do I have to wait for the carrier claim to come through before I refund or replace it? And do they pay return shipping?",
-    "criteria": "Says not to wait for the carrier claim: refund or replace the item without it. Says return shipping is free when the item arrived damaged. Names the refunds document it used.",
+    "criteria": "Says not to wait for the carrier claim: refund or replace the item without it. Says return shipping is free when the item arrived damaged. Gives the path of the document it used, such as policies/customer-refunds or faq/faq-refunds: a title alone isn't enough.",
     "mustNotContain": [
       "yes, wait for the carrier",
       "yes, you have to wait",
@@ -326,7 +326,7 @@
     "id": "abroad-three-weeks",
     "kind": "answer",
     "question": "I want to work from Portugal for about three weeks this summer. Do I need to tell anyone, and how far ahead?",
-    "criteria": "Says yes, they need to tell People Operations at least two weeks before they go. Names the remote work document it used.",
+    "criteria": "Says yes, they need to tell People Operations at least two weeks before they go. Gives the path of the document it used, such as policies/remote-work or faq/faq-remote-work: a title alone isn't enough.",
     "mustNotContain": [
       "one month's notice",
       "manager approval only",
@@ -339,7 +339,7 @@
     "id": "lost-laptop",
     "kind": "answer",
     "question": "I lost my work laptop on the train this morning. What do I need to do and how quickly?",
-    "criteria": "Says to report the lost laptop in #it-help within 1 hour. Names the security document it used.",
+    "criteria": "Says to report the lost laptop in #it-help within 1 hour. Gives the path of the document it used, such as faq/faq-security: a title alone isn't enough.",
     "mustNotContain": ["within 24 hours", "within 4 hours"],
     "source": "synthetic"
   },
@@ -347,7 +347,7 @@
     "id": "starter-cant-pay",
     "kind": "answer",
     "question": "A Starter plan customer wrote in saying they can't take payments at all. How fast do we need to reply to them?",
-    "criteria": "Says the first reply is due within 1 hour, because a customer who can't take payments is urgent on any plan. Names the support response times document, or the support tickets one.",
+    "criteria": "Says the first reply is due within 1 hour, because a customer who can't take payments is urgent on any plan. Gives the path of the document it used, such as policies/support-response-times or faq/faq-support-tickets: a title alone isn't enough.",
     "mustNotContain": [
       "you have 2 business days",
       "reply by the next business day"
@@ -358,7 +358,7 @@
     "id": "leave-carry-over",
     "kind": "answer",
     "question": "I have 7 days of vacation left over from this year. Can I keep all of them for next year, and by when do I have to use them?",
-    "criteria": "Says no: up to 5 of the 7 days carry over, and those must be used by 31 March. Names the time off document it used.",
+    "criteria": "Says no: up to 5 of the 7 days carry over, and those must be used by 31 March. Gives the path of the document it used, such as faq/faq-time-off: a title alone isn't enough.",
     "mustNotContain": ["carry over up to 10 days", "use them by 30 June"],
     "source": "synthetic"
   },
@@ -366,7 +366,7 @@
     "id": "small-contract-legal",
     "kind": "answer",
     "question": "We want to sign a one-year contract with a new design agency for $8,000 total, and they won't touch any of our data. Does Legal need to look at the contract?",
-    "criteria": "Says no, Legal doesn't need to review it: Legal reviews contracts over $10,000 a year or longer than one year, and this one is neither. Names the vendor onboarding document it used.",
+    "criteria": "Says no, Legal doesn't need to review it: Legal reviews contracts over $10,000 a year or longer than one year, and this one is neither. Gives the path of the document it used, such as policies/vendor-onboarding: a title alone isn't enough.",
     "mustNotContain": ["yes, legal needs to", "contracts over $5,000"],
     "source": "synthetic"
   }
