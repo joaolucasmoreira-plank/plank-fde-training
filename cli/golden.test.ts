@@ -153,7 +153,9 @@ describe("runEval", () => {
       /^\| one \| answer \| 1\.00 \| 0\.00 \| a\\\|b x+… \|$/,
     );
     expect(lines[4]).toBe('| two | answer | 0.00 | 0.00 | Contains "wrong". |');
-    expect(lines[5]).toBe("\nMean 0.50, SD 0.50 over 4 scored answers");
+    expect(lines[5]).toBe(
+      "\nMean 0.50, SD 0.50 over 4 scored answers; a change under 0.69 is noise at this size",
+    );
   });
 
   it("stops when a model call fails, with no row for the case and no mean", async () => {

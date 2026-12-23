@@ -115,6 +115,11 @@ describe("aiModel", () => {
 });
 
 describe("modelFor", () => {
+  it("judges the chat's answers on another model than the chat's", () => {
+    expect(defaultRoutes.judge[0]).toBe("anthropic/large");
+    expect(defaultRoutes.chat[0]).toBe("anthropic/small");
+  });
+
   it("runs the first route of the table, or ROUTES's in its place", () => {
     expect(modelFor("chat").modelId).toBe("claude-haiku-5-5");
     expect(modelFor("generate").modelId).toBe("claude-sonnet-5-5");
@@ -417,8 +422,8 @@ describe("withOverrides", () => {
       chat: ["anthropic/large", "anthropic/small", "google/small"],
       judge: [
         "google/large",
-        "anthropic/small",
         "anthropic/large",
+        "anthropic/small",
         "google/small",
       ],
     });

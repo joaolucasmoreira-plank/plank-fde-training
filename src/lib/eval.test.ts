@@ -5,6 +5,7 @@ import { query } from "./db";
 import {
   answer,
   judge,
+  noise,
   parseGolden,
   parseIntake,
   stats,
@@ -319,5 +320,14 @@ describe("stats", () => {
     [[1, 1, 1], 1, 0],
   ])("of %j is %d, spread %d", (scores, mean, sd) => {
     expect(stats(scores)).toEqual({ mean, sd });
+  });
+});
+
+describe("noise", () => {
+  it.each([
+    ["the margin between two runs", [0, 1, 0, 1], 0.693],
+    ["one answer, when every score is the same", [1, 1, 1, 1], 0.25],
+  ])("is %s", (_, scores, change) => {
+    expect(noise(scores)).toBeCloseTo(change, 3);
   });
 });

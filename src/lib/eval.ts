@@ -167,14 +167,13 @@ const plain = (value: string) =>
   value.toLowerCase().replace(/’/g, "'").replace(/\s+/g, " ");
 
 /**
- * Scores a reply from 0 to 1. An empty one, one with a forbidden phrase
- * or one that skipped a tool it needed scores 0 without a model call. Throws when the model gives no valid score.
+ * The 0 a reply gets before any model reads it: when it's empty, has a
+ * forbidden phrase or lacks a tool it needed. Null when it's the judge's to score.
  */
-export async function judge(
+export function failed(
   golden: Golden,
   { text: said, called }: Reply,
-  model: LanguageModel,
-): Promise<Score> {
+): Score | null {
   if (said.trim() === "") return { score: 0, reason: "The answer is empty." };
   const forbidden = golden.mustNotContain.find((phrase) =>
     plain(said).includes(plain(phrase)),
@@ -186,15 +185,25 @@ export async function judge(
   if (skipped !== undefined) {
     return { score: 0, reason: `Didn't call ${skipped}.` };
   }
+  return null;
+}
 
-  const { question, criteria } = golden;
+/** The judge model's score for an answer, from 0 to 1. Throws when it gives no valid one. */
+export async function grade(
+  {
+    question,
+    criteria,
+    answer,
+  }: Record<"question" | "criteria" | "answer", string>,
+  model: LanguageModel,
+): Promise<Score> {
   const { output } = await withTrace(
     { name: "judge", prompt: "workbot/judge@1" },
     () =>
       generateText({
         model,
         instructions: judgeInstructions,
-        prompt: JSON.stringify({ question, criteria, answer: said }),
+        prompt: JSON.stringify({ question, criteria, answer }),
         output: Output.object({ schema: Score }),
         maxOutputTokens: 1024,
         abortSignal: AbortSignal.timeout(timeoutMs),
@@ -202,6 +211,14 @@ export async function judge(
   );
   return output;
 }
+
+/** Scores a reply from 0 to 1, asking the model only when it hasn't failed already. */
+export const judge = async (
+  golden: Golden,
+  reply: Reply,
+  model: LanguageModel,
+): Promise<Score> =>
+  failed(golden, reply) ?? grade({ ...golden, answer: reply.text }, model);
 
 /** The mean of at least one score, and their spread: the population standard deviation. */
 export function stats(scores: number[]): { mean: number; sd: number } {
@@ -213,3 +230,14 @@ export function stats(scores: number[]): { mean: number; sd: number } {
     sd: Math.sqrt(average(scores.map((score) => (score - mean) ** 2))),
   };
 }
+
+/**
+ * The smallest change between two runs this size that means anything: the
+ * 95% margin of the difference between their means, and never less than one
+ * answer going from right to wrong, or a perfect run would call any change real.
+ */
+export const noise = (scores: number[]): number =>
+  Math.max(
+    (1.96 * Math.SQRT2 * stats(scores).sd) / Math.sqrt(scores.length),
+    1 / scores.length,
+  );
