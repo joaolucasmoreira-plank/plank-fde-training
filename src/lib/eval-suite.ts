@@ -21,14 +21,12 @@ import {
   triageScore,
   type Golden,
   type IntakeCase,
-  type Score,
+  type Scored,
 } from "./eval.ts";
 import type { Source } from "./extract.ts";
 import { triage } from "./intake.ts";
 import type { Prompt } from "./prompts.ts";
-
-export const evalTasks = ["chat", "extract", "triage"] as const;
-export type EvalTask = (typeof evalTasks)[number];
+import type { EvalTask } from "./scoreboard.ts";
 
 export type Case = {
   id: string;
@@ -42,7 +40,7 @@ export type Case = {
   score: (
     modelFor: (task: EvalTask) => LanguageModel,
     ask?: <T>(call: () => Promise<T>) => Promise<T>,
-  ) => Promise<Score>;
+  ) => Promise<Scored>;
 };
 
 const read = async (name: string) =>

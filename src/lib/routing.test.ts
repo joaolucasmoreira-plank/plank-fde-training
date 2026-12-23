@@ -337,9 +337,11 @@ describe("an outage", () => {
     } finally {
       vi.unstubAllGlobals();
     }
-    const traces = await query<{ model: string; error: string }>(
-      "select model, error from traces order by seq",
-    );
+    const traces = await query<{
+      model: string;
+      error: string;
+      fallback: boolean;
+    }>("select model, error, fallback from traces order by seq");
     return { urls, traces };
   }
 
@@ -352,8 +354,9 @@ describe("an outage", () => {
       {
         model: "claude-haiku-5-5",
         error: "Simulated outage of claude-haiku-5-5",
+        fallback: false,
       },
-      { model: "claude-sonnet-5-5" },
+      { model: "claude-sonnet-5-5", fallback: true },
     ]);
   });
 

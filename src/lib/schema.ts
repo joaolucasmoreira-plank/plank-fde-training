@@ -233,6 +233,9 @@ export const schema: readonly string[] = [
   )`,
   `create index if not exists traces_created_at_idx
     on traces (created_at desc, seq desc)`,
+  // Whether the call answered for a model that was down.
+  `alter table traces
+    add column if not exists fallback boolean not null default false`,
   // The versions of each prompt and their shares of traffic
   // (src/lib/prompts.ts).
   `create table if not exists prompts (

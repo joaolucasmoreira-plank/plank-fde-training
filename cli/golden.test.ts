@@ -14,18 +14,27 @@ describe("parseEvalArgs", () => {
       prompt: "workbot/system@code",
       runs: 2,
       only: "all",
+      gate: false,
+      record: false,
     });
   });
 
   it("reads each flag", () => {
     const prompt = ["--prompt", "workbot/system@2"];
+    const gated = ["--gate", "--record", "--report", "report.md"];
     expect(
-      parseEvalArgs(["--task", "all", "--smoke", "--runs=10", ...prompt]),
+      parseEvalArgs([
+        ...["--task", "all", "--smoke", "--runs=10"],
+        ...[...prompt, ...gated],
+      ]),
     ).toEqual({
       tasks: ["chat", "extract", "triage"],
       prompt: "workbot/system@2",
       runs: 10,
       only: "smoke",
+      gate: true,
+      record: true,
+      report: "report.md",
     });
     expect(parseEvalArgs(["--task=triage", "--only", "wifi"])).toMatchObject({
       tasks: ["triage"],
@@ -42,6 +51,8 @@ describe("parseEvalArgs", () => {
     [["--only", "wifi", "--task", "all"], /one case of one task/],
     [["--only", "wifi", "--smoke"], /without --smoke/],
     [["--task", "triage", "--prompt", "workbot/system@2"], /the chat's/],
+    [["--only", "wifi", "--record"], /--record needs every case/],
+    [["--report="], /--report needs a file/],
     [["--fast"], /--fast/],
     [["extra"], /extra/],
   ])("refuses %j with the usage", (argv, reason) => {
@@ -140,7 +151,7 @@ describe("runEval", () => {
       `{"score":1,"reason":"a|b ${"x".repeat(300)}"}`,
     ]);
     const answers = model(["Yes.", "Yes.", "Wrong.", "Wrong."]);
-    await runEval({
+    const scored = await runEval({
       title: "chat with workbot/system@1",
       cases: [chat("one", judge), chat("two", judge)],
       runs: 2,
@@ -156,6 +167,11 @@ describe("runEval", () => {
     expect(lines[5]).toBe(
       "\nMean 0.50, SD 0.50 over 4 scored answers; a change under 0.69 is noise at this size",
     );
+    expect(scored).toEqual({
+      mean: 0.5,
+      sd: 0.5,
+      hard: [{ id: "two", reason: 'Contains "wrong".', times: 2 }],
+    });
   });
 
   it("stops when a model call fails, with no row for the case and no mean", async () => {

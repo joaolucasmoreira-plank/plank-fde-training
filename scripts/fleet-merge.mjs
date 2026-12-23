@@ -5,8 +5,6 @@
 
 /** Where approved work is merged. Only a person merges it into `main`. */
 export const fleetBranch = "agent_fleet";
-/** The least the smoke eval's mean may be: the chat still answers. */
-const evalBar = 0.5;
 /** Fix sessions at once, and reviews at once. */
 const atOnce = 3;
 /** Reviews in a row that can't run, such as when the plan runs out. */
@@ -126,12 +124,6 @@ export function squashOf(message, pull) {
       ),
   );
   return { title: `${subject} (#${pull})`, body: body.join("\n").trim() };
-}
-
-/** @param {string} output what `pnpm eval` printed */
-export function evalPassed(output) {
-  const mean = /^Mean (\d\.\d+), SD /m.exec(output)?.[1];
-  return mean !== undefined && Number(mean) >= evalBar;
 }
 
 /**
@@ -462,15 +454,58 @@ export const finished = (rows) =>
   rows.every((row) => ["done", "person"].includes(standing(row).is));
 
 /** @param {number[]} times in milliseconds, at least one */
-const spread = (times) => {
+const minutesOf = (times) => {
   const sorted = times.toSorted((a, b) => a - b);
   const half = sorted.length / 2;
   const median =
     (sorted[Math.ceil(half) - 1] + sorted[Math.floor(half + 1) - 1]) / 2;
   const slow = sorted[Math.ceil(sorted.length * 0.9) - 1];
   const minutes = (/** @type {number} */ time) => Math.round(time / 60_000);
-  return `median ${minutes(median)}m, 90th percentile ${minutes(slow)}m`;
+  return { median: minutes(median), p90: minutes(slow) };
 };
+
+/**
+ * The tasks that were merged, and how often one was reverted.
+ *
+ * @param {Row[]} rows
+ * @param {Record<number, string>} briefs when each issue got the fleet label
+ */
+function outcome(rows, briefs) {
+  const merged = rows.flatMap(({ state, job, entry, pull }) =>
+    state === "merged" && pull?.mergedAt
+      ? [{ entry, brief: briefs[job.number], at: Date.parse(pull.mergedAt) }]
+      : [],
+  );
+  const ends = merged.map(({ at }) => at);
+  return {
+    merged,
+    span: Math.max(...ends) - Math.min(...ends),
+    reverts: rows.flatMap(({ entry }) => entry?.undone ?? []).length,
+  };
+}
+
+/**
+ * The fleet's numbers for `/admin/evals`, which checks them in
+ * src/lib/scoreboard.ts. Throws when a merged task has no known brief.
+ *
+ * @param {Row[]} rows
+ * @param {Record<number, string>} briefs when each issue got the fleet label
+ */
+export function fleetNumbers(rows, briefs) {
+  const { merged, span, reverts } = outcome(rows, briefs);
+  if (merged.length < 2 || merged.some(({ brief }) => !brief)) {
+    throw new Error("The numbers need 2 merged tasks, each with its brief.");
+  }
+  return {
+    tasks: rows.length,
+    merged: merged.length,
+    minutes: Math.round(span / 6_000) / 10,
+    reverted: reverts,
+    briefToMerge: minutesOf(
+      merged.map(({ at, brief }) => at - Date.parse(brief)),
+    ),
+  };
+}
 
 /**
  * How the fleet's tasks went, over every run, and what is left for a person. A revert counts as a merge
@@ -480,30 +515,24 @@ const spread = (times) => {
  * @param {Record<number, string>} briefs when each issue got the fleet label
  */
 export function report(rows, briefs) {
-  const merged = rows.flatMap(({ state, job, entry, pull }) =>
-    state === "merged" && pull?.mergedAt
-      ? [{ entry, brief: briefs[job.number], at: Date.parse(pull.mergedAt) }]
-      : [],
-  );
+  const { merged, span, reverts } = outcome(rows, briefs);
   const from = (/** @type {(string | undefined)[]} */ starts) => {
     const times = merged.flatMap(({ at }, index) => {
       const start = starts[index];
       return start ? [at - Date.parse(start)] : [];
     });
     const without = merged.length - times.length;
+    const { median, p90 } = minutesOf(times);
     return [
-      times.length ? spread(times) : "not known",
+      times.length ? `median ${median}m, 90th percentile ${p90}m` : "not known",
       ...(without ? [`${without} with no recorded start left out`] : []),
     ].join("; ");
   };
-  const ends = merged.map(({ at }) => at);
-  const span = Math.max(...ends) - Math.min(...ends);
   const length = Math.round(span / 60_000);
   const lanes = ["local", "cloud"].map(
     (lane) =>
       `${merged.filter(({ entry }) => entry?.lane === lane).length} ${lane}`,
   );
-  const reverts = rows.flatMap(({ entry }) => entry?.undone ?? []).length;
   const merges = merged.length + reverts;
   const people = rows.flatMap((row) => {
     const now = standing(row);

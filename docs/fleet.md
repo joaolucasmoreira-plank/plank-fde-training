@@ -6,7 +6,7 @@ Numbers with a # are GitHub issues, unless they say PR.
 
 ## The numbers
 
-`node scripts/fleet.mjs report` prints these from GitHub and `.fleet.json`, which only the machine that ran the fleet has. It counts every task with the `fleet` label, so once the next 50 are filed it mixes both runs: these numbers are from before that.
+`node scripts/fleet.mjs report` prints these from GitHub and `.fleet.json`, which only the machine that ran the fleet has. It counts every task with the `fleet` label, so once the next 50 are filed it mixes both runs: these numbers are from before that. `report --json docs/fleet-tasks.md` counts only that document's tasks, and writes the numbers `/admin/evals` shows to `content/eval/fleet.json`.
 
 | Measure                | This run                            | What it tells                                         | What it doesn't                                                                                                                              |
 | ---------------------- | ----------------------------------- | ----------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |

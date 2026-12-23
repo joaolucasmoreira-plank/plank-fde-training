@@ -1,16 +1,8 @@
 import { connection } from "next/server";
-import type { ReactNode } from "react";
 
+import { AdminCards, AdminSection } from "@/components/admin-section";
 import { Badge } from "@/components/ui/badge";
-import { Card } from "@/components/ui/card";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
+import { TableCell, TableRow } from "@/components/ui/table";
 import { requireAdmin } from "@/lib/auth";
 import { traceSummary, type TraceSummary } from "@/lib/tracing";
 
@@ -67,17 +59,10 @@ export async function Traces() {
 
   return (
     <>
-      <dl className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        {cards.map(([label, value]) => (
-          <Card key={label} className="gap-1 px-(--card-spacing)">
-            <dt className="text-sm text-muted-foreground">{label}</dt>
-            <dd className="text-2xl font-semibold tabular-nums">{value}</dd>
-          </Card>
-        ))}
-      </dl>
+      <AdminCards cards={cards} />
 
       <div className="grid gap-6 xl:grid-cols-2">
-        <Section
+        <AdminSection
           id="spend-by-tenant"
           title="Spend by tenant"
           columns={["Tenant", "Calls", "Spend"]}
@@ -89,8 +74,8 @@ export async function Traces() {
               <TableCell>{money(dollars)}</TableCell>
             </TableRow>
           ))}
-        </Section>
-        <Section
+        </AdminSection>
+        <AdminSection
           id="by-prompt-version"
           title="By prompt version"
           columns={["Prompt", "Calls", "Spend", "p50 (ms)"]}
@@ -103,10 +88,10 @@ export async function Traces() {
               <TableCell>{whole(p50)}</TableCell>
             </TableRow>
           ))}
-        </Section>
+        </AdminSection>
       </div>
 
-      <Section
+      <AdminSection
         id="latest-calls"
         title="Latest calls"
         columns={[
@@ -143,39 +128,8 @@ export async function Traces() {
             </TableCell>
           </TableRow>
         ))}
-      </Section>
+      </AdminSection>
     </>
-  );
-}
-
-/** A titled table, scrolled sideways when it's wider than the page. */
-function Section({
-  id,
-  title,
-  columns,
-  children,
-}: {
-  id: string;
-  title: string;
-  columns: readonly string[];
-  children: ReactNode;
-}) {
-  return (
-    <section aria-labelledby={id} className="flex min-w-0 flex-col gap-3">
-      <h2 id={id} className="text-sm font-medium text-muted-foreground">
-        {title}
-      </h2>
-      <Table className="tabular-nums">
-        <TableHeader>
-          <TableRow>
-            {columns.map((column) => (
-              <TableHead key={column}>{column}</TableHead>
-            ))}
-          </TableRow>
-        </TableHeader>
-        <TableBody>{children}</TableBody>
-      </Table>
-    </section>
   );
 }
 

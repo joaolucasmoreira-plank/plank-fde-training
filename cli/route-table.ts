@@ -5,7 +5,7 @@ import { parseArgs } from "node:util";
 
 import { APICallError, RetryError, wrapLanguageModel } from "ai";
 
-import { evalTasks, type Case, type EvalTask } from "../src/lib/eval-suite.ts";
+import type { Case } from "../src/lib/eval-suite.ts";
 import { stats } from "../src/lib/eval.ts";
 import {
   allRoutes,
@@ -13,13 +13,14 @@ import {
   type ProviderName,
   type Route,
 } from "../src/lib/routing.ts";
+import { evalTasks, type EvalTask } from "../src/lib/scoreboard.ts";
 import { spend, withTrace } from "../src/lib/tracing.ts";
 
 /** Who the run's model calls are charged to. */
 export const tenant = "routes";
 
 /** The names each task's calls are traced under. */
-const traceNames: Record<EvalTask, string[]> = {
+export const traceNames: Record<EvalTask, string[]> = {
   chat: ["eval"],
   extract: ["classify", "extract"],
   triage: ["intake"],

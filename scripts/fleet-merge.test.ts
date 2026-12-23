@@ -5,9 +5,9 @@ import { describe, expect, it } from "vitest";
 import { board, fixBrief, parseFleet, print, reviewPrompt } from "./fleet.mjs";
 import {
   commentOf,
-  evalPassed,
   finished,
   fleetBranch,
+  fleetNumbers,
   mergeRound,
   report,
   reviewIn,
@@ -146,16 +146,6 @@ describe("withoutAttribution", () => {
 
   it("empties a description that is only the line", () => {
     expect(withoutAttribution(line)).toBe("");
-  });
-});
-
-describe("evalPassed", () => {
-  it("needs a mean of 0.5", () => {
-    const said = (mean: string) =>
-      `| a | answer |\n\nMean ${mean}, SD 0.10 over 10 scored answers\n`;
-    expect(evalPassed(said("0.50"))).toBe(true);
-    expect(evalPassed(said("0.49"))).toBe(false);
-    expect(evalPassed("API error")).toBe(false);
   });
 });
 
@@ -827,6 +817,19 @@ describe("report", () => {
         "For a person: 0",
       ].join("\n"),
     );
+  });
+
+  it("gives /admin/evals its numbers, or throws without a task's brief", () => {
+    const board = rows([10, 20, 130, undefined], { 1: { undone: [90] } });
+    const briefs = { 1: at(0), 2: at(0), 3: at(0) };
+    expect(fleetNumbers(board, briefs)).toEqual({
+      tasks: 4,
+      merged: 3,
+      minutes: 120,
+      reverted: 1,
+      briefToMerge: { median: 20, p90: 130 },
+    });
+    expect(() => fleetNumbers(board, { 1: at(0) })).toThrow(/brief/);
   });
 
   it("takes the middle one of an odd number of times", () => {

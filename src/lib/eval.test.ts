@@ -5,7 +5,7 @@ import { query } from "./db";
 import {
   answer,
   judge,
-  noise,
+  noiseOf,
   parseGolden,
   parseIntake,
   stats,
@@ -244,6 +244,7 @@ describe("judge", () => {
 
     expect(await judge(refusal, said(reply), model)).toEqual({
       score: 0,
+      hard: true,
       reason,
     });
     expect(model.doGenerateCalls).toHaveLength(0);
@@ -255,6 +256,7 @@ describe("judge", () => {
 
     expect(await judge(sum, said("It's 441.", "find"), model)).toEqual({
       score: 0,
+      hard: true,
       reason: "Didn't call calculator.",
     });
     expect(model.doGenerateCalls).toHaveLength(0);
@@ -323,11 +325,11 @@ describe("stats", () => {
   });
 });
 
-describe("noise", () => {
+describe("noiseOf", () => {
   it.each([
-    ["the margin between two runs", [0, 1, 0, 1], 0.693],
-    ["one answer, when every score is the same", [1, 1, 1, 1], 0.25],
-  ])("is %s", (_, scores, change) => {
-    expect(noise(scores)).toBeCloseTo(change, 3);
+    ["the margin between two runs", 0.5, 0.693],
+    ["one answer, when every score is the same", 0, 0.25],
+  ])("is %s", (_, sd, change) => {
+    expect(noiseOf(sd, 4)).toBeCloseTo(change, 3);
   });
 });
