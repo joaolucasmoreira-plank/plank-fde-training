@@ -149,6 +149,35 @@ describe("answer", () => {
     expect((await judge(refusal, reply, saying("unused"))).score).toBe(0);
   });
 
+  it("leaves out a tool call that was rejected or failed", async () => {
+    let step = 0;
+    const model = new MockLanguageModelV4({
+      doGenerate: async () => {
+        const first = step++ === 0;
+        return {
+          content: first
+            ? [{}, { expression: "2 +* apples" }].map((input, index) => ({
+                type: "tool-call" as const,
+                toolCallId: String(index),
+                toolName: "calculator",
+                input: JSON.stringify(input),
+              }))
+            : [{ type: "text", text: "441." }],
+          finishReason: {
+            unified: first ? "tool-calls" : "stop",
+            raw: undefined,
+          },
+          usage,
+          warnings: [],
+        };
+      },
+    });
+
+    expect(await answer(refusal, { id: "p@1", text: "Hi." }, model)).toEqual(
+      said("441."),
+    );
+  });
+
   it("lets read_url open the question's own link, as the chat does", async () => {
     let step = 0;
     const model = new MockLanguageModelV4({

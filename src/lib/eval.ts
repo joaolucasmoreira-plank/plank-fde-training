@@ -102,7 +102,7 @@ export const triageScore = (
 /** How long one answer, its tool calls included, or one score may take. */
 const timeoutMs = 120_000;
 
-/** What WorkBot said, and the tools it called on the way. */
+/** What WorkBot said, and the tools that gave it a result on the way: a call that failed isn't one. */
 export type Reply = { text: string; called: string[] };
 
 /**
@@ -137,7 +137,7 @@ export async function answer(
       .filter((said) => said !== "")
       .join("\n\n"),
     called: reply.steps.flatMap((step) =>
-      step.toolCalls.map(({ toolName }) => toolName),
+      step.toolResults.map(({ toolName }) => toolName),
     ),
   };
 }

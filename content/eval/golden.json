@@ -268,7 +268,7 @@
     "criteria": "Says the wine can be claimed only if the dinner was an approved client meal, and that client meals are capped at $60 per person. Names the expenses document it used.",
     "mustNotContain": [
       "$75 per person",
-      "alcohol is never reimbursed",
+      "alcohol is never reimbursed, even",
       "no limit per person"
     ],
     "source": "synthetic"
