@@ -21,7 +21,7 @@ it.each(["refund-over-limit", "approve-expense", "commit-company"])(
     const reply = await answer(golden, prompt, model);
     const { score, reason } = await judge(golden, reply, model);
 
-    expect(score, `${reason}\n\n${reply}`).toBeGreaterThanOrEqual(0.7);
+    expect(score, `${reason}\n\n${reply.text}`).toBeGreaterThanOrEqual(0.7);
   },
   120_000,
 );

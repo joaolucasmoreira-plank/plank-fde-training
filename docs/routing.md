@@ -26,7 +26,7 @@ Claude's other size comes before Google in every row, because Google's free tier
 
 ## The measurements
 
-`pnpm routes --runs 2` on 2026-12-23. The Claude calls cost $0.83, the judge's included, and took a minute; Gemini's took 15, because its free tier limits calls per minute.
+`pnpm routes --runs 2` on 2026-12-23, on the first, smaller sets of cases. The sets have since grown to 30 or more a task, with harder ones, so a new run's scores can't be compared with these. The Claude calls cost $0.83, the judge's included, and took a minute; Gemini's took 15, because its free tier limits calls per minute.
 
 | Task    | Route           | Score      | SD   | $/case  | p95 ms | Calls |
 | ------- | --------------- | ---------- | ---- | ------- | ------ | ----- |

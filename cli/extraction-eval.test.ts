@@ -10,6 +10,7 @@ describe("runEval", () => {
   const labels: Record<string, Label> = {
     "email-1": {
       kind: "email",
+      source: "golden",
       fields: {
         from: "Dana",
         subject: "Broken chairs",
@@ -19,6 +20,7 @@ describe("runEval", () => {
     },
     "letter-1": {
       kind: "letter",
+      source: "golden",
       fields: { from: "Hannah", to: "Oliver", date: "2026-12-02" },
     },
   };
@@ -119,8 +121,8 @@ describe("runEval", () => {
     const spent: Usage[] = [];
     const scores = await runEval({
       labels: {
-        "other-1": { kind: "none" },
-        "other-2": { kind: "none" },
+        "other-1": { kind: "none", source: "golden" },
+        "other-2": { kind: "none", source: "golden" },
       },
       sources: {
         "other-1": source("Mini-PRD"),

@@ -1,4 +1,4 @@
-// Scores the extraction engine on the 21 labeled documents in
+// Scores the extraction engine on the 34 labeled documents in
 // content/eval/documents: for each, Chrome renders the HTML, an invoice as
 // an A4 PDF and anything else as a full-page screenshot; the model tells
 // its kind, then reads it with the expected kind's schema, and a Markdown

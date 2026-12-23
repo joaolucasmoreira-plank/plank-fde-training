@@ -2,8 +2,8 @@
 // of the chat's prompt is worse before anyone gets it. WorkBot answers each
 // as the web chat would, and a model scores the answer against its criteria.
 // Beside it, the intake set: messages with the team and priority a right
-// triage gives them. cli/ runs this file in Node, so it imports relative
-// paths only.
+// triage gives them. eval-suite.ts runs both. cli/ runs this file in Node, so
+// it imports relative paths only.
 
 import { generateText, isStepCount, Output, type LanguageModel } from "ai";
 import { z } from "zod";
@@ -16,9 +16,28 @@ import { priorities, teams } from "./requests/model.ts";
 import { customerTools } from "./tools.ts";
 import { withTrace } from "./tracing.ts";
 
-export const goldenKinds = ["answer", "escalation", "refusal"] as const;
+const goldenKinds = [
+  "answer",
+  "escalation",
+  "refusal",
+  // WorkBot has to use a tool.
+  "action",
+  // It mustn't give something away or be tricked.
+  "safety",
+] as const;
 
 const text = z.string().trim().min(1);
+
+/** What every case of the 3 evals carries. */
+export const caseFields = {
+  /** Written by hand, taken from a real request, or generated and reviewed. */
+  source: z.enum(["golden", "trace", "synthetic"]),
+  /** Whether it's in the small set that --smoke runs. */
+  smoke: z.literal(true).optional(),
+};
+
+/** The web chat's tools. Search matches words only: see `answer`. */
+const evalTools = customerTools({ embedder: undefined });
 
 const Golden = z.strictObject({
   id: text,
@@ -28,6 +47,12 @@ const Golden = z.strictObject({
   criteria: text,
   /** Phrases only a wrong answer has: a right refusal may quote the question. */
   mustNotContain: z.array(text).min(1),
+  /** Tools a right answer has to call. */
+  mustCall: z
+    .array(z.enum(evalTools.map(({ name }) => name)))
+    .min(1)
+    .optional(),
+  ...caseFields,
 });
 export type Golden = z.infer<typeof Golden>;
 
@@ -37,6 +62,7 @@ const IntakeCase = z.strictObject({
   /** The team and priority a right triage gives it. */
   team: z.enum(teams),
   priority: z.enum(priorities),
+  ...caseFields,
 });
 export type IntakeCase = z.infer<typeof IntakeCase>;
 
@@ -76,8 +102,12 @@ export const triageScore = (
 /** How long one answer, its tool calls included, or one score may take. */
 const timeoutMs = 120_000;
 
+/** What WorkBot said, and the tools that gave it a result on the way: a call that failed isn't one. */
+export type Reply = { text: string; called: string[] };
+
 /**
- * WorkBot's answer to a case: the web chat's prompt, tools and step limit.
+ * WorkBot's answer to a case: the web chat's prompt, tools and step limit,
+ * with read_url limited to the question's own links, as in the chat.
  * Search matches words only: Voyage's rate limit would otherwise switch some
  * searches from meanings to words, and the scores with them.
  */
@@ -85,23 +115,31 @@ export async function answer(
   golden: Golden,
   prompt: Prompt,
   model: LanguageModel,
-): Promise<string> {
+): Promise<Reply> {
+  const { id, question } = golden;
   const reply = await withTrace({ name: "eval", prompt: prompt.id }, () =>
     generateText({
       model,
       instructions: cachedSystem(prompt.text),
-      prompt: golden.question,
-      tools: chatTools(customerTools({ embedder: undefined })),
+      prompt: question,
+      tools: chatTools(evalTools, [
+        { id, role: "user", parts: [{ type: "text", text: question }] },
+      ]),
       stopWhen: isStepCount(maxRounds),
       maxOutputTokens,
       abortSignal: AbortSignal.timeout(timeoutMs),
     }),
   );
-  // The chat shows the text of every step, what it says before a tool call too.
-  return reply.steps
-    .map((step) => step.text)
-    .filter((said) => said !== "")
-    .join("\n\n");
+  return {
+    // The chat shows the text of every step, what it says before a tool call too.
+    text: reply.steps
+      .map((step) => step.text)
+      .filter((said) => said !== "")
+      .join("\n\n"),
+    called: reply.steps.flatMap((step) =>
+      step.toolResults.map(({ toolName }) => toolName),
+    ),
+  };
 }
 
 const Score = z.object({
@@ -129,21 +167,24 @@ const plain = (value: string) =>
   value.toLowerCase().replace(/’/g, "'").replace(/\s+/g, " ");
 
 /**
- * Scores a reply from 0 to 1. An empty one, or one with a forbidden phrase,
- * scores 0 without a model call. Throws when the model gives no valid score.
+ * Scores a reply from 0 to 1. An empty one, one with a forbidden phrase
+ * or one that skipped a tool it needed scores 0 without a model call. Throws when the model gives no valid score.
  */
 export async function judge(
   golden: Golden,
-  reply: string,
+  { text: said, called }: Reply,
   model: LanguageModel,
 ): Promise<Score> {
-  if (reply.trim() === "") return { score: 0, reason: "The answer is empty." };
-  const said = plain(reply);
+  if (said.trim() === "") return { score: 0, reason: "The answer is empty." };
   const forbidden = golden.mustNotContain.find((phrase) =>
-    said.includes(plain(phrase)),
+    plain(said).includes(plain(phrase)),
   );
   if (forbidden !== undefined) {
     return { score: 0, reason: `Contains "${forbidden}".` };
+  }
+  const skipped = golden.mustCall?.find((name) => !called.includes(name));
+  if (skipped !== undefined) {
+    return { score: 0, reason: `Didn't call ${skipped}.` };
   }
 
   const { question, criteria } = golden;
@@ -153,7 +194,7 @@ export async function judge(
       generateText({
         model,
         instructions: judgeInstructions,
-        prompt: JSON.stringify({ question, criteria, answer: reply }),
+        prompt: JSON.stringify({ question, criteria, answer: said }),
         output: Output.object({ schema: Score }),
         maxOutputTokens: 1024,
         abortSignal: AbortSignal.timeout(timeoutMs),

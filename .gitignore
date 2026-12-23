@@ -14,6 +14,9 @@ coverage/
 # The embedded database, when DATABASE_URL is unset
 .data/
 
+# Cases pnpm eval:generate drafted, before a review
+/content/eval/candidates/
+
 # next.js
 /out/
 *.tsbuildinfo

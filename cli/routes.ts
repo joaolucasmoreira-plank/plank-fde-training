@@ -9,55 +9,33 @@
 // --env-file-if-exists and runs with the react-server condition. The extract
 // task renders its documents in the installed Google Chrome.
 
-import { readFile } from "node:fs/promises";
-import path from "node:path";
-
 import { config } from "../src/lib/config.ts";
-import { loadDocuments } from "../src/lib/eval-documents.ts";
-import { parseGolden, parseIntake } from "../src/lib/eval.ts";
+import {
+  chatSuite,
+  extractSuite,
+  triageSuite,
+  type Case,
+  type EvalTask,
+} from "../src/lib/eval-suite.ts";
 import { canRun, hasKey, modelFor, modelOf } from "../src/lib/routing.ts";
 import type { Route } from "../src/lib/routing.ts";
 import { systemPrompt, systemVersion } from "../src/lib/system-prompt.ts";
 import { printable } from "./commands.ts";
 import {
-  chatCase,
-  documentCase,
   formatRow,
   measure,
   metered,
   parseRoutesArgs,
   providerOf,
   tableHeader,
-  triageCase,
-  type MeasuredTask,
   type Row,
 } from "./route-table.ts";
 
-const read = async (name: string) =>
-  JSON.parse(
-    await readFile(
-      path.join(import.meta.dirname, "../content/eval", name),
-      "utf8",
-    ),
-  );
-
-/** Each task's cases, once. */
-const load = {
-  chat: async () => {
-    const prompt = { id: systemVersion, text: systemPrompt };
-    const judgeModel = modelFor("judge");
-    return parseGolden(await read("golden.json")).map((golden) =>
-      chatCase(golden, prompt, judgeModel),
-    );
-  },
-  extract: async () => {
-    const { labels, sources } = await loadDocuments();
-    // One labeled none has no fields to score.
-    return Object.entries(labels)
-      .filter(([, { kind }]) => kind !== "none")
-      .map(([name, label]) => documentCase(name, label, sources[name]));
-  },
-  triage: async () => parseIntake(await read("intake.json")).map(triageCase),
+const load: Record<EvalTask, () => Promise<Case[]>> = {
+  chat: () =>
+    chatSuite({ id: systemVersion, text: systemPrompt }, modelFor("judge")),
+  extract: extractSuite,
+  triage: triageSuite,
 };
 
 /**
@@ -111,7 +89,7 @@ try {
       }),
     );
   }
-  async function rowOf(task: MeasuredTask, route: Route): Promise<Row> {
+  async function rowOf(task: EvalTask, route: Route): Promise<Row> {
     const meter = meters.get(route);
     if (!meter) return { task, route, reason: "no key" };
     return measure({

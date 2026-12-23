@@ -3,17 +3,15 @@ import { MockLanguageModelV4 } from "ai/test";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { query } from "../src/lib/db.ts";
-import type { Route } from "../src/lib/routing.ts";
-import { traced } from "../src/lib/tracing.ts";
 import {
   chatCase,
   documentCase,
-  formatRow,
-  measure,
-  metered,
-  parseRoutesArgs,
   triageCase,
-} from "./route-table.ts";
+  type Case,
+} from "../src/lib/eval-suite.ts";
+import type { Route } from "../src/lib/routing.ts";
+import { traced } from "../src/lib/tracing.ts";
+import { formatRow, measure, metered, parseRoutesArgs } from "./route-table.ts";
 
 type Reply = string | (() => Promise<never>);
 
@@ -65,7 +63,14 @@ const message = {
   message: "The Wi-Fi is down.",
   team: "it" as const,
   priority: "urgent" as const,
+  source: "golden" as const,
 };
+const scoring = (score: Case["score"]): Case => ({
+  id: "one",
+  kind: "answer",
+  smoke: false,
+  score,
+});
 const triageOn = (route: Route, ...replies: Reply[]) =>
   measure({
     task: "triage",
@@ -151,6 +156,7 @@ describe("measure", () => {
       question: "How?",
       criteria: "Right.",
       mustNotContain: ["wrong"],
+      source: "golden" as const,
     };
     const row = await measure({
       task: "chat",
@@ -202,6 +208,7 @@ describe("measure", () => {
             "email-1",
             {
               kind: "email",
+              source: "golden",
               fields: { from: "Dana", subject: "Chairs", intent: "complaint" },
             },
             { kind: "text", text: "From: Dana" },
@@ -249,10 +256,9 @@ describe("measure", () => {
         route: "google/small",
         meter: metered(model("Yes.")),
         cases: [
-          async (measured, ask) => {
-            await ask(async () => "Yes.");
+          scoring(async () => {
             throw new DOMException("Timed out", "TimeoutError");
-          },
+          }),
         ],
         atOnce: 1,
       }),
@@ -272,12 +278,12 @@ describe("measure", () => {
           }) as never,
         ),
         cases: [
-          async (measured, ask) => {
-            await ask(() =>
-              triageCase(message)(measured, (call) => call()),
-            ).catch(() => {});
-            return 1;
-          },
+          scoring(async (modelFor) => {
+            await triageCase(message)
+              .score(modelFor)
+              .catch(() => {});
+            return { score: 1, reason: "Fine." };
+          }),
         ],
         atOnce: 1,
       }),
@@ -356,10 +362,10 @@ describe("measure, on a paced route", () => {
       ...metered(model("Yes.")),
       ready: async () => events.push("ready"),
     };
-    const one = async () => {
+    const one = scoring(async () => {
       events.push("case");
-      return 1;
-    };
+      return { score: 1, reason: "Fine." };
+    });
     await measure({
       task: "triage",
       route: "google/small",

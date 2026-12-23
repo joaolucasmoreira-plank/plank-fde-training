@@ -2,29 +2,35 @@ import { MockLanguageModelV4 } from "ai/test";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { query } from "../src/lib/db.ts";
+import { chatCase } from "../src/lib/eval-suite.ts";
 import { addVersion, versions } from "../src/lib/prompts.ts";
 import { systemName, systemPrompt } from "../src/lib/system-prompt.ts";
-import { findPrompt, parseEvalArgs, runEval } from "./golden.ts";
+import { findPrompt, parseEvalArgs, pickCases, runEval } from "./golden.ts";
 
 describe("parseEvalArgs", () => {
-  it("tests the code's prompt twice on every kind by default", () => {
+  it("tests every chat case twice with the code's prompt by default", () => {
     expect(parseEvalArgs([])).toEqual({
+      tasks: ["chat"],
       prompt: "workbot/system@code",
       runs: 2,
-      only: undefined,
+      only: "all",
     });
   });
 
   it("reads each flag", () => {
+    const prompt = ["--prompt", "workbot/system@2"];
     expect(
-      parseEvalArgs([
-        "--prompt",
-        "workbot/system@2",
-        "--runs=10",
-        "--only",
-        "refusal",
-      ]),
-    ).toEqual({ prompt: "workbot/system@2", runs: 10, only: "refusal" });
+      parseEvalArgs(["--task", "all", "--smoke", "--runs=10", ...prompt]),
+    ).toEqual({
+      tasks: ["chat", "extract", "triage"],
+      prompt: "workbot/system@2",
+      runs: 10,
+      only: "smoke",
+    });
+    expect(parseEvalArgs(["--task=triage", "--only", "wifi"])).toMatchObject({
+      tasks: ["triage"],
+      only: { id: "wifi" },
+    });
   });
 
   it.each([
@@ -32,13 +38,38 @@ describe("parseEvalArgs", () => {
     [["--runs", "11"], /from 1 to 10/],
     [["--runs", "1.5"], /whole number/],
     [["--runs="], /whole number/],
-    [["--only", "joke"], /answer, escalation, refusal, not "joke"/],
-    [["--only="], /not ""/],
+    [["--task", "judge"], /chat, extract, triage, all, not "judge"/],
+    [["--only", "wifi", "--task", "all"], /one case of one task/],
+    [["--only", "wifi", "--smoke"], /without --smoke/],
+    [["--task", "triage", "--prompt", "workbot/system@2"], /the chat's/],
     [["--fast"], /--fast/],
     [["extra"], /extra/],
   ])("refuses %j with the usage", (argv, reason) => {
     expect(() => parseEvalArgs(argv)).toThrow(reason);
     expect(() => parseEvalArgs(argv)).toThrow(/Usage: pnpm eval/);
+  });
+});
+
+describe("pickCases", () => {
+  const cases = ["one", "two"].map((id) => ({
+    id,
+    kind: "answer",
+    smoke: id === "two",
+    score: async () => ({ score: 1, reason: "Fine." }),
+  }));
+  const ids = (only: Parameters<typeof pickCases>[1]) =>
+    pickCases(cases, only).map(({ id }) => id);
+
+  it("takes all, the smoke set or one case", () => {
+    expect(ids("all")).toEqual(["one", "two"]);
+    expect(ids("smoke")).toEqual(["two"]);
+    expect(ids({ id: "one" })).toEqual(["one"]);
+  });
+
+  it("refuses an unknown id and lists what there is", () => {
+    expect(() => ids({ id: "six" })).toThrow(
+      'There\'s no case "six". There is one, two.',
+    );
   });
 });
 
@@ -72,13 +103,6 @@ describe("findPrompt", () => {
 });
 
 describe("runEval", () => {
-  const golden = (id: string) => ({
-    id,
-    kind: "answer" as const,
-    question: `About ${id}?`,
-    criteria: "Right.",
-    mustNotContain: ["wrong"],
-  });
   const model = (texts: string[]) =>
     new MockLanguageModelV4({
       doGenerate: async () => {
@@ -95,23 +119,36 @@ describe("runEval", () => {
         };
       },
     });
-  const prompt = { id: "workbot/system@1", text: "Hi." };
+  const chat = (id: string, judgeModel: MockLanguageModelV4) =>
+    chatCase(
+      {
+        id,
+        kind: "answer",
+        question: `About ${id}?`,
+        criteria: "Right.",
+        mustNotContain: ["wrong"],
+        source: "golden",
+      },
+      { id: "workbot/system@1", text: "Hi." },
+      judgeModel,
+    );
 
   it("prints a row per case, then the mean and spread of every score", async () => {
     const lines: string[] = [];
+    const judge = model([
+      '{"score":1,"reason":"Good."}',
+      `{"score":1,"reason":"a|b ${"x".repeat(300)}"}`,
+    ]);
+    const answers = model(["Yes.", "Yes.", "Wrong.", "Wrong."]);
     await runEval({
-      cases: [golden("one"), golden("two")],
-      prompt,
+      title: "chat with workbot/system@1",
+      cases: [chat("one", judge), chat("two", judge)],
       runs: 2,
-      model: model(["Yes.", "Yes.", "Wrong.", "Wrong."]),
-      judgeModel: model([
-        '{"score":1,"reason":"Good."}',
-        `{"score":1,"reason":"a|b ${"x".repeat(300)}"}`,
-      ]),
+      modelFor: () => answers,
       print: (line) => lines.push(line),
     });
 
-    expect(lines[0]).toBe("Prompt workbot/system@1, 2 cases, 2 runs each\n");
+    expect(lines[0]).toBe("chat with workbot/system@1, 2 cases, 2 runs each\n");
     expect(lines[3]).toMatch(
       /^\| one \| answer \| 1\.00 \| 0\.00 \| a\\\|b x+… \|$/,
     );
@@ -123,11 +160,10 @@ describe("runEval", () => {
     const lines: string[] = [];
     await expect(
       runEval({
-        cases: [golden("one")],
-        prompt,
+        title: "chat",
+        cases: [chat("one", model([]))],
         runs: 1,
-        model: model([]),
-        judgeModel: model([]),
+        modelFor: () => model([]),
         print: (line) => lines.push(line),
       }),
     ).rejects.toThrow("The model is down.");
@@ -145,13 +181,13 @@ describe("runEval", () => {
       },
     });
 
+    const answers = model(["Yes."]);
     await expect(
       runEval({
-        cases: [golden("one"), golden("two")],
-        prompt,
+        title: "chat",
+        cases: [chat("one", judgeModel), chat("two", judgeModel)],
         runs: 1,
-        model: model(["Yes."]),
-        judgeModel,
+        modelFor: () => answers,
         print: () => {},
       }),
     ).rejects.toThrow("The model is down.");
