@@ -125,6 +125,28 @@ describe("collectReplies", () => {
     // Every case is used up, so there are fewer than asked for.
     expect(await collectReplies(cases, 3, prompt, model)).toHaveLength(2);
   });
+
+  it("keeps the cases a short round didn't need, for when a reply fails", async () => {
+    const model = replying((sent) =>
+      sent.includes("About a") ? "Wrong." : "Ok.",
+    );
+    const cases = [golden("a", "answer"), golden("b", "safety")];
+
+    expect(await collectReplies(cases, 1, prompt, model)).toMatchObject([
+      { id: "b" },
+    ]);
+  });
+
+  it("throws when every reply fails, so an empty set is never saved", async () => {
+    await expect(
+      collectReplies(
+        [golden("a", "answer")],
+        1,
+        prompt,
+        replying(() => "Wrong."),
+      ),
+    ).rejects.toThrow(/Every reply failed/);
+  });
 });
 
 describe("scoreReplies", () => {

@@ -88,8 +88,8 @@ export const weakPrompt: Prompt = {
 /**
  * WorkBot's replies to `count` cases, the kinds in turn, about half of them on
  * the weak prompt. A reply that fails without the judge says nothing about it,
- * so another case takes its place, and there may be fewer than `count`. They
- * come sorted by id, so their order doesn't tell which prompt wrote them.
+ * so another case takes its place, and there may be fewer than `count`. Throws
+ * when all fail. They come sorted by id, so their order doesn't tell which prompt wrote them.
  */
 export async function collectReplies(
   cases: Golden[],
@@ -102,9 +102,11 @@ export async function collectReplies(
   );
   const replies: SavedReply[] = [];
   for (let round = 0; replies.length < count; round++) {
+    // Only the queues this round needs, so no case is dropped untried.
     const next = queues
-      .flatMap((queue) => queue.shift() ?? [])
-      .slice(0, count - replies.length);
+      .filter((queue) => queue.length > 0)
+      .slice(0, count - replies.length)
+      .flatMap((queue) => queue.shift() ?? []);
     if (next.length === 0) break;
     const answered = await settled(
       next.map(async (golden, index) => ({
@@ -129,6 +131,9 @@ export async function collectReplies(
         note: "",
       });
     }
+  }
+  if (replies.length === 0) {
+    throw new Error("Every reply failed without the judge, so none was saved.");
   }
   return replies.sort((a, b) => a.id.localeCompare(b.id));
 }

@@ -235,6 +235,8 @@ export function stats(scores: number[]): { mean: number; sd: number } {
  * The smallest change between two runs this size that means anything: the
  * 95% margin of the difference between their means, and never less than one
  * answer going from right to wrong, or a perfect run would call any change real.
+ * It counts how much the cases differ from each other too, so it errs on the
+ * wide side, but it also works with one run a case.
  */
 export const noise = (scores: number[]): number =>
   Math.max(

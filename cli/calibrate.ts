@@ -9,7 +9,7 @@
 // Like pnpm eval, it loads .env.local with Node's --env-file-if-exists and
 // runs with the react-server condition.
 
-import { readFile, writeFile } from "node:fs/promises";
+import { readFile, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { createInterface } from "node:readline/promises";
 
@@ -32,8 +32,11 @@ const evals = path.join(import.meta.dirname, "../content/eval");
 const file = path.join(evals, "calibration.json");
 const read = async (name: string) =>
   JSON.parse(await readFile(path.join(evals, name), "utf8"));
-const save = (replies: SavedReply[]) =>
-  writeFile(file, `${JSON.stringify(replies, null, 2)}\n`);
+/** Swaps the whole file in at once, so stopping midway can't cut the scores short. */
+async function save(replies: SavedReply[]): Promise<void> {
+  await writeFile(`${file}.tmp`, `${JSON.stringify(replies, null, 2)}\n`);
+  await rename(`${file}.tmp`, file);
+}
 
 /** The saved replies, or null before the first collection. */
 async function saved(): Promise<SavedReply[] | null> {
@@ -82,6 +85,11 @@ try {
       "There are no replies yet. Run pnpm eval:calibrate --collect 20 first.",
     );
   } else if (args.mode === "score") {
+    if (!process.stdin.isTTY) {
+      throw new Error(
+        "A person gives the scores, so --score needs a terminal.",
+      );
+    }
     const terminal = createInterface({
       input: process.stdin,
       output: process.stdout,
