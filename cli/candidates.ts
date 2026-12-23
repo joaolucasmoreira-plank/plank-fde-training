@@ -67,7 +67,7 @@ async function draft<S extends z.ZodType>(
   prompt: unknown,
 ): Promise<z.infer<S>> {
   const { output } = await withTrace(
-    { name: "eval-generate", prompt: "workbot/eval-generate@1" },
+    { name: "eval-generate", prompt: "workbot/eval-generate@2" },
     () =>
       generateText({
         model,
@@ -121,7 +121,7 @@ const ChatDraft = z.object({
     .string()
     .min(1)
     .describe(
-      "What a right answer says, checkable from the answer's text alone. Ask only for facts the question asks for, and for the document's name.",
+      "What a right answer says, checkable from the answer's text alone. Ask only for facts the question asks for, and for the document's path, such as policies/customer-refunds.",
     ),
   mustNotContain: z
     .array(z.string().min(1))

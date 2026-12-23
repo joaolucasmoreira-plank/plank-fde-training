@@ -81,6 +81,25 @@ export const scoreboardFile = () => path.join(evals(), "scoreboard.jsonl");
 export const readScoreboard = async (): Promise<Run[]> =>
   parseScoreboard(await readFile(scoreboardFile(), "utf8"));
 
+/** The nightly runs. They're on a branch of their own, since nothing pushes to main. */
+const nightlyUrl =
+  "https://raw.githubusercontent.com/joaolucasmoreira-plank/plank-fde-training/eval_scoreboard/scoreboard.jsonl";
+
+/** What the nightly workflow recorded: none before its first run, null when it can't be read. */
+export async function readNightlyRuns(): Promise<Run[] | null> {
+  try {
+    const response = await fetch(nightlyUrl, {
+      signal: AbortSignal.timeout(3_000),
+    });
+    if (response.status === 404) return [];
+    if (!response.ok) throw new Error(`GitHub answered ${response.status}.`);
+    return parseScoreboard(await response.text());
+  } catch (error) {
+    console.error("The nightly eval runs couldn't be read:", error);
+    return null;
+  }
+}
+
 const FleetNumbers = z.strictObject({
   tasks: count,
   merged: count.positive(),
