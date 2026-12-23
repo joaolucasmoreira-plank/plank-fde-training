@@ -2,12 +2,18 @@ import "server-only";
 
 // Which model does each kind of work. A call names its task, and this table
 // picks the provider and the size, so moving a task to another model is one
-// change here, or one ROUTES pair with no deploy of code. cli/ runs this file
-// in Node, outside Next.js, so it imports relative paths only.
+// change here, or one ROUTES pair with no deploy of code. A call its model
+// can't answer for now goes to the task's next one. cli/ runs this file in
+// Node, outside Next.js, so it imports relative paths only.
 
 import { createAnthropic } from "@ai-sdk/anthropic";
 import { createGoogle } from "@ai-sdk/google";
-import { defaultSettingsMiddleware, wrapLanguageModel } from "ai";
+import {
+  APICallError,
+  defaultSettingsMiddleware,
+  wrapLanguageModel,
+  type LanguageModelMiddleware,
+} from "ai";
 
 import { config } from "./config.ts";
 import { anthropicModels, googleModels, type Model } from "./models.ts";
@@ -33,26 +39,30 @@ export const allRoutes = providerNames.flatMap((provider) =>
   ),
 );
 
-/** Each task's routes, in order. Only the first is used for now. */
+/** Each task's routes, in the order a call tries them. */
 type Table<Task extends string> = Record<Task, readonly [Route, ...Route[]]>;
+
+// Claude's other size before Google, whose free tier may use what it's sent.
+const small = ["anthropic/small", "anthropic/large", "google/small"] as const;
+const large = ["anthropic/large", "anthropic/small", "google/large"] as const;
 
 export const defaultRoutes = {
   // The web chat's replies.
-  chat: ["anthropic/small", "google/small"],
+  chat: small,
   // Dashboards and other generated pages.
-  generate: ["anthropic/large", "google/large"],
+  generate: large,
   // The research analyst, which decides and writes.
-  research: ["anthropic/large", "google/large"],
+  research: large,
   // A long conversation's middle.
-  summarize: ["anthropic/small", "google/small"],
+  summarize: small,
   // A document's record, and the facts to remember from an exchange.
-  extract: ["anthropic/small", "google/small"],
+  extract: small,
   // Intake, the voice line, and telling a document's kind.
-  triage: ["anthropic/small", "google/small"],
+  triage: small,
   // The research specialists, web pages, screenshots and recordings.
-  read: ["anthropic/small", "google/small"],
+  read: small,
   // Scoring answers in `pnpm eval`.
-  judge: ["anthropic/small", "google/small"],
+  judge: small,
 } as const satisfies Table<string>;
 
 export type Task = keyof typeof defaultRoutes;
@@ -61,7 +71,7 @@ export const tasks = Object.keys(defaultRoutes) as Task[];
 
 /**
  * The table with `overrides`, ROUTES's comma-separated `task=provider/size`
- * pairs, each in place of its task's first route. A pair that names no task
+ * pairs, each put ahead of its task's other routes. A pair that names no task
  * or no route, or a task named twice, throws rather than run on a default.
  */
 export function withOverrides(overrides: string): Table<Task> {
@@ -79,8 +89,10 @@ export function withOverrides(overrides: string): Table<Task> {
     }
     if (named.has(task)) throw new Error(`ROUTES names ${task} twice.`);
     named.add(task);
-    const [, ...behind] = defaultRoutes[task];
-    table[task] = [route, ...behind];
+    table[task] = [
+      route,
+      ...defaultRoutes[task].filter((other) => other !== route),
+    ];
   }
   return table;
 }
@@ -88,6 +100,30 @@ export function withOverrides(overrides: string): Table<Task> {
 // Checked as this module loads, so a bad pair fails the first request that
 // needs a model, and `next build`.
 const routes = withOverrides(config.routes);
+
+/**
+ * The ids of the models OUTAGE takes down: comma-separated providers and
+ * model ids. A name that is neither throws.
+ */
+export function outageOf(names: string): ReadonlySet<string> {
+  const down = new Set<string>();
+  if (names.trim() === "") return down;
+  const all = providerNames.flatMap((provider) =>
+    Object.values(models[provider]).map(({ id }) => ({ provider, id })),
+  );
+  for (const name of names.split(",").map((part) => part.trim())) {
+    const hit = all.filter(({ provider, id }) => [provider, id].includes(name));
+    if (hit.length === 0) {
+      throw new Error(
+        `Invalid OUTAGE name "${name}". Expected a provider: ${providerNames.join(", ")}; or a model: ${all.map(({ id }) => id).join(", ")}.`,
+      );
+    }
+    for (const { id } of hit) down.add(id);
+  }
+  return down;
+}
+
+const down = outageOf(config.outage);
 
 const split = (route: Route) => route.split("/") as [ProviderName, Size];
 
@@ -97,8 +133,23 @@ const keys = {
   google: { name: "GEMINI_API_KEY", looksRight: /^(?!sk-)\S+$/ },
 } as const satisfies Record<ProviderName, { name: string; looksRight: RegExp }>;
 
+const keyLooksRight = (provider: ProviderName) =>
+  keys[provider].looksRight.test(keyOf(provider) ?? "");
+
 const keyOf = (provider: ProviderName) =>
   provider === "anthropic" ? config.anthropicApiKey : config.geminiApiKey;
+
+/**
+ * Names the model in each answer, which prices the call: Google's answers
+ * name none, and the AI SDK would put the chain's first model there.
+ */
+const named: LanguageModelMiddleware = {
+  specificationVersion: "v4",
+  wrapGenerate: async ({ doGenerate, model: { modelId } }) => {
+    const answer = await doGenerate();
+    return { ...answer, response: { ...answer.response, modelId } };
+  },
+};
 
 /**
  * A provider's model through the AI SDK, with each call saved as a trace. A
@@ -106,30 +157,107 @@ const keyOf = (provider: ProviderName) =>
  */
 export function aiModel(provider: ProviderName, id: string) {
   const apiKey = keyOf(provider);
-  const { name, looksRight } = keys[provider];
-  if (apiKey && !looksRight.test(apiKey)) {
-    throw new Error(`${name} doesn't look like a key for ${provider}.`);
+  if (apiKey && !keyLooksRight(provider)) {
+    throw new Error(
+      `${keys[provider].name} doesn't look like a key for ${provider}.`,
+    );
   }
+  if (down.has(id)) return traced(failing(id));
   if (provider === "anthropic") {
-    return traced(createAnthropic({ apiKey })(id));
+    return traced(
+      wrapLanguageModel({
+        model: createAnthropic({ apiKey })(id),
+        middleware: named,
+      }),
+    );
   }
   return traced(
     wrapLanguageModel({
       model: createGoogle({ apiKey })(id),
-      middleware: defaultSettingsMiddleware({
-        settings: {
-          providerOptions: {
-            google: {
-              // Thinking counts against a call's output limit, as low as 300
-              // tokens here, so it's the least each model takes.
-              thinkingConfig: {
-                thinkingLevel:
-                  id === models.google.small.id ? "minimal" : "low",
+      middleware: [
+        defaultSettingsMiddleware({
+          settings: {
+            providerOptions: {
+              google: {
+                // Thinking counts against a call's output limit, as low as 300
+                // tokens here, so it's the least each model takes.
+                thinkingConfig: {
+                  thinkingLevel:
+                    id === models.google.small.id ? "minimal" : "low",
+                },
               },
             },
           },
-        },
-      }),
+        }),
+        named,
+      ],
+    }),
+  );
+}
+
+/** A model that is down: every call fails as a provider's 503 would, with no request made. */
+function failing(id: string): ChainModel {
+  const fail = async () => {
+    throw new APICallError({
+      message: `Simulated outage of ${id}`,
+      url: "",
+      requestBodyValues: {},
+      statusCode: 503,
+    });
+  };
+  return {
+    specificationVersion: "v4",
+    provider: "outage",
+    modelId: id,
+    supportedUrls: {},
+    doGenerate: fail,
+    doStream: fail,
+  };
+}
+
+type ChainModel = ReturnType<typeof traced>;
+
+/** Whether another model may answer where this one failed: an outage or a rate limit, never a refusal or a bad request. */
+const isTransient = (error: unknown) =>
+  APICallError.isInstance(error) && error.isRetryable;
+
+/** Runs `call`, or `next` when it fails for now. When `next` then fails for good, such as on a bad key, the first error stands, so the AI SDK still retries. */
+async function orNext<T>(
+  call: () => PromiseLike<T>,
+  next: () => PromiseLike<T>,
+): Promise<T> {
+  try {
+    return await call();
+  } catch (error) {
+    if (!isTransient(error)) throw error;
+    try {
+      return await next();
+    } catch (later) {
+      throw APICallError.isInstance(later) && !later.isRetryable
+        ? error
+        : later;
+    }
+  }
+}
+
+/**
+ * The first model, with each call it can't answer for now going to the next,
+ * and so on. A stream moves on only while it hasn't started. When all fail,
+ * the AI SDK's retries try them all again.
+ */
+export function chain(
+  models: readonly [ChainModel, ...ChainModel[]],
+): ChainModel {
+  return models.reduceRight((next, model) =>
+    wrapLanguageModel({
+      model,
+      middleware: {
+        specificationVersion: "v4",
+        wrapGenerate: ({ doGenerate, params }) =>
+          orNext(doGenerate, () => next.doGenerate(params)),
+        wrapStream: ({ doStream, params }) =>
+          orNext(doStream, () => next.doStream(params)),
+      },
     }),
   );
 }
@@ -140,15 +268,18 @@ export function modelOf(route: Route) {
   return aiModel(provider, models[provider][size].id);
 }
 
-/** The model that does a task: its first route's. */
+/**
+ * The model that does a task: its first route's, then the others in order. A
+ * route whose key is missing or another provider's is left out, except the
+ * first, whose missing key is a mistake to show.
+ */
 export function modelFor(task: Task) {
-  return modelOf(routes[task][0]);
+  const [first, ...rest] = routes[task];
+  const ready = rest.filter((route) => keyLooksRight(split(route)[0]));
+  return chain([modelOf(first), ...ready.map(modelOf)]);
 }
 
-/** Whether every one of these tasks has a key that looks like its provider's. */
+/** Whether each of these tasks' first model has a key that looks like its provider's. */
 export function canRun(...named: Task[]): boolean {
-  return named.every((task) => {
-    const [provider] = split(routes[task][0]);
-    return keys[provider].looksRight.test(keyOf(provider) ?? "");
-  });
+  return named.every((task) => keyLooksRight(split(routes[task][0])[0]));
 }

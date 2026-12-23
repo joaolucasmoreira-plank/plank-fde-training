@@ -13,7 +13,8 @@ import {
   UnreadablePageError,
   type DocumentRecord,
 } from "./documents";
-import { BadAnswerError, UnfitDocumentError, type Usage } from "./extract";
+import { BadAnswerError, UnfitDocumentError } from "./extract";
+import type { Usage } from "./models";
 
 vi.mock("next/server", () => ({ connection: vi.fn(async () => {}) }));
 

@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import {
   chatErrorMessage,
   isNearBottom,
+  modelUnreachable,
   sendsOnEnter,
   inputSummary,
   INPUT_SUMMARY_LENGTH,
@@ -23,19 +24,29 @@ describe("chatErrorMessage", () => {
   it("asks to sign in again on 401", () => {
     expect(chatErrorMessage(refused(401))).toEqual({
       text: "Your session ended. Sign in again.",
-      signIn: true,
+      offer: "sign-in",
     });
   });
 
   it.each([
-    [413, "too long"],
-    [429, "Try again in a few minutes"],
-    [503, "isn't available right now"],
-    [500, "Something went wrong"],
-  ])("explains %i", (status, text) => {
+    [413, "too long", undefined],
+    [429, "Try again in a few minutes", "retry"],
+    [503, "isn't available right now", "retry"],
+    [500, "Something went wrong", "retry"],
+  ])("explains %i", (status, text, offer) => {
     const message = chatErrorMessage(refused(status));
     expect(message.text).toContain(text);
-    expect(message.signIn).toBe(false);
+    expect(message.offer).toBe(offer);
+  });
+
+  it("shows the sentence of a model that didn't answer, and no other error's words", () => {
+    expect(chatErrorMessage(new Error(modelUnreachable))).toEqual({
+      text: "WorkBot cannot reach its model right now. Try again in a minute.",
+      offer: "retry",
+    });
+    expect(chatErrorMessage(new Error("529 overloaded")).text).toBe(
+      "Something went wrong. Try again.",
+    );
   });
 
   it("gives the generic message for an error without a status", () => {

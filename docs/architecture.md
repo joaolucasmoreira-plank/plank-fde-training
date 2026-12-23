@@ -36,7 +36,7 @@ flowchart LR
   Engine -- "runs steps at /api/inngest" --> App
   App --> DB
   App --> Claude
-  App -. "when ROUTES says so" .-> Gemini
+  App -. "when Claude is down,<br/>or ROUTES says so" .-> Gemini
   App --> Auth
   App --> Voyage
   App --> Cohere
@@ -79,18 +79,22 @@ Everything else is **fixed model calls** that choose no tools. Intake, document 
 
 **One table picks the model.** Each call names its task, and `src/lib/routing.ts` gives the task its routes, in order:
 
-| Task        | Used for                                      | First route       | Next           |
-| ----------- | --------------------------------------------- | ----------------- | -------------- |
-| `chat`      | Web chat replies                              | `anthropic/small` | `google/small` |
-| `generate`  | Dashboards and other generated pages          | `anthropic/large` | `google/large` |
-| `research`  | The research analyst                          | `anthropic/large` | `google/large` |
-| `summarize` | Conversation summaries                        | `anthropic/small` | `google/small` |
-| `extract`   | Document records, facts to remember           | `anthropic/small` | `google/small` |
-| `triage`    | Intake, voice line, telling a document's kind | `anthropic/small` | `google/small` |
-| `read`      | Research specialists, web pages, recordings   | `anthropic/small` | `google/small` |
-| `judge`     | Scoring answers in `pnpm eval`                | `anthropic/small` | `google/small` |
+| Task        | Used for                                      | First route       | Then              | Last           |
+| ----------- | --------------------------------------------- | ----------------- | ----------------- | -------------- |
+| `chat`      | Web chat replies                              | `anthropic/small` | `anthropic/large` | `google/small` |
+| `generate`  | Dashboards and other generated pages          | `anthropic/large` | `anthropic/small` | `google/large` |
+| `research`  | The research analyst                          | `anthropic/large` | `anthropic/small` | `google/large` |
+| `summarize` | Conversation summaries                        | `anthropic/small` | `anthropic/large` | `google/small` |
+| `extract`   | Document records, facts to remember           | `anthropic/small` | `anthropic/large` | `google/small` |
+| `triage`    | Intake, voice line, telling a document's kind | `anthropic/small` | `anthropic/large` | `google/small` |
+| `read`      | Research specialists, web pages, recordings   | `anthropic/small` | `anthropic/large` | `google/small` |
+| `judge`     | Scoring answers in `pnpm eval`                | `anthropic/small` | `anthropic/large` | `google/small` |
 
-Only the first route runs today; nothing falls back to the next one yet. The `ROUTES` setting replaces a task's first route, such as `ROUTES=chat=google/small`, and a pair it doesn't know stops the build. The research chain, the reply pipeline, the framework comparison and the terminal chat's replies aren't routed.
+**A call its model can't answer goes to the next one.** `chain` in the same module moves on after a rate limit, a server error or a failed connection, never after a refusal, a bad request, a wrong key or a time limit, which covers the whole chain. An agent's dollar limit can be passed by one step when a dearer model takes over. A streamed reply moves on only before its first words. Each call starts at the first model again, so one chat reply can use two models. A fallback whose key is missing is left out. Google comes last because its free tier may use what it's sent: during an Anthropic outage, what the task works on goes there. To keep it from going, unset `GEMINI_API_KEY`.
+
+When every model fails, the AI SDK tries the whole chain twice more, then the chat keeps the message and says "WorkBot cannot reach its model right now. Try again in a minute.", with a Retry button. To rehearse it, `OUTAGE` names providers or models that fail with no request made, such as `OUTAGE=claude-haiku-5-5` or `OUTAGE=anthropic,google`; `/admin/traces` shows each failed call and the one that answered. Costs count the model that answered.
+
+The `ROUTES` setting puts another route first, such as `ROUTES=chat=google/small`, with the task's others behind it, and a pair it doesn't know stops the build. The research chain, the reply pipeline, the framework comparison and the terminal chat's replies aren't routed.
 
 **Prices** per million tokens, from `src/lib/models.ts`:
 
@@ -160,25 +164,24 @@ A document sent through the new-request page or `POST /api/documents` skips the 
 **What exists**
 
 - **Limits.** Per person: 20 chat and voice turns every 5 minutes; every 10 minutes, 10 new requests, 20 generated dashboards, 30 voice clips, 5 investigations and 5 recordings. Agents also stop on steps, and some on dollars and time. Reading a recording stops at 240 seconds.
-- **Retries.** The app's model calls retry twice, and intake and voice once. Extraction gets 3 tries to fit its schema. Each workflow step retries 3 times; then a document not yet stored, rejected or expired is marked `failed`.
+- **Retries.** The app's model calls retry twice, and intake and voice once, each time through every model of the task. Extraction gets 3 tries to fit its schema. Each workflow step retries 3 times; then a document not yet stored, rejected or expired is marked `failed`.
 - **Guards.** Every page and route that reads or changes requests checks sign-in. `read_url` opens only public addresses, and in the chat only links from the conversation. Keys on messages and one run per item stop duplicates.
 - **Alerts.** An hourly check messages operations if over 10% of the hour's calls failed, out of at least 10, or if 24 hours' spend passed $5 (`ALERT_DAILY_DOLLARS`): at most one failure alert an hour and one spend alert a day.
 
 **When a service is down**
 
-| Service       | What happens                                                                                                                            |
-| ------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| Voyage        | Search falls back to matching words                                                                                                     |
-| Cohere        | The voice line says it couldn't make that out; typing still works                                                                       |
-| **Anthropic** | **No fallback.** Chat, intake, voice and document reading fail until `ROUTES` moves their tasks to Google; the request form still works |
-| **Postgres**  | **No fallback.** Requests can't be read or saved, and the chat answers 503                                                              |
-| **Neon Auth** | **No fallback.** Everyone counts as signed out                                                                                          |
-| **Inngest**   | **No fallback.** Inbox uploads are refused and can be sent again; direct uploads still work                                             |
+| Service       | What happens                                                                                                      |
+| ------------- | ----------------------------------------------------------------------------------------------------------------- |
+| Voyage        | Search falls back to matching words                                                                               |
+| Cohere        | The voice line says it couldn't make that out; typing still works                                                 |
+| Anthropic     | Each task moves to Gemini, within its free tier's limits; with Gemini down too, only the request form still works |
+| **Postgres**  | **No fallback.** Requests can't be read or saved, and the chat answers 503                                        |
+| **Neon Auth** | **No fallback.** Everyone counts as signed out                                                                    |
+| **Inngest**   | **No fallback.** Inbox uploads are refused and can be sent again; direct uploads still work                       |
 
 **What's missing**, each a proposed backlog item:
 
-- **Model fallback chain:** try a task's next route when the first fails.
-- **Circuit breaker:** stop calling a failing service for a while.
+- **Circuit breaker:** stop calling a failing service for a while. Today every call tries the failing model first.
 - **Response cache:** answer a repeated question without paying again. Only the prompt and tool definitions are cached today.
 - **Server-side transcripts:** keep conversations across devices, and let a bad answer be looked into.
 
@@ -316,7 +319,7 @@ flowchart TB
   Investigate --> Providers
   Voice --> Providers
   Providers --> Anthropic
-  Providers -. "when ROUTES says so" .-> Gemini
+  Providers -. "when Claude is down,<br/>or ROUTES says so" .-> Gemini
   Providers --> Tracing --> Neon
   PAdmin --> Tracing
   PAdmin --> Prompts --> Neon

@@ -120,28 +120,27 @@ describe("formatRecords", () => {
 
 describe("formatReport", () => {
   it("says what each page gave, then the tokens and dollars", () => {
-    const report = formatReport(
-      {
-        items: [acme, acme, acme],
-        pages: [
-          {
-            url: "https://a.example/",
-            found: 2,
-            dropped: 1,
-            inputTokens: 20_000,
-            outputTokens: 3_000,
-          },
-          {
-            url: "https://a.example/?p=2",
-            found: 1,
-            dropped: 0,
-            inputTokens: 10_000,
-            outputTokens: 1_000,
-          },
-        ],
-      },
-      "claude-haiku-5-5",
-    );
+    const report = formatReport({
+      items: [acme, acme, acme],
+      pages: [
+        {
+          url: "https://a.example/",
+          found: 2,
+          dropped: 1,
+          model: "claude-haiku-5-5",
+          inputTokens: 20_000,
+          outputTokens: 3_000,
+        },
+        {
+          url: "https://a.example/?p=2",
+          found: 1,
+          dropped: 0,
+          model: "claude-haiku-5-5",
+          inputTokens: 10_000,
+          outputTokens: 1_000,
+        },
+      ],
+    });
 
     expect(report.split("\n")).toEqual([
       "Page 1: https://a.example/: 2 records, 1 left out for not fitting",
@@ -151,22 +150,20 @@ describe("formatReport", () => {
   });
 
   it("says why a page gave no records", () => {
-    const report = formatReport(
-      {
-        items: [],
-        pages: [
-          {
-            url: "https://a.example/",
-            found: 0,
-            dropped: 0,
-            error: "The model's answer wasn't a list of records.",
-            inputTokens: 0,
-            outputTokens: 0,
-          },
-        ],
-      },
-      "claude-haiku-5-5",
-    );
+    const report = formatReport({
+      items: [],
+      pages: [
+        {
+          url: "https://a.example/",
+          found: 0,
+          dropped: 0,
+          error: "The model's answer wasn't a list of records.",
+          model: "claude-haiku-5-5",
+          inputTokens: 0,
+          outputTokens: 0,
+        },
+      ],
+    });
 
     expect(report.split("\n")[0]).toBe(
       "Page 1: https://a.example/: no records. The model's answer wasn't a list of records.",
@@ -174,22 +171,20 @@ describe("formatReport", () => {
   });
 
   it("escapes control characters in a page's address and error", () => {
-    const report = formatReport(
-      {
-        items: [],
-        pages: [
-          {
-            url: "https://a.example/\u009b",
-            found: 0,
-            dropped: 0,
-            error: "Bad\u009b2J answer\u007f\nfrom 🔧",
-            inputTokens: 0,
-            outputTokens: 0,
-          },
-        ],
-      },
-      "claude-haiku-5-5",
-    );
+    const report = formatReport({
+      items: [],
+      pages: [
+        {
+          url: "https://a.example/\u009b",
+          found: 0,
+          dropped: 0,
+          error: "Bad\u009b2J answer\u007f\nfrom 🔧",
+          model: "claude-haiku-5-5",
+          inputTokens: 0,
+          outputTokens: 0,
+        },
+      ],
+    });
 
     expect(report).not.toMatch(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/);
     expect(report.split("\n")[0]).toBe(

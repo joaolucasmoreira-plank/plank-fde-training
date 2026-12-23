@@ -17,7 +17,6 @@ import {
   vi,
 } from "vitest";
 
-import { modelFor } from "@/lib/routing";
 import { query } from "@/lib/db";
 import { ingest } from "@/lib/documents";
 import { BadAnswerError, UnfitDocumentError } from "@/lib/extract";
@@ -757,6 +756,7 @@ describe("investigateRequest", () => {
     vi.mocked(investigate).mockImplementationOnce(
       async (_question, _models, options) => {
         options?.onSpend?.("claude-haiku-5-5", {
+          model: "claude-haiku-5-5",
           inputTokens: 1_000_000,
           outputTokens: 0,
         });
@@ -891,14 +891,15 @@ describe("attachRecording", () => {
     return made ? ((await made.value) as string) : undefined;
   }
 
-  const perCall = { inputTokens: 1000, outputTokens: 100 };
+  const perCall = {
+    model: "claude-haiku-5-5",
+    inputTokens: 1000,
+    outputTokens: 100,
+  };
   const callCost = costOf("claude-haiku-5-5", perCall);
 
-  /** 2 describe calls answer, on a model with a price. */
+  /** 2 describe calls answer. */
   function described() {
-    vi.mocked(modelFor).mockReturnValueOnce({
-      modelId: "claude-haiku-5-5",
-    } as ReturnType<typeof modelFor>);
     vi.mocked(describeFrames).mockImplementationOnce(
       async (frames: Frame[], _model, spent) => {
         spent.push(perCall, perCall);

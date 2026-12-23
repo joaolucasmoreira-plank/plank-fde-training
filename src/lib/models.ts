@@ -63,6 +63,42 @@ export function findModel(id: string): Model | undefined {
   );
 }
 
+/** One model call's tokens, and the model that answered it. */
+export type Usage = {
+  model: string;
+  inputTokens: number;
+  outputTokens: number;
+};
+
+/**
+ * Which model answered a call to `model`: the one its response names, since
+ * a task's model hands a call it can't answer to the next. The one asked,
+ * when the response names none we list.
+ */
+export function answeredBy(
+  answer: { response?: { modelId?: string } },
+  model: string | { modelId: string },
+): string {
+  const id = answer.response?.modelId;
+  if (id !== undefined && findModel(id) !== undefined) return id;
+  return typeof model === "string" ? model : model.modelId;
+}
+
+/** The tokens of a call to `model`, answered well or with an unfit object. */
+export function usageOf(
+  answer: {
+    usage?: { inputTokens?: number; outputTokens?: number };
+    response?: { modelId?: string };
+  },
+  model: string | { modelId: string },
+): Usage {
+  return {
+    model: answeredBy(answer, model),
+    inputTokens: answer.usage?.inputTokens ?? 0,
+    outputTokens: answer.usage?.outputTokens ?? 0,
+  };
+}
+
 /**
  * What one request cost in dollars: its tokens at the model's price, or at its
  * long-prompt price when the request's own prompt is over that size. The input

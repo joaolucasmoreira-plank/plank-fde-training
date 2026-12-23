@@ -1,13 +1,8 @@
 // How `pnpm video` reads its arguments and prints a recording. Plain
 // functions, so tests call them without ffmpeg or a model.
 
-import { findModel, requestCost } from "../src/lib/models.ts";
-import {
-  clock,
-  defaultEvery,
-  type Span,
-  type Usage,
-} from "../src/lib/video.ts";
+import { findModel, requestCost, type Usage } from "../src/lib/models.ts";
+import { clock, defaultEvery, type Span } from "../src/lib/video.ts";
 
 /** The most seconds `--every` may ask between frames. */
 const maxEvery = 60;
@@ -89,7 +84,7 @@ export function formatTimeline(timeline: Span[]): string {
 }
 
 /** The run's tokens and dollars, each call priced on its own at its model's price. */
-export function formatCost(calls: (Usage & { model: string })[]): string {
+export function formatCost(calls: Usage[]): string {
   const names = [...new Set(calls.map(({ model }) => model))];
   const known = names.every((name) => findModel(name) !== undefined);
   let inputTokens = 0;

@@ -5,7 +5,7 @@ import { MockLanguageModelV4 } from "ai/test";
 import { describe, expect, it } from "vitest";
 
 import type { Kind } from "../src/lib/document-model";
-import type { Usage } from "../src/lib/extract";
+import type { Usage } from "../src/lib/models";
 import { parseExpected, runEval, same, type Label } from "./extraction-eval";
 
 describe("same", () => {

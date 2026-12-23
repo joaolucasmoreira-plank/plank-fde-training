@@ -19,8 +19,8 @@ import {
   duration,
   extractFrames,
   summarize,
-  type Usage,
 } from "../src/lib/video.ts";
+import type { Usage } from "../src/lib/models.ts";
 import {
   formatCost,
   formatFrameCount,
@@ -43,8 +43,6 @@ try {
 // it spent.
 const spent: Usage[] = [];
 const model = modelFor("read");
-const cost = () =>
-  formatCost(spent.map((call) => ({ ...call, model: model.modelId })));
 const terminal = { tenant: "terminal" };
 try {
   const [frames, seconds] = await Promise.all([
@@ -76,14 +74,14 @@ try {
       `\nQ: ${printable(question)}\nA: ${printable(answer, { keepLines: true })}`,
     );
   }
-  console.log(`\n${cost()}`);
+  console.log(`\n${formatCost(spent)}`);
 } catch (error) {
   console.error(
     printable(`Couldn't read ${args.file}: ${message(error)}`, {
       keepLines: true,
     }),
   );
-  if (spent.length > 0) console.error(cost());
+  if (spent.length > 0) console.error(formatCost(spent));
   process.exit(1);
 }
 // The traces leave a database connection open, which would keep Node

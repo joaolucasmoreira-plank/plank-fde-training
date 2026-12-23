@@ -19,6 +19,7 @@ import {
   type LanguageModel,
 } from "ai";
 import { z } from "zod";
+import { usageOf, type Usage } from "./models.ts";
 import { withTrace } from "./tracing.ts";
 
 /** One frame: its time in the recording, in seconds, and its PNG bytes. */
@@ -29,9 +30,6 @@ export type Scene = { at: number; text: string };
 
 /** A stretch of the recording that shows one thing, from frame times. */
 export type Span = { from: number; to: number; text: string };
-
-/** One model call's tokens. Callers pass a list that each call joins as it answers, before its answer is checked, so a run that fails still counts what it spent. */
-export type Usage = { inputTokens: number; outputTokens: number };
 
 /** Seconds between frames, by default. */
 export const defaultEvery = 2;
@@ -269,30 +267,23 @@ export function readUpTo(
     : null;
 }
 
-const usageOf = (usage: {
-  inputTokens?: number;
-  outputTokens?: number;
-}): Usage => ({
-  inputTokens: usage.inputTokens ?? 0,
-  outputTokens: usage.outputTokens ?? 0,
-});
-
 /**
  * Waits for a model call, its tokens joining `spent` as it answers, even
  * when its answer isn't the object asked for, since that call is paid for
  * too.
  */
-async function counted<T extends { usage: Parameters<typeof usageOf>[0] }>(
+async function counted<T extends Parameters<typeof usageOf>[0]>(
   spent: Usage[],
+  model: LanguageModel,
   pending: Promise<T>,
 ): Promise<T> {
   try {
     const answer = await pending;
-    spent.push(usageOf(answer.usage));
+    spent.push(usageOf(answer, model));
     return answer;
   } catch (error) {
     if (NoObjectGeneratedError.isInstance(error) && error.usage) {
-      spent.push(usageOf(error.usage));
+      spent.push(usageOf(error, model));
     }
     throw error;
   }
@@ -363,6 +354,7 @@ async function describeGroup(
 ): Promise<Scene[]> {
   const answer = await counted(
     spent,
+    model,
     withTrace({ name: "video-frames", prompt: "workbot/video-frames@1" }, () =>
       generateText({
         model,
@@ -436,6 +428,7 @@ export async function summarize(
 ): Promise<Span[]> {
   const answer = await counted(
     spent,
+    model,
     withTrace(
       { name: "video-timeline", prompt: "workbot/video-timeline@1" },
       () =>
@@ -487,6 +480,7 @@ export async function askRecording(
 ): Promise<string> {
   const answer = await counted(
     spent,
+    model,
     withTrace({ name: "video-ask", prompt: "workbot/video-ask@1" }, () =>
       generateText({
         model,

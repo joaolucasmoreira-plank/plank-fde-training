@@ -19,8 +19,8 @@ import {
   content,
   extract,
   type Source,
-  type Usage,
 } from "@/lib/extract";
+import type { Usage } from "@/lib/models";
 import {
   requestInputSchema,
   workRequestSchema,

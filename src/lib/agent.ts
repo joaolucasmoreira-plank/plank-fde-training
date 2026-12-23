@@ -21,7 +21,7 @@ import {
 } from "ai";
 import { z } from "zod";
 
-import { findModel, requestCost, type Model } from "./models.ts";
+import { answeredBy, findModel, requestCost, type Model } from "./models.ts";
 import { runTool, type Tool, type ToolCall } from "./tool.ts";
 
 /** How far a run may go: model calls, dollars spent and milliseconds. */
@@ -50,10 +50,12 @@ export type AgentEvents = {
   /** Each tool call after it runs, in the order the model made them. */
   tool?(call: AgentToolCall): void;
   /**
-   * Each model call's tokens, as soon as it answers, so a caller can price
-   * every call on its own, even when a later one fails.
+   * Each model call's tokens and the model that answered, as soon as it
+   * does, so a caller can price every call on its own, even when a later one
+   * fails.
    */
   spend?(usage: {
+    model: string;
     inputTokens: number;
     outputTokens: number;
     cacheReadTokens: number;
@@ -126,7 +128,7 @@ export async function runAgent({
   spent = () => 0,
   signal,
 }: AgentOptions): Promise<AgentResult> {
-  const priced = findModel(model.modelId);
+  let priced = findModel(model.modelId);
   if (priced === undefined) {
     throw new Error(`No price for model "${model.modelId}" in models.ts.`);
   }
@@ -216,7 +218,11 @@ export async function runAgent({
     }
     steps += 1;
 
+    // The model that answered, which the next step's budget is priced for too.
+    // A dearer one than the budget was made for can pass the limit, by one step.
+    priced = findModel(answeredBy(step, model)) ?? priced;
     const used = {
+      model: priced.id,
       inputTokens: step.usage.inputTokens ?? 0,
       outputTokens: step.usage.outputTokens ?? 0,
       cacheReadTokens: step.usage.inputTokenDetails?.cacheReadTokens ?? 0,

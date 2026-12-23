@@ -70,7 +70,7 @@ try {
       on: { step: (step) => console.error(stepLine(step)) },
     }),
   );
-  console.error(formatBrowseReport(result, model.modelId));
+  console.error(formatBrowseReport(result));
   console.log(`\n${resultLine(result.result)}`);
   code = result.outcome === "done" ? 0 : 1;
 } catch (error) {

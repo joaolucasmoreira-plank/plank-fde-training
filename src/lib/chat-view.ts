@@ -56,13 +56,18 @@ export function toolState(state: string, live: boolean): ToolState {
   }
 }
 
-/** What the page says when a reply fails, and whether to offer signing in. */
-export type ChatError = { text: string; signIn: boolean };
+/** What the chat says when no model answers. The reason stays in the server's log. */
+export const modelUnreachable =
+  "WorkBot cannot reach its model right now. Try again in a minute.";
+
+/** What the page says when a reply fails, and what it offers, if anything helps. */
+export type ChatError = { text: string; offer?: "retry" | "sign-in" };
 
 /**
  * The message for an error useChat reports. A refused request carries the
- * route's status code (an APICallError); anything else, such as a dropped
- * connection, gets the generic message.
+ * route's status code (an APICallError), and a model that didn't answer its
+ * own sentence; anything else, such as a dropped connection, gets the generic
+ * message.
  */
 export function chatErrorMessage(error: unknown): ChatError {
   const status =
@@ -74,21 +79,26 @@ export function chatErrorMessage(error: unknown): ChatError {
       : undefined;
   switch (status) {
     case 401:
-      return { text: "Your session ended. Sign in again.", signIn: true };
+      return { text: "Your session ended. Sign in again.", offer: "sign-in" };
     case 413:
       return {
         text: "This conversation is too long. Reload the page to start a new one.",
-        signIn: false,
       };
     case 429:
       return {
         text: "You've sent a lot of messages. Try again in a few minutes.",
-        signIn: false,
+        offer: "retry",
       };
     case 503:
-      return { text: "WorkBot isn't available right now.", signIn: false };
+      return { text: "WorkBot isn't available right now.", offer: "retry" };
     default:
-      return { text: "Something went wrong. Try again.", signIn: false };
+      return {
+        text:
+          error instanceof Error && error.message === modelUnreachable
+            ? modelUnreachable
+            : "Something went wrong. Try again.",
+        offer: "retry",
+      };
   }
 }
 

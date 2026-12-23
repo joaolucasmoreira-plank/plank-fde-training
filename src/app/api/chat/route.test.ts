@@ -238,8 +238,11 @@ describe("/api/chat", () => {
   it("POST runs the model ROUTES gives the chat with the Anthropic key", async () => {
     await (await post(valid)).text();
 
-    expect(anthropic.modelIds).toEqual(["claude-sonnet-5-5"]);
-    expect(anthropic.settings).toEqual([{ apiKey: "sk-ant-api03-test" }]);
+    expect(anthropic.modelIds[0]).toBe("claude-sonnet-5-5");
+    expect((anthropic.model as MockLanguageModelV4).doStreamCalls).toHaveLength(
+      2,
+    );
+    expect(anthropic.settings[0]).toEqual({ apiKey: "sk-ant-api03-test" });
   });
 
   it("POST offers the model the customer tools: no notes and no web search, even with a Brave key", async () => {
@@ -604,11 +607,8 @@ describe("/api/chat", () => {
       expect(await listMemories(ana.email)).toEqual([]);
       await afterResponse();
 
-      expect(anthropic.modelIds).toEqual([
-        "claude-sonnet-5-5",
-        "claude-haiku-5-5",
-      ]);
       const small = anthropic.small as MockLanguageModelV4;
+      expect(small.doGenerateCalls).toHaveLength(1);
       const prompt = JSON.stringify(small.doGenerateCalls[0].prompt);
       expect(prompt).toContain("I'm on the Support team");
       expect(prompt).not.toContain("It's 42.");
@@ -712,7 +712,7 @@ describe("/api/chat", () => {
       logged.mockRestore();
     });
 
-    it("learns nothing from a reply that failed", async () => {
+    it("says it can't reach a model, not why, and learns nothing from that turn", async () => {
       anthropic.model = new MockLanguageModelV4({
         doStream: async () => {
           throw new Error("overloaded");
@@ -720,10 +720,16 @@ describe("/api/chat", () => {
       });
       const logged = vi.spyOn(console, "error").mockImplementation(() => {});
 
-      await (await post(told)).text();
+      const text = await (await post(told)).text();
       await afterResponse();
 
-      expect(anthropic.modelIds).not.toContain("claude-haiku-5-5");
+      expect(text).toContain(
+        "WorkBot cannot reach its model right now. Try again in a minute.",
+      );
+      expect(text).not.toContain("overloaded");
+      expect(
+        (anthropic.small as MockLanguageModelV4).doGenerateCalls,
+      ).toHaveLength(0);
       logged.mockRestore();
     });
   });

@@ -28,7 +28,7 @@ import { config } from "./config.ts";
 import type { Embedder } from "./embeddings.ts";
 import { knowledgeTools } from "./knowledge-tools.ts";
 import { listDocuments, type DocumentListing } from "./knowledge.ts";
-import { findModel, requestCost } from "./models.ts";
+import { findModel, requestCost, type Usage as CallUsage } from "./models.ts";
 import { costOf } from "./providers.ts";
 import { tool, type Tool } from "./tool.ts";
 import { linksIn, readUrl, sameLink, webSearch } from "./tools.ts";
@@ -207,10 +207,8 @@ const none = (): Usage => ({
 });
 
 /** A browse_site run that threw and can't, or couldn't, be retried. */
-/** One model call's tokens: the whole prompt, what it wrote, and the part of the prompt the cache read or wrote. */
-type Spent = {
-  inputTokens: number;
-  outputTokens: number;
+/** One model call's model and tokens: the whole prompt, what it wrote, and the part of the prompt the cache read or wrote. */
+type Spent = CallUsage & {
   cacheReadTokens?: number;
   cacheWriteTokens?: number;
 };
@@ -239,7 +237,7 @@ type Team = {
   record(entry: Unstamped): void;
   /** The specialists running now, each with what ends its log if it's cut off. */
   running: Set<(outcome: Stopped | "failed", steps?: number) => void>;
-  spend(agent: AgentName, model: Model, used: Spent): void;
+  spend(agent: AgentName, used: Spent): void;
 };
 
 /**
@@ -291,12 +289,12 @@ export async function investigate(
       log.push(stamped);
       on?.(stamped);
     },
-    spend: (agent, model, used) => {
+    spend: (agent, used) => {
       // A call billed after the run ended still counts in the session's
       // cost, though no longer in the run's.
-      onSpend?.(model.modelId, used);
+      onSpend?.(used.model, used);
       if (ended) return;
-      const dollars = requestCost(findModel(model.modelId)!, used);
+      const dollars = requestCost(findModel(used.model)!, used);
       const cost = costs[agent];
       cost.inputTokens += used.inputTokens;
       cost.outputTokens += used.outputTokens;
@@ -329,8 +327,8 @@ export async function investigate(
       browser,
       fetch: options.fetch,
       browsed: (used) => {
-        outside += costOf(models.specialist.modelId, used);
-        team.spend("web", models.specialist, used);
+        outside += costOf(used.model, used);
+        team.spend("web", used);
       },
     },
   );
@@ -394,7 +392,7 @@ export async function investigate(
             events("analyst", team.record).thought(text);
           },
           tool: events("analyst", team.record).tool,
-          spend: (used) => team.spend("analyst", models.analyst, used),
+          spend: (used) => team.spend("analyst", used),
         },
       }),
   );
@@ -526,7 +524,7 @@ function specialist(
               ...events(agent, team.record),
               spend: (used) => {
                 calls += 1;
-                team.spend(agent, team.model, used);
+                team.spend(agent, used);
               },
             },
           }),
@@ -659,7 +657,7 @@ function webSpecialistTools(
   }: {
     browser?: (start: string) => Promise<Browser>;
     fetch?: WebOptions["fetch"];
-    browsed: (used: { inputTokens: number; outputTokens: number }) => void;
+    browsed: (used: CallUsage) => void;
   },
 ): Tool[] {
   const allowed = (url: string) => {

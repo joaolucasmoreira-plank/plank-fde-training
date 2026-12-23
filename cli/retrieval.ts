@@ -9,7 +9,7 @@ import { generateText, type LanguageModel } from "ai";
 import type { Embedder } from "../src/lib/embeddings.ts";
 import { investigate } from "../src/lib/investigate.ts";
 import { find, type Hit } from "../src/lib/knowledge.ts";
-import { findModel, requestCost } from "../src/lib/models.ts";
+import { answeredBy, findModel, requestCost } from "../src/lib/models.ts";
 import { withTrace } from "../src/lib/tracing.ts";
 
 /** How many chunks the single call is given. */
@@ -174,7 +174,7 @@ export async function topFiveAnswer(
   const price = priced(model);
   const { mode, hits } = await find(question, embedder);
   const passages = hits.slice(0, TOP_CHUNKS).map(passage).join("\n\n");
-  const { text, usage } = await withTrace(
+  const { text, usage, response } = await withTrace(
     { name: "top-five", prompt: "workbot/top-five@1" },
     () =>
       generateText({
@@ -191,7 +191,13 @@ export async function topFiveAnswer(
   };
   return {
     text: text.trim(),
-    usage: { ...tokens, dollars: requestCost(price, tokens) },
+    usage: {
+      ...tokens,
+      dollars: requestCost(
+        findModel(answeredBy({ response }, model)) ?? price,
+        tokens,
+      ),
+    },
     searches: {
       vector: mode === "vector" ? 1 : 0,
       words: mode === "words" ? 1 : 0,

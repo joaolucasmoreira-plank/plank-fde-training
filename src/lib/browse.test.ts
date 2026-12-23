@@ -171,11 +171,18 @@ describe("Action", () => {
 describe("browsePrompt", () => {
   it("gives the task, the address, the step and each action with its reason", () => {
     const steps: BrowseStep[] = [
-      { number: 1, action: portalRun[0], inputTokens: 0, outputTokens: 0 },
+      {
+        number: 1,
+        action: portalRun[0],
+        model: "m",
+        inputTokens: 0,
+        outputTokens: 0,
+      },
       {
         number: 2,
         action: { action: "goto", url: "https://x.test", why: "try x" },
         error: "page did not load: refused",
+        model: "m",
         inputTokens: 0,
         outputTokens: 0,
       },
@@ -221,14 +228,26 @@ describe("describeStep", () => {
     ],
   ])("prints %o", (action, line) => {
     expect(
-      describeStep({ number: 1, action, inputTokens: 0, outputTokens: 0 }),
+      describeStep({
+        number: 1,
+        action,
+        model: "m",
+        inputTokens: 0,
+        outputTokens: 0,
+      }),
     ).toBe(line);
   });
 
   it("rounds a click to whole pixels", () => {
     const action: Action = { action: "click", x: 280.4, y: 149.6, why: "w" };
     expect(
-      describeStep({ number: 2, action, inputTokens: 0, outputTokens: 0 }),
+      describeStep({
+        number: 2,
+        action,
+        model: "m",
+        inputTokens: 0,
+        outputTokens: 0,
+      }),
     ).toBe("2. click 280,150: w");
   });
 });
@@ -340,7 +359,11 @@ describe("browse", () => {
       ),
     ).rejects.toThrow("crashed");
 
-    const used = { inputTokens: 1_500, outputTokens: 40 };
+    const used = {
+      model: "mock-model-id",
+      inputTokens: 1_500,
+      outputTokens: 40,
+    };
     expect(spent).toEqual([used, used]);
   });
 

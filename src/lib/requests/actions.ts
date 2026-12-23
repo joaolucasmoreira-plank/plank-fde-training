@@ -27,6 +27,7 @@ import {
   requestCreationLimit,
   takeRateLimit,
 } from "@/lib/rate-limit";
+import type { Usage } from "@/lib/models";
 import { costOf } from "@/lib/providers";
 import { modelFor } from "@/lib/routing";
 import { getRecording, saveRecording } from "@/lib/recordings";
@@ -40,7 +41,6 @@ import {
   extractFrames,
   pageRecordingTime,
   summarize,
-  type Usage,
 } from "@/lib/video";
 
 import { requestInputSchema, statuses, type Status } from "./model";
@@ -397,7 +397,7 @@ export async function attachRecording(
     // counts what it spent.
     const spent: Usage[] = [];
     const cost = () =>
-      spent.reduce((sum, usage) => sum + costOf(model.modelId, usage), 0);
+      spent.reduce((sum, usage) => sum + costOf(usage.model, usage), 0);
     try {
       const { scenes, summary } = await withTrace(
         { tenant: user.email },

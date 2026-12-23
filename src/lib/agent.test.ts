@@ -211,11 +211,34 @@ describe("runAgent caching", () => {
     expect(result.usage.inputTokens).toBe(3000);
     expect(result.usage.dollars).toBeCloseTo(first + second, 10);
     expect(spends[1]).toEqual({
+      model: "claude-haiku-5-5",
       inputTokens: 2000,
       outputTokens: 50,
       cacheReadTokens: 1800,
       cacheWriteTokens: 100,
     });
+  });
+
+  it("prices each call by the model that answered it", async () => {
+    const model = scripted(
+      {
+        ...reply([call("c1", "lookup", { topic: "a" })]),
+        response: { modelId: "claude-sonnet-5-5" },
+      },
+      reply([say("20 days.")]),
+    );
+    const models: string[] = [];
+
+    const result = await run(model, {
+      on: { spend: (used) => models.push(used.model) },
+    });
+
+    // 10 in and 5 out: Sonnet at $2 and $10, then Haiku at $0.1 and $0.5.
+    expect(models).toEqual(["claude-sonnet-5-5", "claude-haiku-5-5"]);
+    expect(result.usage.dollars).toBeCloseTo(
+      10 * 2e-6 + 5 * 10e-6 + 10 * 1e-7 + 5 * 5e-7,
+      10,
+    );
   });
 
   it("prices a run with no cached tokens at full price", async () => {
@@ -765,7 +788,15 @@ describe("runAgent", () => {
     });
 
     expect(events).toEqual([
-      ["spend", { ...ten, cacheReadTokens: 0, cacheWriteTokens: 0 }],
+      [
+        "spend",
+        {
+          model: "claude-haiku-5-5",
+          ...ten,
+          cacheReadTokens: 0,
+          cacheWriteTokens: 0,
+        },
+      ],
       ["thought", "Let me check the policy."],
       [
         "tool",
@@ -787,7 +818,15 @@ describe("runAgent", () => {
           failed: true,
         },
       ],
-      ["spend", { ...ten, cacheReadTokens: 0, cacheWriteTokens: 0 }],
+      [
+        "spend",
+        {
+          model: "claude-haiku-5-5",
+          ...ten,
+          cacheReadTokens: 0,
+          cacheWriteTokens: 0,
+        },
+      ],
       ["thought", "Writing it up."],
       [
         "tool",
@@ -820,7 +859,12 @@ describe("runAgent", () => {
       run(model, { on: { spend: (used) => spent.push(used) } }),
     ).rejects.toThrow("The API is down.");
     expect(spent).toEqual([
-      { ...ten, cacheReadTokens: 0, cacheWriteTokens: 0 },
+      {
+        model: "claude-haiku-5-5",
+        ...ten,
+        cacheReadTokens: 0,
+        cacheWriteTokens: 0,
+      },
     ]);
   });
 

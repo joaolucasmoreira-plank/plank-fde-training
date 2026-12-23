@@ -19,6 +19,7 @@ import {
 } from "ai";
 import type { z } from "zod";
 
+import { usageOf, type Usage } from "./models.ts";
 import { withTrace } from "./tracing.ts";
 import {
   decodeEntities,
@@ -207,9 +208,7 @@ export type ScrapedPage = {
    * next page, so the records from the others are kept.
    */
   error?: string;
-  inputTokens: number;
-  outputTokens: number;
-};
+} & Usage;
 
 /** The records from every page read, in order, and what each page gave. */
 export type Scrape<T> = { items: T[]; pages: ScrapedPage[] };
@@ -332,8 +331,7 @@ async function readRecords<T>(
         error.finishReason === "length"
           ? `The page has more records than fit in ${maxRecordTokens.toLocaleString("en-US")} tokens, so its answer was cut off.`
           : "The model's answer wasn't a list of records.",
-      inputTokens: error.usage?.inputTokens ?? 0,
-      outputTokens: error.usage?.outputTokens ?? 0,
+      ...usageOf(error, model),
     };
   }
   let output;
@@ -346,8 +344,7 @@ async function readRecords<T>(
       found: 0,
       dropped: 0,
       error: "The model gave no answer for this page.",
-      inputTokens: answer.usage.inputTokens ?? 0,
-      outputTokens: answer.usage.outputTokens ?? 0,
+      ...usageOf(answer, model),
     };
   }
   let found = 0;
@@ -362,8 +359,7 @@ async function readRecords<T>(
     url: page.url,
     found,
     dropped: output.length - found,
-    inputTokens: answer.usage.inputTokens ?? 0,
-    outputTokens: answer.usage.outputTokens ?? 0,
+    ...usageOf(answer, model),
   };
 }
 
