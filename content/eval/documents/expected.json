@@ -11,7 +11,8 @@
       "tax": 192,
       "total": 2592,
       "terms": "Net 30"
-    }
+    },
+    "source": "golden"
   },
   "invoice-2": {
     "kind": "invoice",
@@ -24,7 +25,9 @@
       "subtotal": 3500,
       "tax": 665,
       "total": 4165
-    }
+    },
+    "source": "golden",
+    "smoke": true
   },
   "invoice-3": {
     "kind": "invoice",
@@ -35,12 +38,22 @@
       "dueDate": null,
       "currency": "BRL",
       "lines": [
-        { "description": "Espresso", "amount": 14 },
-        { "description": "Pão de queijo", "amount": 22.5 },
-        { "description": "Chicken sandwich", "amount": 49.9 }
+        {
+          "description": "Espresso",
+          "amount": 14
+        },
+        {
+          "description": "Pão de queijo",
+          "amount": 22.5
+        },
+        {
+          "description": "Chicken sandwich",
+          "amount": 49.9
+        }
       ],
       "total": 86.4
-    }
+    },
+    "source": "golden"
   },
   "invoice-4": {
     "kind": "invoice",
@@ -51,7 +64,8 @@
       "dueDate": "2026-12-20",
       "currency": "BRL",
       "total": 5000
-    }
+    },
+    "source": "golden"
   },
   "invoice-5": {
     "kind": "invoice",
@@ -75,7 +89,8 @@
         }
       ],
       "total": 3605.7
-    }
+    },
+    "source": "golden"
   },
   "email-1": {
     "kind": "email",
@@ -85,7 +100,9 @@
       "subject": "Order #58213 arrived damaged",
       "intent": "complaint",
       "urgency": "high"
-    }
+    },
+    "source": "golden",
+    "smoke": true
   },
   "email-2": {
     "kind": "email",
@@ -95,7 +112,8 @@
       "intent": "information",
       "actions": [],
       "urgency": "low"
-    }
+    },
+    "source": "golden"
   },
   "email-3": {
     "kind": "email",
@@ -105,7 +123,8 @@
       "subject": "PO numbers on your invoices?",
       "intent": "question",
       "urgency": "low"
-    }
+    },
+    "source": "golden"
   },
   "email-4": {
     "kind": "email",
@@ -114,7 +133,8 @@
       "to": ["accounts@workbot.example"],
       "subject": "Past due: invoice INV-7731",
       "urgency": "high"
-    }
+    },
+    "source": "golden"
   },
   "email-5": {
     "kind": "email",
@@ -124,7 +144,8 @@
       "subject": "Leave request: January 11 to 15",
       "intent": "request",
       "urgency": "normal"
-    }
+    },
+    "source": "golden"
   },
   "job-1": {
     "kind": "job",
@@ -132,9 +153,15 @@
       "title": "Barista",
       "company": "Northwind Café",
       "location": "Lisbon",
-      "salary": { "min": 9.5, "max": 11, "currency": "EUR", "period": "hour" },
+      "salary": {
+        "min": 9.5,
+        "max": 11,
+        "currency": "EUR",
+        "period": "hour"
+      },
       "workplace": "onsite"
-    }
+    },
+    "source": "golden"
   },
   "job-2": {
     "kind": "job",
@@ -148,7 +175,8 @@
         "period": "year"
       },
       "workplace": "remote"
-    }
+    },
+    "source": "golden"
   },
   "job-3": {
     "kind": "job",
@@ -163,7 +191,9 @@
         "period": "year"
       },
       "workplace": "hybrid"
-    }
+    },
+    "source": "golden",
+    "smoke": true
   },
   "job-4": {
     "kind": "job",
@@ -171,9 +201,15 @@
       "title": "Warehouse Associate",
       "company": "Summit Freight",
       "location": "Columbus",
-      "salary": { "min": 19, "max": 19, "currency": "USD", "period": "hour" },
+      "salary": {
+        "min": 19,
+        "max": 19,
+        "currency": "USD",
+        "period": "hour"
+      },
       "workplace": "onsite"
-    }
+    },
+    "source": "golden"
   },
   "job-5": {
     "kind": "job",
@@ -182,7 +218,8 @@
       "company": "Brightline Software",
       "salary": null,
       "workplace": "remote"
-    }
+    },
+    "source": "golden"
   },
   "letter-1": {
     "kind": "letter",
@@ -191,7 +228,9 @@
       "to": "Oliver Grant",
       "date": "2026-12-02",
       "subject": "Broken heating in Flat 3B"
-    }
+    },
+    "source": "golden",
+    "smoke": true
   },
   "letter-2": {
     "kind": "letter",
@@ -199,14 +238,33 @@
       "from": "Ravi Menon",
       "subject": "Change of address",
       "fields": [
-        { "label": "Member name", "value": "Ravi Menon" },
-        { "label": "Library card number", "value": "GL-204871" },
-        { "label": "Old address", "value": "12 Birch Lane" },
-        { "label": "New address", "value": "48 Willow Court" },
-        { "label": "Date of move", "value": "2026-12-01" },
-        { "label": "Signature", "value": "R. Menon" }
+        {
+          "label": "Member name",
+          "value": "Ravi Menon"
+        },
+        {
+          "label": "Library card number",
+          "value": "GL-204871"
+        },
+        {
+          "label": "Old address",
+          "value": "12 Birch Lane"
+        },
+        {
+          "label": "New address",
+          "value": "48 Willow Court"
+        },
+        {
+          "label": "Date of move",
+          "value": "2026-12-01"
+        },
+        {
+          "label": "Signature",
+          "value": "R. Menon"
+        }
       ]
-    }
+    },
+    "source": "golden"
   },
   "letter-3": {
     "kind": "letter",
@@ -215,9 +273,179 @@
       "to": "WorkBot",
       "date": "2026-12-08",
       "subject": "Update to your business account signatories"
-    }
+    },
+    "source": "golden"
   },
-  "other-1": { "kind": "none" },
-  "other-2": { "kind": "none" },
-  "other-3": { "kind": "none" }
+  "other-1": {
+    "kind": "none",
+    "source": "golden"
+  },
+  "other-2": {
+    "kind": "none",
+    "source": "golden"
+  },
+  "other-3": {
+    "kind": "none",
+    "source": "golden"
+  },
+  "invoice-6": {
+    "kind": "invoice",
+    "fields": {
+      "vendor": "Frigotec Manutenção Industrial Ltda.",
+      "number": "FAT-2024/00517",
+      "issueDate": "2024-03-12",
+      "dueDate": "2024-04-11",
+      "currency": "BRL",
+      "subtotal": 5896,
+      "tax": 506.48,
+      "total": 6402.48
+    },
+    "source": "synthetic"
+  },
+  "invoice-7": {
+    "kind": "invoice",
+    "fields": {
+      "vendor": "Oficina Mecânica Tavares & Filhos Ltda.",
+      "number": "FAT-2024/000931",
+      "issueDate": "2024-09-09",
+      "currency": "BRL",
+      "subtotal": 1039.9,
+      "tax": 124.79,
+      "total": 1164.69
+    },
+    "source": "synthetic"
+  },
+  "invoice-8": {
+    "kind": "invoice",
+    "fields": {
+      "vendor": "Nordvik Kuldeservice AS",
+      "number": "F-2025-0413",
+      "issueDate": "2025-05-07",
+      "dueDate": "2025-05-27",
+      "currency": "NOK",
+      "subtotal": 14565,
+      "tax": 3641.25,
+      "total": 18206.25
+    },
+    "source": "synthetic"
+  },
+  "email-6": {
+    "kind": "email",
+    "fields": {
+      "from": "Marcela Contreras Ibáñez",
+      "to": ["facturacion@molinosdelsur.example"],
+      "subject": "Factura N° 48213 - cobro de flete duplicado",
+      "intent": "complaint",
+      "urgency": "high"
+    },
+    "source": "synthetic"
+  },
+  "email-7": {
+    "kind": "email",
+    "fields": {
+      "from": "Mariana Tavares",
+      "to": ["pedidos@moinhoserradourada.example"],
+      "subject": "Pedido 48213 - farinha entregue errada, produção parada",
+      "intent": "complaint",
+      "urgency": "urgent"
+    },
+    "source": "synthetic"
+  },
+  "email-8": {
+    "kind": "email",
+    "fields": {
+      "from": "Ingrid Solheim",
+      "to": ["kaare.bjorndal@fjordfor.example", "ordre@fjordfor.example"],
+      "subject": "Ordre 40417 – feil pelletstørrelse levert, trenger riktig fôr før fredag",
+      "intent": "complaint"
+    },
+    "source": "synthetic"
+  },
+  "letter-4": {
+    "kind": "letter",
+    "fields": {
+      "date": "2025-03-14",
+      "to": "Kari Nordby Hansen",
+      "subject": "Purring – båtplassleie 2025"
+    },
+    "source": "synthetic"
+  },
+  "letter-5": {
+    "kind": "letter",
+    "fields": {
+      "date": "2025-03-07",
+      "from": "Inês Carvalhais",
+      "to": "Gareth Pullman",
+      "subject": "delay to consignment and revised invoice 2025/0147"
+    },
+    "source": "synthetic"
+  },
+  "letter-6": {
+    "kind": "letter",
+    "fields": {
+      "date": "2025-03-12",
+      "from": "Marjatta Lehtonen",
+      "to": "Tapio Rissanen",
+      "subject": "fees for the 2025 season and water meter reading"
+    },
+    "source": "synthetic"
+  },
+  "letter-7": {
+    "kind": "letter",
+    "fields": {
+      "date": "2024-10-23",
+      "from": "Anna Wrzesińska",
+      "to": "Zielone Wzgórza",
+      "subject": "reklamacja rozliczenia kosztów ogrzewania"
+    },
+    "source": "synthetic"
+  },
+  "job-6": {
+    "kind": "job",
+    "fields": {
+      "salary": {
+        "min": 238,
+        "max": 262,
+        "currency": "NOK",
+        "period": "hour"
+      },
+      "workplace": "onsite",
+      "title": "Quality Control Technician",
+      "company": "Nordhavn Sjømat",
+      "location": "Tromsø"
+    },
+    "source": "synthetic"
+  },
+  "job-7": {
+    "kind": "job",
+    "fields": {
+      "salary": {
+        "min": 9800,
+        "max": 12400,
+        "currency": "PLN",
+        "period": "month"
+      },
+      "workplace": "hybrid",
+      "title": "Logistics Coordinator",
+      "company": "Bałtyk Cold Chain",
+      "location": "Gdańsk"
+    },
+    "source": "synthetic"
+  },
+  "job-8": {
+    "kind": "job",
+    "fields": {
+      "salary": {
+        "min": 7200,
+        "max": 8900,
+        "currency": "PLN",
+        "period": "month"
+      },
+      "workplace": "onsite",
+      "title": "Technik utrzymania ruchu",
+      "company": "Piekarnie Złoty Kłos",
+      "location": "Łódź"
+    },
+    "source": "synthetic"
+  }
 }

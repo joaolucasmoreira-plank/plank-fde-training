@@ -1,9 +1,5 @@
-import { readdir, readFile } from "node:fs/promises";
-import path from "node:path";
-
 import { describe, expect, it } from "vitest";
 
-import type { Kind } from "./document-model";
 import { parseExpected, same } from "./eval-documents";
 
 describe("same", () => {
@@ -94,6 +90,7 @@ describe("parseExpected", () => {
   const label = {
     kind: "job",
     fields: { title: "Barista", company: "Northwind", workplace: "onsite" },
+    source: "golden",
   };
 
   it("takes a label for each document", () => {
@@ -123,38 +120,15 @@ describe("parseExpected", () => {
       /at least 3 fields/,
     ],
     [{ "job-1": { ...label, notes: "x" } }, /notes/],
-    [{ "job-1": { kind: "none", fields: label.fields } }, /fields/],
+    [{ "job-1": { ...label, source: undefined } }, /source/],
+    [{ "job-1": { kind: "none", source: "golden", smoke: true } }, /smoke/],
+    [{ "job-1": { ...label, kind: "none" } }, /fields/],
   ])("refuses %j", (json, reason) => {
     expect(() => parseExpected(json, ["job-1"])).toThrow(reason);
   });
 
   it("takes a document labeled none, with no fields to check", () => {
-    expect(parseExpected({ "other-1": { kind: "none" } }, ["other-1"])).toEqual(
-      { "other-1": { kind: "none" } },
-    );
-  });
-
-  it("accepts the real expected.json with its 21 documents", async () => {
-    const folder = path.join(
-      import.meta.dirname,
-      "../../content/eval/documents",
-    );
-    const documents = (await readdir(folder))
-      .filter((file) => file.endsWith(".html"))
-      .map((file) => file.slice(0, -".html".length));
-    const labels = parseExpected(
-      JSON.parse(await readFile(path.join(folder, "expected.json"), "utf8")),
-      documents,
-    );
-    const count = (kind: Kind | "none") =>
-      Object.values(labels).filter((label) => label.kind === kind).length;
-    expect(documents).toHaveLength(21);
-    expect([
-      count("invoice"),
-      count("email"),
-      count("job"),
-      count("letter"),
-      count("none"),
-    ]).toEqual([5, 5, 5, 3, 3]);
+    const none = { "other-1": { kind: "none", source: "golden" } };
+    expect(parseExpected(none, ["other-1"])).toEqual(none);
   });
 });

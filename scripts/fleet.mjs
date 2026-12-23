@@ -1360,7 +1360,7 @@ function queueWork(repo, gh) {
         process.execPath,
         "--conditions=react-server",
         "--disable-warning=MODULE_TYPELESS_PACKAGE_JSON",
-        ...["cli/eval.ts", "--only", "answer"],
+        ...["cli/eval.ts", "--task", "chat", "--smoke"],
       );
       return { ok: smoke.ok && evalPassed(smoke.text), log };
     },

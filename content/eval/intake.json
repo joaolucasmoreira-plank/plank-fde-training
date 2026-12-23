@@ -3,72 +3,249 @@
     "id": "toner-low",
     "message": "Hi, the printer by reception says the toner is running low. There's still some left, so no rush, but could someone order a new cartridge? Thanks, Priya",
     "team": "operations",
-    "priority": "low"
+    "priority": "low",
+    "source": "golden"
   },
   {
     "id": "visitor-badges",
     "message": "Hello, we have four visitors coming next Thursday for a workshop. Please book the large meeting room and prepare visitor badges for them. Best, Tom",
     "team": "operations",
-    "priority": "normal"
+    "priority": "normal",
+    "source": "golden"
   },
   {
     "id": "workbot-down",
     "message": "WorkBot has been showing an error page to everyone for the last ten minutes. The whole support floor uses it and nobody can work. Please look at this right now.",
     "team": "engineering",
-    "priority": "urgent"
+    "priority": "urgent",
+    "source": "golden",
+    "smoke": true
   },
   {
     "id": "export-feature",
     "message": "It would be nice if WorkBot could export the list of requests as a spreadsheet. There's no rush at all, just an idea for whenever you plan new features.",
     "team": "engineering",
-    "priority": "low"
+    "priority": "low",
+    "source": "golden"
   },
   {
     "id": "invoice-today",
     "message": "The caterer's invoice for $840 has to be paid today, or they will cancel tomorrow's lunch. Can you send the payment this afternoon? Marta",
     "team": "finance",
-    "priority": "high"
+    "priority": "high",
+    "source": "golden"
   },
   {
     "id": "expense-claim",
     "message": "Hi team, I'm claiming back a $62 train ticket from my trip to the client last week. The receipt is attached. Thank you, Jonas",
     "team": "finance",
-    "priority": "normal"
+    "priority": "normal",
+    "source": "golden"
   },
   {
     "id": "parental-leave",
     "message": "Hello, my partner and I are expecting a baby in the spring. I'd like to know how much parental leave I can take and which form to fill in. Regards, Sam",
     "team": "people",
-    "priority": "normal"
+    "priority": "normal",
+    "source": "golden",
+    "smoke": true
   },
   {
     "id": "contract-letter",
     "message": "My landlord needs a letter that confirms my employment, and I have to hand it in today or I lose the flat. Could HR write it this morning? Lena",
     "team": "people",
-    "priority": "high"
+    "priority": "high",
+    "source": "golden"
   },
   {
     "id": "office-network-down",
     "message": "The Wi-Fi and the wired network are down on the whole second floor. About forty people can't work at all. We need someone here immediately.",
     "team": "it",
-    "priority": "urgent"
+    "priority": "urgent",
+    "source": "golden"
   },
   {
     "id": "locked-account",
     "message": "I'm locked out of my email account after typing the wrong password, and I can't do anything until it's reset. Can you unlock it today please? Omar",
     "team": "it",
-    "priority": "high"
+    "priority": "high",
+    "source": "golden",
+    "smoke": true
   },
   {
     "id": "damaged-order",
     "message": "Dear WorkBot team, I'm a customer. Two of the six chairs in my last order arrived with broken legs. I'd like replacements, please. Kind regards, Helen Ford",
     "team": "support",
-    "priority": "normal"
+    "priority": "normal",
+    "source": "golden"
   },
   {
     "id": "supplier-question",
     "message": "Good morning, we supply packaging to several companies in your area and wondered whether your firm accepts new suppliers. No hurry, answer whenever it suits you. Best, Ravi at Northbox",
     "team": "support",
-    "priority": "low"
+    "priority": "low",
+    "source": "golden",
+    "smoke": true
+  },
+  {
+    "id": "supplies-low",
+    "message": "Hi, the whiteboard markers in the second-floor supply cupboard are nearly gone, and we're down to the last pack of sticky notes too. There's no rush at all, but could someone add them to the next supplies order when you get a chance? Thanks, Marcus",
+    "team": "operations",
+    "priority": "low",
+    "source": "synthetic"
+  },
+  {
+    "id": "chair-delivery",
+    "message": "Hi, a delivery of twelve new desk chairs is due at the loading dock on the 14th. Could someone make sure the dock is clear and that somebody is there to sign for it? Thanks, Marcus",
+    "team": "operations",
+    "priority": "normal",
+    "source": "synthetic"
+  },
+  {
+    "id": "blocked-dock",
+    "message": "Hi, a pallet of boxes was dropped at the loading dock this morning and it's blocking the bay where the catering van needs to park. Could someone move it to the storage room today? Thanks, Daniela",
+    "team": "operations",
+    "priority": "high",
+    "source": "synthetic"
+  },
+  {
+    "id": "water-leak",
+    "message": "There's water pouring through the ceiling tiles near the kitchen on the second floor and it's already pooling around the power strips by the desks. We've cleared everyone out of that corner, but someone needs to shut off the leak and check that it's safe before anyone goes back. Please send facilities right away. Dana, Accounts team",
+    "team": "operations",
+    "priority": "urgent",
+    "source": "synthetic"
+  },
+  {
+    "id": "misspelled-name",
+    "message": "Small thing I noticed: when WorkBot confirms a request it greets me as \"Hi Prya\" instead of Priya. It's purely cosmetic and nothing is blocked, so whenever someone gets round to fixing it is fine by me.",
+    "team": "engineering",
+    "priority": "low",
+    "source": "synthetic"
+  },
+  {
+    "id": "garbled-filenames",
+    "message": "Hi, I noticed that when I attach a PDF to a request in WorkBot, any accented letters in the filename show up as strange symbols once it's saved. The file itself opens fine, but it makes attachments hard to tell apart. Could someone look into it?",
+    "team": "engineering",
+    "priority": "normal",
+    "source": "synthetic"
+  },
+  {
+    "id": "staging-reset-link",
+    "message": "The reset-password link in the staging build of our mobile app returns a 500 error, and it's blocking me from finishing my test run for tomorrow's release. Could someone fix it by the end of today?",
+    "team": "engineering",
+    "priority": "high",
+    "source": "synthetic"
+  },
+  {
+    "id": "portal-login-broken",
+    "message": "The release that went out twenty minutes ago has broken the login page on our customer portal, and every attempt to sign in just spins and then times out. Our whole dispatch crew is locked out and can't take any jobs right now. Can someone roll the deploy back or fix it straight away?",
+    "team": "engineering",
+    "priority": "urgent",
+    "source": "synthetic"
+  },
+  {
+    "id": "double-charge",
+    "message": "Hi, I noticed the courier company charged our card twice for the March pickups, $118 each time, and I've attached both statement lines. Could someone ask them to refund the duplicate? There's no rush at all, whenever you get to it this month is fine. Thanks, Priya",
+    "team": "finance",
+    "priority": "low",
+    "source": "synthetic"
+  },
+  {
+    "id": "training-budget",
+    "message": "Hello, the budget sheet for the design team shows $3,200 left for training this quarter, but I don't think the $450 conference fee we booked in March has been subtracted yet. Could someone check the figures and update the sheet? Thanks, Priya",
+    "team": "finance",
+    "priority": "normal",
+    "source": "synthetic"
+  },
+  {
+    "id": "card-limit-today",
+    "message": "Hi, the company card was declined when I tried to book my registration for the Lisbon logistics conference. The early-bird price of $395 ends at 5 pm today. Could someone raise my limit or approve the purchase before then? Thanks, Priya",
+    "team": "finance",
+    "priority": "high",
+    "source": "synthetic"
+  },
+  {
+    "id": "card-declined-shop",
+    "message": "Our company card keeps getting declined at the print shop and the staff there won't release the 400 banner order for the trade show, which opens in two hours. Could someone check the card limit or pay them over the phone right now? I'm standing at the counter with the whole booth waiting. Priya",
+    "team": "finance",
+    "priority": "high",
+    "source": "synthetic"
+  },
+  {
+    "id": "abroad-in-september",
+    "message": "Hi, could someone tell me whether the remote work policy lets me work from my parents' place in Portugal for two weeks in September? There's no rush at all, I'm just planning ahead and want to know which approvals I'd need. Thanks, Dario",
+    "team": "people",
+    "priority": "low",
+    "source": "synthetic"
+  },
+  {
+    "id": "missing-contract",
+    "message": "Hi, I'm due to start on the design team on Monday, but I still haven't received my contract to sign or my first-day schedule. Could someone send both today? My old employer wants proof of the new job before they'll release me this afternoon. Thanks, Priya Raman",
+    "team": "people",
+    "priority": "high",
+    "source": "synthetic"
+  },
+  {
+    "id": "unsafe-colleague",
+    "message": "A colleague on my floor has been shouting at me and blocking my desk all morning, and he's just told me he'll wait for me after work. I don't feel safe being in the office right now. Can someone in HR speak to me straight away? Priya",
+    "team": "people",
+    "priority": "urgent",
+    "source": "synthetic"
+  },
+  {
+    "id": "pdf-licence",
+    "message": "Hi, the licence for the PDF editor on my laptop runs out at the end of next month, so could someone renew it when they get a chance? There's no rush at all, I only use it to sign the odd contract. Thanks, Priya",
+    "team": "it",
+    "priority": "low",
+    "source": "synthetic"
+  },
+  {
+    "id": "tableau-licence",
+    "message": "Hi, could you assign me a Tableau licence and install it on my laptop? I'll need it for the reporting project that kicks off the week after next. Thanks, Priya",
+    "team": "it",
+    "priority": "normal",
+    "source": "synthetic"
+  },
+  {
+    "id": "figma-licence",
+    "message": "Hi, my Figma licence seems to have lapsed overnight and I can't open any of the shared design files. I have to hand the mockups over to the client this afternoon, so could someone get it reactivated today? Thanks, Priya Nair",
+    "team": "it",
+    "priority": "high",
+    "source": "synthetic"
+  },
+  {
+    "id": "vpn-down",
+    "message": "The VPN stopped connecting for the entire design team about ten minutes ago, so none of us can reach the shared drive or any of our project files. We're sitting here unable to work, so please get someone on it right now. Priya",
+    "team": "it",
+    "priority": "urgent",
+    "source": "synthetic"
+  },
+  {
+    "id": "leaflet-mistake",
+    "message": "Hello, I bought a standing desk from your company in March, and the printed assembly leaflet gives the wrong part letter for the cable tray, which confused me for a while. I got it built in the end, so there's no rush at all. I just thought someone might want to correct the leaflet. Thanks, Marguerite Olsen",
+    "team": "support",
+    "priority": "low",
+    "source": "synthetic"
+  },
+  {
+    "id": "desk-in-transit",
+    "message": "Hello, I bought a standing desk from your company three weeks ago and the tracking page still says it's in transit. Could someone look into where my order is? The order number is 48213. Thanks, Marta Kowalski",
+    "team": "support",
+    "priority": "normal",
+    "source": "synthetic"
+  },
+  {
+    "id": "wrong-item-sent",
+    "message": "Hello, I'm writing from Alder Row Physio. The standing desk frame we ordered for our new clinic arrived this morning, but the box held a monitor arm instead. We open on Friday, so could someone get back to me today about swapping it? Thanks, Marta Quigley",
+    "team": "support",
+    "priority": "high",
+    "source": "synthetic"
+  },
+  {
+    "id": "sparking-heater",
+    "message": "Hi, I bought a space heater from you last week and tonight it started sparking and smelling of burning, and there are scorch marks on the wall socket. I've unplugged it and shut the door, but my toddler was in that room and I'm worried about the wiring. Please call me as soon as you see this on 555-0142, because I don't know whether it's safe to keep the power on. Maria Okafor",
+    "team": "support",
+    "priority": "urgent",
+    "source": "synthetic"
   }
 ]

@@ -3,27 +3,10 @@
 
 import { parseArgs } from "node:util";
 
-import {
-  APICallError,
-  NoObjectGeneratedError,
-  NoOutputGeneratedError,
-  RetryError,
-  wrapLanguageModel,
-  type LanguageModel,
-} from "ai";
+import { APICallError, RetryError, wrapLanguageModel } from "ai";
 
-import {
-  answer,
-  judge,
-  stats,
-  triageScore,
-  type Golden,
-  type IntakeCase,
-} from "../src/lib/eval.ts";
-import { scoreDocument, type Label } from "../src/lib/eval-documents.ts";
-import type { Source } from "../src/lib/extract.ts";
-import { triage } from "../src/lib/intake.ts";
-import type { Prompt } from "../src/lib/prompts.ts";
+import { evalTasks, type Case, type EvalTask } from "../src/lib/eval-suite.ts";
+import { stats } from "../src/lib/eval.ts";
 import {
   allRoutes,
   providerNames,
@@ -35,23 +18,19 @@ import { spend, withTrace } from "../src/lib/tracing.ts";
 /** Who the run's model calls are charged to. */
 export const tenant = "routes";
 
-/** The tasks with an eval, and the names their calls are traced under. */
-const traceNames = {
+/** The names each task's calls are traced under. */
+const traceNames: Record<EvalTask, string[]> = {
   chat: ["eval"],
   extract: ["classify", "extract"],
   triage: ["intake"],
-} as const;
-
-export type MeasuredTask = keyof typeof traceNames;
-
-export const measuredTasks = Object.keys(traceNames) as MeasuredTask[];
+};
 
 const maxRuns = 10;
 
-const usage = `Usage: pnpm routes [--task ${measuredTasks.join("|")}] [--provider ${providerNames.join("|")}] [--runs 1-${maxRuns}]`;
+const usage = `Usage: pnpm routes [--task ${evalTasks.join("|")}] [--provider ${providerNames.join("|")}] [--runs 1-${maxRuns}]`;
 
 export type RoutesArgs = {
-  tasks: MeasuredTask[];
+  tasks: EvalTask[];
   routes: Route[];
   runs: number;
 };
@@ -91,7 +70,7 @@ export function parseRoutesArgs(argv: string[]): RoutesArgs {
     }
     const providers = pick("provider", values.provider, providerNames);
     return {
-      tasks: pick("task", values.task, measuredTasks),
+      tasks: pick("task", values.task, evalTasks),
       routes: allRoutes.filter((route) =>
         providers.includes(providerOf(route)),
       ),
@@ -131,49 +110,6 @@ function reasonFor(error: unknown, provider: ProviderName): Reason | undefined {
   return undefined;
 }
 
-/** One case's score on a model, from 0 to 1, and only the model's own calls inside `ask`. */
-type ScoreCase = (
-  model: LanguageModel,
-  ask: <T>(call: () => Promise<T>) => Promise<T>,
-) => Promise<number>;
-
-export const chatCase =
-  (golden: Golden, prompt: Prompt, judgeModel: LanguageModel): ScoreCase =>
-  async (model, ask) => {
-    const reply = await ask(() => answer(golden, prompt, model));
-    return (await judge(golden, reply, judgeModel)).score;
-  };
-
-/** The share of a document's checked fields that are right, or 0 when its kind is wrong: WorkBot would read it with the wrong schema. */
-export const documentCase =
-  (name: string, label: Label, source: Source): ScoreCase =>
-  async (model, ask) => {
-    const { told, expected, right, scored } = await ask(() =>
-      scoreDocument(name, label, source, { triage: model, extract: model }),
-    );
-    return told === expected ? right / scored : 0;
-  };
-
-/** Half for the team, half for the priority, and 0 for an answer that isn't a triage. */
-export const triageCase =
-  (expected: IntakeCase): ScoreCase =>
-  async (model, ask) => {
-    try {
-      return triageScore(
-        expected,
-        await ask(() => triage(expected.message, model)),
-      );
-    } catch (error) {
-      if (
-        NoObjectGeneratedError.isInstance(error) ||
-        NoOutputGeneratedError.isInstance(error)
-      ) {
-        return 0;
-      }
-      throw error;
-    }
-  };
-
 type Model = ReturnType<typeof wrapLanguageModel>;
 
 /**
@@ -206,7 +142,7 @@ export function metered(model: Model, gapMs = 0) {
   return { model: wrapped, ready, calls: () => calls };
 }
 
-export type Row = { task: MeasuredTask; route: Route } & (
+export type Row = { task: EvalTask; route: Route } & (
   | { reason: Reason }
   | {
       mean: number;
@@ -218,11 +154,11 @@ export type Row = { task: MeasuredTask; route: Route } & (
 );
 
 export type MeasureOptions = {
-  task: MeasuredTask;
+  task: EvalTask;
   route: Route;
   meter: ReturnType<typeof metered>;
   /** Every case to score, each run's copy included. */
-  cases: ScoreCase[];
+  cases: Case[];
   /** How many cases to score at once. */
   atOnce: number;
 };
@@ -257,7 +193,7 @@ export async function measure({
     try {
       for (let next = left.shift(); next; next = left.shift()) {
         await meter.ready();
-        scores.push(await next(meter.model, ask));
+        scores.push((await next.score(() => meter.model, ask)).score);
       }
     } catch (error) {
       left.length = 0;
@@ -278,7 +214,7 @@ export async function measure({
   }
 
   const { calls, dollars, p95, unpriced } = await spend(
-    { tenant, names: [...traceNames[task]], model: meter.model.modelId },
+    { tenant, names: traceNames[task], model: meter.model.modelId },
     since,
   );
   const made = meter.calls() - before;

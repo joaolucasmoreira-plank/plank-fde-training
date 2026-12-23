@@ -1,17 +1,13 @@
-// How `pnpm eval` reads its flags, finds the prompt and prints the scores.
+// How `pnpm eval` reads its flags, finds the prompt, picks the cases and
+// prints the scores.
 // Plain functions, so tests run them with scripted models.
 
 import { parseArgs } from "node:util";
 
 import type { LanguageModel } from "ai";
 
-import {
-  answer,
-  goldenKinds,
-  judge,
-  stats,
-  type Golden,
-} from "../src/lib/eval.ts";
+import { evalTasks, type Case, type EvalTask } from "../src/lib/eval-suite.ts";
+import { stats } from "../src/lib/eval.ts";
 import { versions, type Prompt } from "../src/lib/prompts.ts";
 import {
   systemName,
@@ -22,12 +18,14 @@ import { cell } from "./extraction-eval.ts";
 
 const maxRuns = 10;
 
-const usage = `Usage: pnpm eval [--prompt ${systemName}@<version>] [--runs 1-${maxRuns}] [--only ${goldenKinds.join("|")}]`;
+const usage = `Usage: pnpm eval [--task ${evalTasks.join("|")}|all] [--only <case id> | --smoke] [--prompt ${systemName}@<version>] [--runs 1-${maxRuns}]`;
 
 export type EvalArgs = {
+  tasks: EvalTask[];
   prompt: string;
   runs: number;
-  only?: Golden["kind"];
+  /** Which cases to run: every one, the smoke set or the one with an id. */
+  only: "all" | "smoke" | { id: string };
 };
 
 /** Reads the flags, or throws a message that ends with the usage line. */
@@ -36,9 +34,11 @@ export function parseEvalArgs(argv: string[]): EvalArgs {
     const { values } = parseArgs({
       args: argv,
       options: {
-        prompt: { type: "string", default: systemVersion },
+        task: { type: "string", default: "chat" },
+        prompt: { type: "string" },
         runs: { type: "string", default: "2" },
         only: { type: "string" },
+        smoke: { type: "boolean", default: false },
       },
     });
     const runs = Number(values.runs);
@@ -47,16 +47,43 @@ export function parseEvalArgs(argv: string[]): EvalArgs {
         `--runs must be a whole number from 1 to ${maxRuns}, not "${values.runs}".`,
       );
     }
-    const only = goldenKinds.find((kind) => kind === values.only);
-    if (values.only !== undefined && only === undefined) {
+    const tasks = evalTasks.filter(
+      (task) => values.task === "all" || values.task === task,
+    );
+    if (tasks.length === 0) {
       throw new Error(
-        `--only must be one of ${goldenKinds.join(", ")}, not "${values.only}".`,
+        `--task must be one of ${evalTasks.join(", ")}, all, not "${values.task}".`,
       );
     }
-    return { prompt: values.prompt, runs, only };
+    const { only, smoke, prompt } = values;
+    if (only !== undefined && (smoke || tasks.length > 1)) {
+      throw new Error("--only runs one case of one task, without --smoke.");
+    }
+    if (prompt !== undefined && !tasks.includes("chat")) {
+      throw new Error(
+        "--prompt is the chat's, so it needs --task chat or all.",
+      );
+    }
+    return {
+      tasks,
+      prompt: prompt ?? systemVersion,
+      runs,
+      only: only !== undefined ? { id: only } : smoke ? "smoke" : "all",
+    };
   } catch (error) {
     throw new Error(`${(error as Error).message}\n${usage}`);
   }
+}
+
+/** The cases a run asks for, or throws when there's none with the id. */
+export function pickCases(cases: Case[], only: EvalArgs["only"]): Case[] {
+  if (only === "all") return cases;
+  if (only === "smoke") return cases.filter(({ smoke }) => smoke);
+  const found = cases.filter(({ id }) => id === only.id);
+  if (found.length > 0) return found;
+  throw new Error(
+    `There's no case "${only.id}". There is ${cases.map(({ id }) => id).join(", ")}.`,
+  );
 }
 
 /** The prompt with this id: the code's, or a saved version, whatever its share. */
@@ -78,12 +105,12 @@ const shorten = (text: string) =>
   text.length > maxReason ? `${text.slice(0, maxReason - 1)}…` : text;
 
 export type EvalOptions = {
-  cases: Golden[];
-  prompt: Prompt;
+  /** What is tested, for the first line. */
+  title: string;
+  cases: Case[];
   runs: number;
-  /** What answers, and what scores the answers. */
-  model: LanguageModel;
-  judgeModel: LanguageModel;
+  /** The model that does each task. */
+  modelFor: (task: EvalTask) => LanguageModel;
   print: (line: string) => void;
 };
 
@@ -105,15 +132,14 @@ const atOnce = 8;
  * stops it, so a case is never scored on an answer it didn't give.
  */
 export async function runEval({
+  title,
   cases,
-  prompt,
   runs,
-  model,
-  judgeModel,
+  modelFor,
   print,
 }: EvalOptions): Promise<void> {
   print(
-    `Prompt ${prompt.id}, ${cases.length} cases, ${runs} ${runs === 1 ? "run" : "runs"} each\n`,
+    `${title}, ${cases.length} ${cases.length === 1 ? "case" : "cases"}, ${runs} ${runs === 1 ? "run" : "runs"} each\n`,
   );
   print("| Case | Kind | Mean | SD | Last reason |");
   print("| --- | --- | --- | --- | --- |");
@@ -121,22 +147,21 @@ export async function runEval({
   const step = Math.max(1, Math.floor(atOnce / runs));
   for (let start = 0; start < cases.length; start += step) {
     const scored = await settled(
-      cases.slice(start, start + step).map(async (golden) => ({
-        golden,
+      cases.slice(start, start + step).map(async ({ id, kind, score }) => ({
+        id,
+        kind,
         results: await settled(
-          Array.from({ length: runs }, async () =>
-            judge(golden, await answer(golden, prompt, model), judgeModel),
-          ),
+          Array.from({ length: runs }, () => score(modelFor)),
         ),
       })),
     );
-    for (const { golden, results } of scored) {
+    for (const { id, kind, results } of scored) {
       const scores = results.map(({ score }) => score);
       all.push(...scores);
       const { mean, sd } = stats(scores);
       const reason = shorten(results[runs - 1].reason);
       print(
-        `| ${cell(golden.id)} | ${golden.kind} | ${mean.toFixed(2)} | ${sd.toFixed(2)} | ${cell(reason)} |`,
+        `| ${cell(id)} | ${cell(kind)} | ${mean.toFixed(2)} | ${sd.toFixed(2)} | ${cell(reason)} |`,
       );
     }
   }

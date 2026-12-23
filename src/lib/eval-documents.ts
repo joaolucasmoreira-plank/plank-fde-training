@@ -1,6 +1,6 @@
 // The labeled documents in content/eval/documents, how Chrome renders them
-// and how a model's reading of one is scored. `pnpm extract:eval` and
-// `pnpm routes` share it, and the app never loads it. cli/ runs this file in
+// and how a model's reading of one is scored. `pnpm extract:eval`,
+// `pnpm eval` and `pnpm routes` share it, and the app never loads it. cli/ runs this file in
 // Node, so it imports packages and relative paths only.
 
 import { readdir, readFile } from "node:fs/promises";
@@ -10,6 +10,7 @@ import { chromium } from "playwright-core";
 import { z } from "zod";
 
 import { kinds, schemas, type Kind } from "./document-model.ts";
+import { caseFields } from "./eval.ts";
 import {
   BadAnswerError,
   classify,
@@ -94,8 +95,9 @@ const Label = z.union([
   z.strictObject({
     kind: z.enum(kinds),
     fields: z.record(z.string(), z.json()),
+    ...caseFields,
   }),
-  z.strictObject({ kind: z.literal("none") }),
+  z.strictObject({ kind: z.literal("none"), source: caseFields.source }),
 ]);
 
 export type Label = z.infer<typeof Label>;
@@ -190,10 +192,12 @@ export async function loadDocuments(): Promise<{
   try {
     const page = await chrome.newPage({
       viewport: { width: 900, height: 1200 },
+      // Some documents were written by a model, so none may run a script or
+      // reach the network.
+      javaScriptEnabled: false,
     });
+    await page.route("**/*", (route) => route.abort());
     for (const [name, { kind }] of Object.entries(labels)) {
-      // The documents are this repo's own and load nothing, so the page is
-      // set from the file rather than navigated to.
       await page.setContent(
         await readFile(path.join(folder, `${name}.html`), "utf8"),
       );
