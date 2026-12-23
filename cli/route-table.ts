@@ -277,7 +277,7 @@ export async function measure({
     return { task, route, reason: unmeasured.reason };
   }
 
-  const { calls, dollars, p95 } = await spend(
+  const { calls, dollars, p95, unpriced } = await spend(
     { tenant, names: [...traceNames[task]], model: meter.model.modelId },
     since,
   );
@@ -285,6 +285,11 @@ export async function measure({
   if (calls !== made) {
     throw new Error(
       `${task} on ${route} made ${made} calls, but the database has ${calls} traces, so its cost would be wrong.`,
+    );
+  }
+  if (unpriced > 0) {
+    throw new Error(
+      `${task} on ${route} has calls that worked with no price (${unpriced}), so its cost would be wrong.`,
     );
   }
   return {

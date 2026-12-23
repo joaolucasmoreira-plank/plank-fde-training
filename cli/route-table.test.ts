@@ -1,6 +1,6 @@
 import { APICallError } from "ai";
 import { MockLanguageModelV4 } from "ai/test";
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { query } from "../src/lib/db.ts";
 import type { Route } from "../src/lib/routing.ts";
@@ -285,56 +285,107 @@ describe("measure", () => {
   });
 });
 
+describe("measure, without a price", () => {
+  it("fails when a call that worked has none", async () => {
+    const unlisted = traced(
+      new MockLanguageModelV4({
+        modelId: "a-model-with-no-price",
+        doGenerate: async () => ({
+          content: [{ type: "text", text: triaged("it", "urgent") }],
+          finishReason: { unified: "stop", raw: undefined },
+          usage: {
+            inputTokens: { total: 1, noCache: 1, cacheRead: 0, cacheWrite: 0 },
+            outputTokens: { total: 1, text: 1, reasoning: 0 },
+          },
+          warnings: [],
+        }),
+      }),
+    );
+    await expect(
+      measure({
+        task: "triage",
+        route: "google/small",
+        meter: metered(unlisted),
+        cases: [triageCase(message)],
+        atOnce: 1,
+      }),
+    ).rejects.toThrow(/calls that worked with no price \(1\)/);
+  });
+});
+
 describe("metered", () => {
-  it("starts calls apart and counts them", async () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("starts calls apart, is ready when the next may start, and counts them", async () => {
+    vi.useFakeTimers();
+    const begin = Date.now();
     const starts: number[] = [];
-    const { model: paced, calls } = metered(
+    const meter = metered(
       new MockLanguageModelV4({
         doGenerate: async () => {
-          starts.push(performance.now());
+          starts.push(Date.now() - begin);
           throw new Error("Enough.");
         },
       }) as never,
-      40,
+      1_000,
     );
-    await Promise.allSettled(
-      [1, 2, 3].map(() => paced.doGenerate({ prompt: [] })),
+    const calls = Promise.allSettled(
+      [1, 2, 3].map(() => meter.model.doGenerate({ prompt: [] })),
     );
+    await vi.advanceTimersByTimeAsync(2_000);
+    await calls;
+    let ready = false;
+    const waiting = meter.ready().then(() => (ready = true));
+    await vi.advanceTimersByTimeAsync(999);
 
-    expect(calls()).toBe(3);
-    // Timers may fire a little early.
-    expect(starts[2] - starts[0]).toBeGreaterThan(70);
+    expect(starts).toEqual([0, 1_000, 2_000]);
+    expect(meter.calls()).toBe(3);
+    expect(ready).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    await waiting;
+    expect(ready).toBe(true);
   });
 });
 
 describe("measure, on a paced route", () => {
-  it("waits before a case starts, not inside its time limit, and bills each task its own calls", async () => {
-    const meter = metered(model(triaged("it", "urgent")), 60);
-    const waits: number[] = [];
+  it("waits before each case starts, not inside its time limit", async () => {
+    const events: string[] = [];
+    const meter = {
+      ...metered(model("Yes.")),
+      ready: async () => events.push("ready"),
+    };
+    const one = async () => {
+      events.push("case");
+      return 1;
+    };
+    await measure({
+      task: "triage",
+      route: "google/small",
+      meter,
+      cases: [one, one],
+      atOnce: 1,
+    });
+
+    expect(events.slice(0, 4)).toEqual(["ready", "case", "ready", "case"]);
+  });
+
+  it("bills each task its own calls on a shared meter", async () => {
+    const meter = metered(model(triaged("it", "urgent")));
     const run = () =>
       measure({
         task: "triage",
         route: "google/small",
         meter,
-        cases: [
-          async (measured, ask) => {
-            const start = performance.now();
-            const score = await triageCase(message)(measured, ask);
-            waits.push(performance.now() - start);
-            return score;
-          },
-        ],
+        cases: [triageCase(message)],
         atOnce: 1,
       });
 
     expect(await run()).toMatchObject({ calls: 1 });
-    const between = performance.now();
-    // Another name, so only the second task's calls are its own.
+    // Another name, as another task's calls have.
     await query("update traces set name = 'other'");
     expect(await run()).toMatchObject({ calls: 1 });
-
-    expect(performance.now() - between).toBeGreaterThan(20);
-    expect(waits[1]).toBeLessThan(45);
   });
 });
 

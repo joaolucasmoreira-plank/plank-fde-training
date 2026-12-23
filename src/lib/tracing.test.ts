@@ -511,11 +511,16 @@ describe("spend", () => {
       calls: 3,
       dollars: 2,
       p95: 195,
+      unpriced: 0,
     });
     expect(await spend({ ...context, names: ["none"] }, minuteAgo)).toEqual({
       calls: 0,
       dollars: 0,
       p95: null,
+      unpriced: 0,
     });
+
+    await add({ dollars: null });
+    expect(await spend(context, minuteAgo)).toMatchObject({ unpriced: 1 });
   });
 });

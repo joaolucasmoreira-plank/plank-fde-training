@@ -373,20 +373,26 @@ export async function traceSummary(hours: number): Promise<TraceSummary> {
 
 /**
  * What one model's calls cost since a moment, under a tenant and any of these
- * names, and the 95th percentile time of those that worked.
+ * names, and the 95th percentile time of those that worked. `unpriced` counts
+ * the ones that worked with no price saved, which `dollars` leaves out.
  */
 export async function spend(
   { tenant, names, model }: { tenant: string; names: string[]; model: string },
   since: Date,
 ) {
   const [row] = await query(
-    `select ${spendColumns}, ${percentile(0.95)} as p95
+    `select ${spendColumns}, ${percentile(0.95)} as p95,
+       (count(*) filter (where ok and not stopped and dollars is null))::int
+         as unpriced
      from traces
      where tenant = $1 and name = any($2::text[]) and model = $3
        and created_at >= $4::timestamptz`,
     [tenant, names, model, since.toISOString()],
   );
-  return Spend.extend({ p95: z.number().nullable() }).parse(row);
+  return Spend.extend({
+    p95: z.number().nullable(),
+    unpriced: z.number(),
+  }).parse(row);
 }
 
 /** What the hourly watch compares: the last hour's calls and failures, and the last 24 hours' dollars. */
