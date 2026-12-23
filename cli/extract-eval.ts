@@ -19,7 +19,8 @@ import path from "node:path";
 import { chromium } from "playwright-core";
 
 import type { Kind } from "../src/lib/document-model.ts";
-import type { Source, Usage } from "../src/lib/extract.ts";
+import type { Source } from "../src/lib/extract.ts";
+import type { Usage } from "../src/lib/models.ts";
 import { modelFor } from "../src/lib/routing.ts";
 import { withTrace } from "../src/lib/tracing.ts";
 import { printable } from "./commands.ts";

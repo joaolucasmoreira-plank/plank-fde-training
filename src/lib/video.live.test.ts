@@ -19,8 +19,8 @@ import {
   extractFrames,
   ffmpeg,
   summarize,
-  type Usage,
 } from "./video";
+import type { Usage } from "./models";
 import { modelOf } from "./routing";
 
 const hasChrome = await chromium

@@ -265,6 +265,8 @@ export const config = {
   inngest: readInngest(),
   // ROUTES as it is: src/lib/routing.ts, which knows the tasks, checks it.
   routes: process.env.ROUTES ?? "",
+  // OUTAGE too: the providers and models that fail on purpose, as a rehearsal.
+  outage: process.env.OUTAGE ?? "",
   chatContextBudget: readChatContextBudget(),
   alertDailyDollars: readAlertDailyDollars(),
   neonAuth: readNeonAuth(),

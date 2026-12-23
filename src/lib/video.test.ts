@@ -19,8 +19,8 @@ import {
   summarize,
   type Frame,
   type Scene,
-  type Usage,
 } from "./video";
+import type { Usage } from "./models";
 
 // The frame tests run the ffmpeg that ships with the app, as CI does.
 let dir = "";
@@ -358,7 +358,11 @@ describe("describeFrames", () => {
     ]);
     expect(scenes).toEqual(notesFor([0, 2, 4, 6, 8, 10, 12]).notes);
     expect(spent).toEqual(
-      Array(3).fill({ inputTokens: 100, outputTokens: 10 }),
+      Array(3).fill({
+        model: "mock-model-id",
+        inputTokens: 100,
+        outputTokens: 10,
+      }),
     );
   });
 
@@ -368,7 +372,9 @@ describe("describeFrames", () => {
     await expect(
       describeFrames(frames.slice(0, 1), scripted(["not JSON"]), spent),
     ).rejects.toThrow();
-    expect(spent).toEqual([{ inputTokens: 100, outputTokens: 10 }]);
+    expect(spent).toEqual([
+      { model: "mock-model-id", inputTokens: 100, outputTokens: 10 },
+    ]);
   });
 
   it("makes 3 calls at a time, keeping the notes in order", async () => {

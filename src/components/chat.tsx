@@ -7,6 +7,7 @@ import { useEffect, useRef } from "react";
 
 import { ChatInput } from "@/components/chat-input";
 import { Message } from "@/components/message";
+import { Button } from "@/components/ui/button";
 import { chatErrorMessage, isNearBottom } from "@/lib/chat-view";
 import { signInUrl } from "@/lib/auth-paths";
 import { lastSignOut } from "@/lib/conversations";
@@ -53,12 +54,13 @@ export function Chat({
   chat: ChatState<UIMessage>;
   path?: string;
 }) {
-  const { messages, sendMessage, status, stop, error, clearError } = useChat({
-    chat,
-    // At most about 20 renders a second while a reply streams, so a long
-    // reply isn't re-parsed as Markdown on every chunk.
-    throttle: 50,
-  });
+  const { messages, sendMessage, regenerate, status, stop, error, clearError } =
+    useChat({
+      chat,
+      // At most about 20 renders a second while a reply streams, so a long
+      // reply isn't re-parsed as Markdown on every chunk.
+      throttle: 50,
+    });
   const list = useRef<HTMLDivElement>(null);
   // Whether the reader is at the end of the list, so new text keeps them
   // there. Scrolling up turns it off; scrolling back down turns it on.
@@ -76,6 +78,12 @@ export function Chat({
     if (error) clearError();
     following.current = true;
     void sendMessage({ text });
+  }
+
+  // Asks for the last message's reply again, in place of one cut off partway.
+  function retry() {
+    following.current = true;
+    void regenerate();
   }
 
   return (
@@ -112,24 +120,31 @@ export function Chat({
               className="size-2.5 animate-pulse rounded-full bg-foreground/60"
             />
           ) : null}
+          {problem ? (
+            <div className="flex flex-wrap items-center gap-3">
+              <p role="alert" className="text-sm text-destructive">
+                {problem.text}
+              </p>
+              {problem.offer === "sign-in" ? (
+                <Link
+                  href={signInUrl(path)}
+                  className="text-sm font-medium text-destructive underline underline-offset-4"
+                >
+                  Sign in
+                </Link>
+              ) : null}
+              {problem.offer === "retry" ? (
+                <Button variant="outline" size="sm" onClick={retry}>
+                  Retry
+                </Button>
+              ) : null}
+            </div>
+          ) : null}
         </div>
       </div>
 
       <div className="border-t bg-background">
         <div className="mx-auto flex w-full max-w-3xl flex-col gap-2 px-4 py-4 sm:px-6">
-          {problem ? (
-            <p role="alert" className="text-sm text-destructive">
-              {problem.text}{" "}
-              {problem.signIn ? (
-                <Link
-                  href={signInUrl(path)}
-                  className="font-medium underline underline-offset-4"
-                >
-                  Sign in
-                </Link>
-              ) : null}
-            </p>
-          ) : null}
           <ChatInput busy={busy} onSend={send} onStop={stop} />
         </div>
       </div>

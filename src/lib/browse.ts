@@ -19,6 +19,7 @@ import {
 } from "ai";
 import { z } from "zod";
 
+import { usageOf, type Usage } from "./models.ts";
 import { viewport, type Browser } from "./browser-agent.ts";
 import { withTrace } from "./tracing.ts";
 
@@ -107,9 +108,7 @@ export type BrowseStep = {
   /** What went wrong running it, such as "page did not load: …". */
   error?: string;
   /** The tokens of the step's own model call. */
-  inputTokens: number;
-  outputTokens: number;
-};
+} & Usage;
 
 export type BrowseOutcome = "done" | "gave_up" | "stopped";
 
@@ -136,7 +135,7 @@ export type BrowseOptions = {
      * Called with each model call's tokens as soon as it answers, before its
      * action runs, so a run that throws later has still reported them.
      */
-    spend?: (used: { inputTokens: number; outputTokens: number }) => void;
+    spend?: (used: Usage) => void;
   };
   signal?: AbortSignal;
   /** Milliseconds the model has to answer a step; stepTimeoutMs by default. */
@@ -301,8 +300,7 @@ export async function browse(
     const timeout = AbortSignal.timeout(stepTimeout);
     let action: Action | undefined;
     let noAnswer: string | undefined;
-    let stepIn = 0;
-    let stepOut = 0;
+    let used = usageOf({}, model);
     calls++;
     try {
       const answer = await withTrace(
@@ -333,13 +331,11 @@ export async function browse(
               : timeout,
           }),
       );
-      stepIn = answer.usage.inputTokens ?? 0;
-      stepOut = answer.usage.outputTokens ?? 0;
+      used = usageOf(answer, model);
       action = answer.output.action;
     } catch (error) {
       if (NoObjectGeneratedError.isInstance(error)) {
-        stepIn = error.usage?.inputTokens ?? 0;
-        stepOut = error.usage?.outputTokens ?? 0;
+        used = usageOf(error, model);
       } else if (NoOutputGeneratedError.isInstance(error)) {
         // An empty answer, such as a filtered one: its usage is already read.
         noAnswer = "the model gave no answer";
@@ -350,19 +346,14 @@ export async function browse(
         throw error;
       }
     }
-    inputTokens += stepIn;
-    outputTokens += stepOut;
+    inputTokens += used.inputTokens;
+    outputTokens += used.outputTokens;
     startError = undefined;
-    if (stepIn > 0 || stepOut > 0) {
-      options.on?.spend?.({ inputTokens: stepIn, outputTokens: stepOut });
+    if (used.inputTokens > 0 || used.outputTokens > 0) {
+      options.on?.spend?.(used);
     }
 
-    const step: BrowseStep = {
-      number,
-      action,
-      inputTokens: stepIn,
-      outputTokens: stepOut,
-    };
+    const step: BrowseStep = { number, action, ...used };
     if (noAnswer !== undefined) step.error = noAnswer;
     if (action !== undefined) {
       options.on?.act?.(action);

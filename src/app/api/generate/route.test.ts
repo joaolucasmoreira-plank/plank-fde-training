@@ -188,7 +188,11 @@ describe("/api/generate", () => {
       PostGenerateResponse.parse(JSON.parse(line)),
     );
     expect(first).toEqual({ op: "add", path: "/root", value: "page" });
-    expect(anthropic.modelIds).toEqual(["claude-sonnet-5-5"]);
+    // The model that writes it, then the one behind it.
+    expect(anthropic.modelIds).toEqual([
+      "claude-sonnet-5-5",
+      "claude-haiku-5-5",
+    ]);
   });
 
   it("puts the summary in the instructions and only the prompt in the user message", async () => {

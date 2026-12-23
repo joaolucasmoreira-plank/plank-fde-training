@@ -235,9 +235,30 @@ describe("scrape", () => {
       ...answers[three],
     ]);
     expect(result.pages).toEqual([
-      { url: one, found: 2, dropped: 0, inputTokens: 100, outputTokens: 20 },
-      { url: two, found: 1, dropped: 0, inputTokens: 100, outputTokens: 20 },
-      { url: three, found: 1, dropped: 0, inputTokens: 100, outputTokens: 20 },
+      {
+        url: one,
+        found: 2,
+        dropped: 0,
+        model: "mock-model-id",
+        inputTokens: 100,
+        outputTokens: 20,
+      },
+      {
+        url: two,
+        found: 1,
+        dropped: 0,
+        model: "mock-model-id",
+        inputTokens: 100,
+        outputTokens: 20,
+      },
+      {
+        url: three,
+        found: 1,
+        dropped: 0,
+        model: "mock-model-id",
+        inputTokens: 100,
+        outputTokens: 20,
+      },
     ]);
     expect(model.doGenerateCalls).toHaveLength(3);
   });
@@ -448,6 +469,7 @@ describe("scrape", () => {
       dropped: 0,
       error:
         "The page has more records than fit in 8,000 tokens, so its answer was cut off.",
+      model: "mock-model-id",
       inputTokens: 100,
       outputTokens: 20,
     });
@@ -472,6 +494,7 @@ describe("scrape", () => {
       found: 0,
       dropped: 0,
       error: "The model gave no answer for this page.",
+      model: "mock-model-id",
       inputTokens: 100,
       outputTokens: 20,
     });

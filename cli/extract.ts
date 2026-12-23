@@ -19,8 +19,8 @@ import {
   fittingKind,
   UnfitDocumentError,
   type Source,
-  type Usage,
 } from "../src/lib/extract.ts";
+import type { Usage } from "../src/lib/models.ts";
 import { modelFor } from "../src/lib/routing.ts";
 import { withTrace } from "../src/lib/tracing.ts";
 import { printable } from "./commands.ts";

@@ -10,7 +10,7 @@ import {
   type BrowseResult,
   type BrowseStep,
 } from "../src/lib/browse.ts";
-import { findModel, requestCost } from "../src/lib/models.ts";
+import { formatCost } from "./recording.ts";
 import { printable } from "./commands.ts";
 
 export const browseUsage = `Usage: pnpm browse --start <url> [--steps n] "<task>"  (n from 1 to ${maxMaxSteps}, ${defaultMaxSteps} by default)`;
@@ -83,25 +83,15 @@ export function parseBrowseArgs(argv: string[]): BrowseArgs {
   return { start: url.href, task: task as string, steps };
 }
 
-/** How the run on `modelId` ended, then its tokens and dollars, for stderr. */
-export function formatBrowseReport(
-  result: BrowseResult,
-  modelId: string,
-): string {
-  const model = findModel(modelId);
-  // Priced step by step, since each step is its own request.
-  let dollars = 0;
-  if (model !== undefined) {
-    for (const step of result.steps) dollars += requestCost(model, step);
-  }
-  const cost = model === undefined ? "cost unknown" : `$${dollars.toFixed(4)}`;
+/** How the run ended, then its tokens and dollars, for stderr. */
+export function formatBrowseReport(result: BrowseResult): string {
   const ending =
     result.outcome === "done"
       ? "Done"
       : result.outcome === "gave_up"
         ? "Gave up"
         : "Stopped";
-  return `${ending} after ${result.steps.length} ${result.steps.length === 1 ? "step" : "steps"}, ${result.inputTokens.toLocaleString("en-US")} tokens in and ${result.outputTokens.toLocaleString("en-US")} out, ${cost} on ${modelId}.`;
+  return `${ending} after ${result.steps.length} ${result.steps.length === 1 ? "step" : "steps"}, ${formatCost(result.steps)}`;
 }
 
 // A page can steer the model's words and the errors that quote it, so what

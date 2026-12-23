@@ -7,9 +7,10 @@ import {
   chatTools,
   checkMessages,
   maxOutputTokens,
-  modelFailed,
+  refused,
   streamReply,
 } from "./chat";
+import { modelUnreachable } from "./chat-view";
 import { maxRounds } from "./providers";
 import { tool } from "./tool";
 import { customerTools, employeeTools } from "./tools";
@@ -45,7 +46,7 @@ const usage = {
   outputTokens: { total: 5, text: 5, reasoning: undefined },
 };
 
-function finish(unified: "stop" | "tool-calls"): Chunk {
+function finish(unified: "stop" | "tool-calls" | "content-filter"): Chunk {
   return {
     type: "finish",
     finishReason: { unified, raw: undefined },
@@ -815,7 +816,7 @@ describe("streamReply", () => {
     );
 
     const failed = stream.find(({ type }) => type === "tool-output-error");
-    expect(failed?.errorText).not.toBe(modelFailed);
+    expect(failed?.errorText).not.toBe(modelUnreachable);
     expect(log).not.toHaveBeenCalled();
     expect(onReply).toHaveBeenCalledExactlyOnceWith({
       user: "What is 6 * 7?",
@@ -855,12 +856,42 @@ describe("streamReply", () => {
     });
     const text = await response.text();
 
-    expect(text).toContain(JSON.stringify(modelFailed));
+    expect(text).toContain(JSON.stringify(modelUnreachable));
     expect(text).not.toContain("sk-ant-secret");
     expect(log).toHaveBeenCalledWith(
       "The chat's model failed:",
       expect.objectContaining({ message: expect.stringContaining("401") }),
     );
+  });
+
+  const saidIn = (stream: Awaited<ReturnType<typeof parts>>) =>
+    stream
+      .flatMap((part) => (part.type === "text-delta" ? [part.delta] : []))
+      .join("");
+
+  it("answers a refusal with no words in a sentence", async () => {
+    const model = fakeModel([finish("content-filter")]);
+
+    const stream = await parts(
+      await streamReply({ system, messages: question, tools, model }),
+    );
+
+    expect(saidIn(stream)).toBe(refused);
+    expect(stream.at(-1)?.type).toBe("finish");
+    expect(model.doStreamCalls).toHaveLength(1);
+  });
+
+  it("leaves a refusal's own words as they are", async () => {
+    const model = fakeModel([
+      ...textReply("I won't do that.").slice(0, -1),
+      finish("content-filter"),
+    ]);
+
+    const stream = await parts(
+      await streamReply({ system, messages: question, tools, model }),
+    );
+
+    expect(saidIn(stream)).toBe("I won't do that.");
   });
 
   it("passes the abort signal to the model, so a closed request stops it", async () => {

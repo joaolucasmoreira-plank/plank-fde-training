@@ -19,8 +19,8 @@ import {
   maxFileBytes,
   maxTextChars,
   UnfitDocumentError,
-  type Usage,
 } from "./extract";
+import type { Usage } from "./models";
 
 type Generate = Awaited<ReturnType<MockLanguageModelV4["doGenerate"]>>;
 

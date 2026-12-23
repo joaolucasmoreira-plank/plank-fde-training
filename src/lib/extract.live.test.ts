@@ -17,8 +17,8 @@ import {
   fittingKind,
   fromPath,
   UnfitDocumentError,
-  type Usage,
 } from "./extract";
+import type { Usage } from "./models";
 import { modelOf } from "./routing";
 
 const hasChrome = await chromium

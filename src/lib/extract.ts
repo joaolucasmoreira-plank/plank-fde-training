@@ -25,6 +25,7 @@ import {
 } from "ai";
 import { z } from "zod";
 
+import { usageOf, type Usage } from "./models.ts";
 import { kinds, schemas, type Kind } from "./document-model.ts";
 import { withTrace } from "./tracing.ts";
 import { fetchPage, htmlToText, type WebOptions } from "./web.ts";
@@ -73,18 +74,8 @@ const maxKindTokens = 1_000;
 /** Why an answer with no text at all, such as one cut off while thinking, failed. */
 const noAnswer = "The model gave no answer.";
 
-/** One model call's tokens, and the model it ran on. Each call joins the list as it answers, so a run that fails still counts what it spent. */
-export type Usage = {
-  model: string;
-  inputTokens: number;
-  outputTokens: number;
-};
-
 /** What reads a document: one model tells its kind, one reads its record. */
 export type DocumentModels = { triage: LanguageModel; extract: LanguageModel };
-
-const idOf = (model: LanguageModel) =>
-  typeof model === "string" ? model : model.modelId;
 
 /** Thrown when a page or text has nothing but blank space, before any model call. */
 export class EmptyDocumentError extends Error {
@@ -265,11 +256,7 @@ export async function extract<S extends z.ZodObject>(
             abortSignal: AbortSignal.timeout(modelTimeoutMs),
           }),
       );
-      spent.push({
-        model: idOf(model),
-        inputTokens: result.usage.inputTokens ?? 0,
-        outputTokens: result.usage.outputTokens ?? 0,
-      });
+      spent.push(usageOf(result, model));
       // TypeScript can't see through the wrapper on a generic schema, so
       // the shape the wrapper itself checked is named here.
       const { data, confidence: scores } = result.output as {
@@ -290,11 +277,7 @@ export async function extract<S extends z.ZodObject>(
         throw new BadAnswerError(noAnswer);
       }
       if (!NoObjectGeneratedError.isInstance(error)) throw error;
-      spent.push({
-        model: idOf(model),
-        inputTokens: error.usage?.inputTokens ?? 0,
-        outputTokens: error.usage?.outputTokens ?? 0,
-      });
+      spent.push(usageOf(error, model));
       const reason = reasonOf(error);
       if (attempt >= attempts) {
         throw new BadAnswerError(
@@ -352,22 +335,14 @@ export async function classify(
           abortSignal: AbortSignal.timeout(modelTimeoutMs),
         }),
     );
-    spent.push({
-      model: idOf(model),
-      inputTokens: result.usage.inputTokens ?? 0,
-      outputTokens: result.usage.outputTokens ?? 0,
-    });
+    spent.push(usageOf(result, model));
     return result.output;
   } catch (error) {
     if (NoOutputGeneratedError.isInstance(error)) {
       throw new BadAnswerError(noAnswer);
     }
     if (!NoObjectGeneratedError.isInstance(error)) throw error;
-    spent.push({
-      model: idOf(model),
-      inputTokens: error.usage?.inputTokens ?? 0,
-      outputTokens: error.usage?.outputTokens ?? 0,
-    });
+    spent.push(usageOf(error, model));
     throw new BadAnswerError(
       `The model didn't answer one of ${kinds.join(", ")} or none, with a confidence from 0 to 1.`,
     );

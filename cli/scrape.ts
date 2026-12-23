@@ -34,7 +34,7 @@ try {
       pages: args.pages,
     }),
   );
-  console.error(formatReport(result, model.modelId));
+  console.error(formatReport(result));
   // A pipe on macOS takes writes asynchronously, so exit only once the
   // records are all written, or `> suppliers.json` could get half of them.
   process.stdout.write(`${formatRecords(result)}\n`, () => process.exit(0));

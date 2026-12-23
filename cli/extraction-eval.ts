@@ -14,9 +14,9 @@ import {
   UnfitDocumentError,
   type Classification,
   type Source,
-  type Usage,
   type DocumentModels,
 } from "../src/lib/extract.ts";
+import type { Usage } from "../src/lib/models.ts";
 
 const isDate = (value: string) => /^\d{4}-\d{2}-\d{2}$/.test(value);
 

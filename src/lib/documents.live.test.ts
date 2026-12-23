@@ -10,7 +10,7 @@ import { expect, it, vi } from "vitest";
 
 import { query } from "./db";
 import { ingest, listDocuments } from "./documents";
-import type { Usage } from "./extract";
+import type { Usage } from "./models";
 import { modelOf } from "./routing";
 
 vi.mock("next/server", () => ({ connection: vi.fn(async () => {}) }));

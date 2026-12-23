@@ -17,10 +17,12 @@ import {
   tool,
   type LanguageModel,
   type SystemModelMessage,
+  type TextStreamPart,
   type ToolSet,
   type UIMessage,
 } from "ai";
 
+import { modelUnreachable } from "./chat-view.ts";
 import type { Exchange } from "./memory.ts";
 import { maxRounds } from "./providers.ts";
 import type { Prompt } from "./prompts.ts";
@@ -56,8 +58,8 @@ export function cachedSystem(text: string): SystemModelMessage {
   };
 }
 
-/** What the client sees when the model fails partway: the reason stays in the server's log. */
-export const modelFailed = "The model didn't answer.";
+/** What a refusal says when the model gives no words of its own. */
+export const refused = "WorkBot can't help with that.";
 
 /**
  * The tools the chat offers, the customer set unless others are passed, from
@@ -304,7 +306,7 @@ export async function streamReply({
   return createUIMessageStreamResponse({
     headers: { "Cache-Control": "no-store" },
     stream: toUIMessageStream({
-      stream: result.stream,
+      stream: result.stream.pipeThrough(wordedRefusals()),
       // A tool's own error goes to the model and the client as it is, and
       // the model can answer after it; onError only sees the model's, which
       // may name the API or the account. (With an onError, the SDK would
@@ -313,7 +315,7 @@ export async function streamReply({
       onError: (error) => {
         failed = true;
         log("The chat's model failed:", error);
-        return modelFailed;
+        return modelUnreachable;
       },
       onEnd: ({ isAborted, isCancelled, outcome, responseMessage }) => {
         if (!onReply || failed || isAborted || isCancelled) return;
@@ -323,6 +325,31 @@ export async function streamReply({
         if (user && assistant) onReply({ user, assistant });
       },
     }),
+  });
+}
+
+/**
+ * Gives a refusal with no words some. A refusal is the model's answer, not a
+ * failure, so it comes as text, and no other model is asked.
+ */
+function wordedRefusals() {
+  let worded = false;
+  return new TransformStream<TextStreamPart<ToolSet>, TextStreamPart<ToolSet>>({
+    transform(part, controller) {
+      if (part.type === "start-step") worded = false;
+      if (part.type === "text-delta" && part.text.trim()) worded = true;
+      if (
+        part.type === "finish-step" &&
+        part.finishReason === "content-filter" &&
+        !worded
+      ) {
+        const id = "refusal";
+        controller.enqueue({ type: "text-start", id });
+        controller.enqueue({ type: "text-delta", id, text: refused });
+        controller.enqueue({ type: "text-end", id });
+      }
+      controller.enqueue(part);
+    },
   });
 }
 
