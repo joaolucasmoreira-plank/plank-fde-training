@@ -31,7 +31,7 @@ export type ProviderName = keyof typeof models;
 /** A provider and a size, such as `anthropic/small`. */
 export type Route = `${ProviderName}/${Size}`;
 
-const providerNames = Object.keys(models) as ProviderName[];
+export const providerNames = Object.keys(models) as ProviderName[];
 
 export const allRoutes = providerNames.flatMap((provider) =>
   (Object.keys(models[provider]) as Size[]).map(
@@ -138,6 +138,9 @@ const keyLooksRight = (provider: ProviderName) =>
 
 const keyOf = (provider: ProviderName) =>
   provider === "anthropic" ? config.anthropicApiKey : config.geminiApiKey;
+
+/** Whether a provider has a key at all; `modelOf` refuses another provider's. */
+export const hasKey = (provider: ProviderName) => Boolean(keyOf(provider));
 
 /**
  * Names the model in each answer, which prices the call: Google's answers

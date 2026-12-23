@@ -4,7 +4,15 @@ import { MockLanguageModelV4 } from "ai/test";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { query } from "./db";
-import { answer, judge, parseGolden, stats } from "./eval";
+import {
+  answer,
+  judge,
+  parseGolden,
+  parseIntake,
+  stats,
+  triageScore,
+} from "./eval";
+import { priorities, teams } from "./requests/model";
 import { traced, withTrace } from "./tracing";
 
 const refusal = {
@@ -54,6 +62,49 @@ describe("parseGolden", () => {
     ["no cases", [], /golden set is wrong/],
   ])("refuses %s", (_, json, reason) => {
     expect(() => parseGolden(json)).toThrow(reason);
+  });
+});
+
+describe("parseIntake", () => {
+  it("takes content/eval/intake.json: 2 messages a team, every priority", async () => {
+    const cases = parseIntake(
+      JSON.parse(await readFile("content/eval/intake.json", "utf8")),
+    );
+
+    for (const team of teams) {
+      expect(cases.filter((one) => one.team === team)).toHaveLength(2);
+    }
+    expect(new Set(cases.map(({ priority }) => priority))).toEqual(
+      new Set(priorities),
+    );
+  });
+
+  const wifi = {
+    id: "wifi",
+    message: "The Wi-Fi is down.",
+    team: "it",
+    priority: "urgent",
+  };
+  it.each([
+    ["an unknown team", [{ ...wifi, team: "legal" }], /team/],
+    ["an unknown field", [{ ...wifi, notes: "x" }], /notes/],
+    ["a message too short for intake", [{ ...wifi, message: "Hi" }], /message/],
+    ["two cases with one id", [wifi, wifi], /same id/],
+  ])("refuses %s", (_, json, reason) => {
+    expect(() => parseIntake(json)).toThrow(reason);
+  });
+});
+
+describe("triageScore", () => {
+  it.each([
+    ["it", "urgent", 1],
+    ["it", "low", 0.5],
+    ["people", "urgent", 0.5],
+    ["people", "low", 0],
+  ] as const)("gives %s and %s %d", (team, priority, score) => {
+    expect(
+      triageScore({ team: "it", priority: "urgent" }, { team, priority }),
+    ).toBe(score);
   });
 });
 

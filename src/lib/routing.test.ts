@@ -1,3 +1,5 @@
+import { readFile } from "node:fs/promises";
+
 import { APICallError, generateText, streamText } from "ai";
 import { MockLanguageModelV4, simulateReadableStream } from "ai/test";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -462,5 +464,17 @@ describe("canRun", () => {
     expect(canRun("judge")).toBe(false);
     expect(canRun("chat")).toBe(true);
     expect(canRun("chat", "judge")).toBe(false);
+  });
+});
+
+describe("docs/routing.md", () => {
+  it("has a row for each task, with its routes in order", async () => {
+    const doc = await readFile("docs/routing.md", "utf8");
+    const rows = [...doc.matchAll(/^\| `(\w+)` .*$/gm)].map(([row, task]) => [
+      task,
+      [...row.matchAll(/`(\w+\/\w+)`/g)].map(([, route]) => route),
+    ]);
+
+    expect(Object.fromEntries(rows)).toEqual(defaultRoutes);
   });
 });

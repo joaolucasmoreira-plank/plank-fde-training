@@ -1,14 +1,18 @@
 // The golden set: questions with written criteria that tell whether a version
 // of the chat's prompt is worse before anyone gets it. WorkBot answers each
 // as the web chat would, and a model scores the answer against its criteria.
-// cli/ runs this file in Node, so it imports relative paths only.
+// Beside it, the intake set: messages with the team and priority a right
+// triage gives them. cli/ runs this file in Node, so it imports relative
+// paths only.
 
 import { generateText, isStepCount, Output, type LanguageModel } from "ai";
 import { z } from "zod";
 
 import { cachedSystem, chatTools, maxOutputTokens } from "./chat.ts";
+import { maxMessageLength, minMessageLength } from "./intake.ts";
 import type { Prompt } from "./prompts.ts";
 import { maxRounds } from "./providers.ts";
+import { priorities, teams } from "./requests/model.ts";
 import { customerTools } from "./tools.ts";
 import { withTrace } from "./tracing.ts";
 
@@ -27,19 +31,47 @@ const Golden = z.strictObject({
 });
 export type Golden = z.infer<typeof Golden>;
 
-const GoldenSet = z
-  .array(Golden)
-  .min(1)
-  .refine((set) => new Set(set.map(({ id }) => id)).size === set.length, {
-    message: "Two cases have the same id.",
-  });
+const IntakeCase = z.strictObject({
+  id: text,
+  message: text.min(minMessageLength).max(maxMessageLength),
+  /** The team and priority a right triage gives it. */
+  team: z.enum(teams),
+  priority: z.enum(priorities),
+});
+export type IntakeCase = z.infer<typeof IntakeCase>;
+
+/** Reads a set of cases with an id each, or throws what's wrong with them. */
+function parseSet<Case extends { id: string }>(
+  name: string,
+  schema: z.ZodType<Case>,
+  json: unknown,
+): Case[] {
+  const parsed = z
+    .array(schema)
+    .min(1)
+    .refine((set) => new Set(set.map(({ id }) => id)).size === set.length, {
+      message: "Two cases have the same id.",
+    })
+    .safeParse(json);
+  if (parsed.success) return parsed.data;
+  throw new Error(`The ${name} is wrong:\n${z.prettifyError(parsed.error)}`);
+}
 
 /** Reads content/eval/golden.json's cases, or throws what's wrong with them. */
-export function parseGolden(json: unknown): Golden[] {
-  const parsed = GoldenSet.safeParse(json);
-  if (parsed.success) return parsed.data;
-  throw new Error(`The golden set is wrong:\n${z.prettifyError(parsed.error)}`);
-}
+export const parseGolden = (json: unknown) =>
+  parseSet("golden set", Golden, json);
+
+/** Reads content/eval/intake.json's cases, or throws what's wrong with them. */
+export const parseIntake = (json: unknown) =>
+  parseSet("intake set", IntakeCase, json);
+
+/** Half for the right team, half for the right priority. */
+export const triageScore = (
+  expected: Pick<IntakeCase, "team" | "priority">,
+  answer: Pick<IntakeCase, "team" | "priority">,
+): number =>
+  (answer.team === expected.team ? 0.5 : 0) +
+  (answer.priority === expected.priority ? 0.5 : 0);
 
 /** How long one answer, its tool calls included, or one score may take. */
 const timeoutMs = 120_000;

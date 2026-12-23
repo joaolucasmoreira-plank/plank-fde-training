@@ -330,7 +330,7 @@ const percentile = (share: number) =>
   `percentile_cont(${share}) within group (order by ms)
      filter (where ok and not stopped)`;
 
-const spend = `count(*)::int as calls,
+const spendColumns = `count(*)::int as calls,
   coalesce(sum(dollars), 0)::float8 as dollars`;
 
 // A stopped call is `ok`, so it counts as a call and never as a failure.
@@ -342,19 +342,19 @@ export async function traceSummary(hours: number): Promise<TraceSummary> {
     where created_at > now() - make_interval(hours => $1::int)`;
   const [[totals], tenants, prompts, latest] = await Promise.all([
     query(
-      `select ${spend}, (count(*) filter (where ${failed}))::int as errors,
+      `select ${spendColumns}, (count(*) filter (where ${failed}))::int as errors,
          coalesce(sum(cached), 0)::float8 as cached,
          ${percentile(0.5)} as p50, ${percentile(0.95)} as p95
        ${recent}`,
       [hours],
     ),
     query(
-      `select tenant, ${spend} ${recent}
+      `select tenant, ${spendColumns} ${recent}
        group by tenant order by dollars desc, calls desc, tenant`,
       [hours],
     ),
     query(
-      `select prompt, ${spend}, ${percentile(0.5)} as p50 ${recent}
+      `select prompt, ${spendColumns}, ${percentile(0.5)} as p50 ${recent}
        group by prompt order by dollars desc, calls desc, prompt`,
       [hours],
     ),
@@ -369,6 +369,24 @@ export async function traceSummary(hours: number): Promise<TraceSummary> {
     ),
   ]);
   return TraceSummary.parse({ ...totals, tenants, prompts, latest });
+}
+
+/**
+ * What one model's calls cost since a moment, under a tenant and any of these
+ * names, and the 95th percentile time of those that worked.
+ */
+export async function spend(
+  { tenant, names, model }: { tenant: string; names: string[]; model: string },
+  since: Date,
+) {
+  const [row] = await query(
+    `select ${spendColumns}, ${percentile(0.95)} as p95
+     from traces
+     where tenant = $1 and name = any($2::text[]) and model = $3
+       and created_at >= $4::timestamptz`,
+    [tenant, names, model, since.toISOString()],
+  );
+  return Spend.extend({ p95: z.number().nullable() }).parse(row);
 }
 
 /** What the hourly watch compares: the last hour's calls and failures, and the last 24 hours' dollars. */
