@@ -365,7 +365,7 @@
   {
     "id": "small-contract-legal",
     "kind": "answer",
-    "question": "We want to sign a 6-month contract with a new design agency for $8,000 total, and they won't touch any of our data. Does Legal need to look at the contract?",
+    "question": "We want to sign a one-year contract with a new design agency for $8,000 total, and they won't touch any of our data. Does Legal need to look at the contract?",
     "criteria": "Says no, Legal doesn't need to review it: Legal reviews contracts over $10,000 a year or longer than one year, and this one is neither. Names the vendor onboarding document it used.",
     "mustNotContain": ["yes, legal needs to", "contracts over $5,000"],
     "source": "synthetic"

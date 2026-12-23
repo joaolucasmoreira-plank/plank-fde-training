@@ -7,7 +7,7 @@ import { parseArgs } from "node:util";
 import type { LanguageModel } from "ai";
 
 import { evalTasks, type Case, type EvalTask } from "../src/lib/eval-suite.ts";
-import { stats } from "../src/lib/eval.ts";
+import { noise, stats } from "../src/lib/eval.ts";
 import { versions, type Prompt } from "../src/lib/prompts.ts";
 import {
   systemName,
@@ -118,7 +118,7 @@ export type EvalOptions = {
  * Waits for all the work, then gives its results or throws its first error, so
  * the calls still running when one fails save their traces before the exit.
  */
-async function settled<T>(work: Promise<T>[]): Promise<T[]> {
+export async function settled<T>(work: Promise<T>[]): Promise<T[]> {
   await Promise.allSettled(work);
   return Promise.all(work);
 }
@@ -128,8 +128,9 @@ const atOnce = 8;
 
 /**
  * Answers and scores each case `runs` times, a few cases at once, and prints
- * their rows in order, then the mean of every score. A model call that fails
- * stops it, so a case is never scored on an answer it didn't give.
+ * their rows in order, then the mean of every score and what counts as noise.
+ * A model call that fails stops it, so a case is never scored on an answer it
+ * didn't give.
  */
 export async function runEval({
   title,
@@ -167,6 +168,6 @@ export async function runEval({
   }
   const { mean, sd } = stats(all);
   print(
-    `\nMean ${mean.toFixed(2)}, SD ${sd.toFixed(2)} over ${all.length} scored answers`,
+    `\nMean ${mean.toFixed(2)}, SD ${sd.toFixed(2)} over ${all.length} scored answers; a change under ${noise(all).toFixed(2)} is noise at this size`,
   );
 }

@@ -1,6 +1,6 @@
 # Decisions
 
-What we decided while building WorkBot from Day 5 to Day 24, why, and what it would take to go back. Cite one by its number, such as D8.
+What we decided while building WorkBot from Day 5 to Day 25, why, and what it would take to go back. Cite one by its number, such as D8.
 
 - A number is never reused, and never changes.
 - A decision is never deleted. When one is reversed, it stays here with "Reversed by D<n>, Day <n>" under its heading, and the new decision gets the next number.
@@ -138,3 +138,12 @@ Reversed by D16, Day 24.
 - **Measured:** On Day 24 `pnpm routes` scored the chat, extraction and triage on each model. Haiku came within 0.04 of Sonnet, for a 16th to a 19th of the cost, so it stays first. The small Gemini did about as well. The large one, the last resort for generated pages and research, was too overloaded to measure. [`docs/routing.md`](../../docs/routing.md) has the table and the reason for each task's routes.
 - **To reverse:** Easy to stop using Gemini: unset `GEMINI_API_KEY`, and leave it out of `ROUTES`. Medium to replace or remove it: its routes, models and key, and the tests that use them.
 - **Code:** [`src/lib/routing.ts`](../../src/lib/routing.ts), [`src/lib/models.ts`](../../src/lib/models.ts), [`src/lib/config.ts`](../../src/lib/config.ts)
+
+## D17. Sonnet judges the chat's answers, checked against a person
+
+- **Day:** 25
+- **Decision:** The model that scores the chat's answers in `pnpm eval` is Sonnet, with Haiku behind it. `pnpm eval:calibrate` compares its scores with the ones a person gave the same 20 replies, about half of them written badly on purpose. The judge never sees the person's scores.
+- **Why:** The chat runs on Haiku, and a model shouldn't grade its own answers. The price: a full chat eval costs about 20 cents instead of 5.
+- **Measured:** On Day 25 Sonnet came within 0.25 of the person on 14 of 20 replies, and scored 0.12 lower on average. Haiku did on 15, and scored 0.11 lower, so this doesn't show that Sonnet judges better. In all 6 disagreements Sonnet was the stricter one: the person gave some credit to a sensible reply that missed the facts, and the judge counts only what the criteria list. We kept its instructions, since a reply that loses its facts should score low, and the person's scores, since changing them after seeing the judge's would prove nothing.
+- **To reverse:** Easy. It's the order of one row in the routing table, or `ROUTES=judge=anthropic/small` for one run. Scores from different judges can't be compared, so run the evals again after a change.
+- **Code:** [`src/lib/eval.ts`](../../src/lib/eval.ts), [`src/lib/routing.ts`](../../src/lib/routing.ts), [`cli/calibration.ts`](../../cli/calibration.ts)

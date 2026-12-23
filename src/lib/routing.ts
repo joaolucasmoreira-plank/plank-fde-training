@@ -61,8 +61,8 @@ export const defaultRoutes = {
   triage: small,
   // The research specialists, web pages, screenshots and recordings.
   read: small,
-  // Scoring answers in `pnpm eval`.
-  judge: small,
+  // Scoring the chat's answers in `pnpm eval`, so not on the chat's own model.
+  judge: ["anthropic/large", "anthropic/small", "google/small"],
 } as const satisfies Table<string>;
 
 export type Task = keyof typeof defaultRoutes;
@@ -99,7 +99,7 @@ export function withOverrides(overrides: string): Table<Task> {
 
 // Checked as this module loads, so a bad pair fails the first request that
 // needs a model, and `next build`.
-const routes = withOverrides(config.routes);
+export const routes = withOverrides(config.routes);
 
 /**
  * The ids of the models OUTAGE takes down: comma-separated providers and
