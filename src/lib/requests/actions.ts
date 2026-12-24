@@ -251,11 +251,10 @@ export type InvestigateState = {
 };
 
 /**
- * Has the research analyst investigate a request, its title and details as
- * the question, then saves the report and re-renders the page to show it.
+ * Investigates a request, its title and details as the question, then saves the report and re-renders the page to show it.
  * Meant to be bound to the request's id for the Research section's form.
  * Counts against the investigation limit before any model runs. A failure,
- * or a run stopped by a limit before the analyst wrote its report, saves
+ * or a run stopped by a limit before it wrote its report, saves
  * nothing and gives back a message, so the page keeps its last report.
  */
 export async function investigateRequest(
@@ -285,16 +284,12 @@ export async function investigateRequest(
     let investigation;
     try {
       investigation = await withTrace({ tenant: user.email }, () =>
-        investigate(
-          question,
-          { analyst: modelFor("research"), specialist: modelFor("read") },
-          {
-            limits: { time: pageInvestigationTime },
-            onSpend: (model, usage) => {
-              spent += costOf(model, usage);
-            },
+        investigate(question, modelFor("research"), {
+          limits: { time: pageInvestigationTime },
+          onSpend: (model, usage) => {
+            spent += costOf(model, usage);
           },
-        ),
+        }),
       );
     } catch (error) {
       if (spent > 0) await spend(spent);
@@ -302,7 +297,7 @@ export async function investigateRequest(
     }
     // Sent before the save, so what was spent is counted even if it fails.
     // A call billed after the run ended counts here, though not in its total.
-    await spend(Math.max(spent, investigation.total.dollars));
+    await spend(Math.max(spent, investigation.usage.dollars));
     if (investigation.report === undefined) {
       return {
         error: `The investigation stopped (${investigation.stopped}) before it wrote a report. Try again.`,
@@ -312,7 +307,7 @@ export async function investigateRequest(
       question,
       report: investigation.text,
       findings: investigation.findings,
-      dollars: investigation.total.dollars,
+      dollars: investigation.usage.dollars,
     });
   } catch (error) {
     console.error(`Investigating request ${id} failed:`, reasonOf(error));

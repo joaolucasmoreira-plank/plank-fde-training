@@ -1,7 +1,8 @@
 // Compares the two ways of answering from the knowledge base: the 5 best
-// chunks pasted into one call, and the research analyst, whose knowledge
-// specialist explores with find, ls, cat and grep. Both run on the read task's model,
-// so the comparison measures retrieval, and each pair prints as soon as it's ready, then the totals. A run costs a few cents.
+// chunks pasted into one call, and the investigation agent, which
+// explores with find, ls, cat and grep. Both run on the read task's model, so
+// the comparison measures retrieval, and each pair prints as soon as it's
+// ready, then the totals. A run costs a few cents.
 //
 //   pnpm compare:retrieval
 //

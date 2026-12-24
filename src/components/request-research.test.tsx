@@ -58,6 +58,9 @@ describe("RequestResearch", () => {
     expect(markup).toContain("$0.0123");
     expect(markup).toContain(">5 days</strong>");
     expect(markup).toContain("Sources:");
+    expect(markup).toMatch(
+      /\[<a [^>]*href="\/knowledge\/policies\/customer-refunds"[^>]*>Customer refunds<\/a>\]/,
+    );
     expect(markup).not.toContain("No report yet.");
   });
 

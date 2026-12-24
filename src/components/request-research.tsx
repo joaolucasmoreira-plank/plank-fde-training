@@ -1,6 +1,6 @@
 import { InvestigateForm } from "@/components/investigate-button";
 import { ChatMarkdown } from "@/components/markdown";
-import { reportIsCurrent, type Report } from "@/lib/reports";
+import { linkDocuments, reportIsCurrent, type Report } from "@/lib/reports";
 import { investigateRequest } from "@/lib/requests/actions";
 import type { WorkRequest } from "@/lib/requests/model";
 
@@ -53,7 +53,7 @@ export function RequestResearch({
               {report.dollars.toFixed(4)}
             </>
           ) : (
-            "No report yet. Investigate to have the research analyst look into this request in the knowledge base and on the web."
+            "No report yet. Investigate to have WorkBot look into this request in the knowledge base and on the web."
           )}
         </p>
         {report && !reportIsCurrent(report, request) && (
@@ -64,7 +64,7 @@ export function RequestResearch({
         )}
       </div>
 
-      {report && <ChatMarkdown text={report.report} />}
+      {report && <ChatMarkdown text={linkDocuments(report.report)} />}
 
       <InvestigateForm action={investigateRequest.bind(null, request.id)} />
     </section>

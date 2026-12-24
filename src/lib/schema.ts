@@ -93,7 +93,7 @@ export const schema: readonly string[] = [
     primary key (path, position)
   )`,
   `create index if not exists chunks_tsv_idx on chunks using gin (tsv)`,
-  // The research analyst's reports on a request (src/lib/reports.ts), deleted
+  // The reports of a request's investigations (src/lib/reports.ts), deleted
   // with it. `report` is the text the page shows, findings and sources
   // included; `findings` the findings as saved, each a text and its source;
   // `dollars` what the investigation cost. The page shows the latest.

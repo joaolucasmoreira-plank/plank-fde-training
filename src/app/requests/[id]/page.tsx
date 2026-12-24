@@ -19,7 +19,7 @@ import { getRequest } from "@/lib/requests/store";
 const getRequestOnce = cache(getRequest);
 
 // The Research section's investigation runs as a Server Action on this page:
-// the analyst stops after 240 seconds (pageInvestigationTime), and the report
+// it stops after 240 seconds (pageInvestigationTime), and the report
 // is saved before this limit.
 export const maxDuration = 300;
 

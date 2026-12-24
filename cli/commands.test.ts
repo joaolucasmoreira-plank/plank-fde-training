@@ -9,7 +9,6 @@ import {
   FlagError,
   help,
   investigateOnAnthropic,
-  investigationLine,
   logLine,
   parseFlags,
   printable,
@@ -408,7 +407,7 @@ describe("/investigate", () => {
     );
   });
 
-  it("runs the analyst and the specialist, shows each log entry, and counts every call in /cost at its model's price", async () => {
+  it("runs on one model, shows each log entry, and counts every call in /cost at its model's price", async () => {
     const usage = {
       inputTokens: {
         total: 1000,
@@ -442,22 +441,18 @@ describe("/investigate", () => {
           };
         },
       });
-    const analyst = scripted("claude-sonnet-5-5", [
+    const model = scripted("claude-haiku-5-5", [
       [
-        { type: "text", text: "Asking the knowledge base." },
-        toolCall("a1", "ask_knowledge_base", { request: "Refund limit?" }),
+        { type: "text", text: "Reading the policy." },
+        toolCall("c1", "cat", { path: "policies/customer-refunds" }),
       ],
-      [toolCall("a2", "write_report", { report: "Up to $200." })],
-    ]);
-    const specialist = scripted("claude-haiku-5-5", [
-      [toolCall("k1", "cat", { path: "policies/customer-refunds" })],
       [
-        toolCall("k2", "save_finding", {
+        toolCall("c2", "save_finding", {
           text: "Agents refund up to $200 per order.",
           source: "customer-refunds",
         }),
       ],
-      [{ type: "text", text: "Up to $200." }],
+      [toolCall("c3", "write_report", { report: "Up to $200." })],
     ]);
     const session = new Session({ provider: providers.anthropic });
     const shown: string[] = [];
@@ -467,7 +462,7 @@ describe("/investigate", () => {
       session,
       (entry) => shown.push(logLine(entry)),
       {
-        models: { analyst, specialist },
+        model,
         braveSearchApiKey: null,
         embedder: undefined,
       },
@@ -476,27 +471,20 @@ describe("/investigate", () => {
     // Without the clock, which each line starts with.
     expect(shown.every((line) => /^\d\d:\d\d:\d\d /.test(line))).toBe(true);
     expect(shown.map((line) => line.slice(9))).toEqual([
-      "analyst · Asking the knowledge base.",
-      'knowledge ⚙ cat {"path":"policies/customer-refunds"}',
-      expect.stringMatching(/^knowledge ⚙ save_finding /),
-      "knowledge · Up to $200.",
-      expect.stringMatching(/^knowledge ✓ 3 steps, \$0\.\d{4}$/),
-      expect.stringMatching(/^analyst ⚙ ask_knowledge_base /),
-      expect.stringMatching(/^analyst ⚙ write_report /),
-      expect.stringMatching(/^analyst ✓ 2 steps, \$0\.\d{4}$/),
+      "· Reading the policy.",
+      '⚙ cat {"path":"policies/customer-refunds"}',
+      expect.stringMatching(/^⚙ save_finding /),
+      expect.stringMatching(/^⚙ write_report /),
+      "✓ 3 steps, $0.0004",
     ]);
     expect(result.stopped).toBe("done");
     expect(result.text).toBe(
-      "Up to $200.\n\nFindings:\n- Agents refund up to $200 per order. [customer-refunds: Customer refunds (Support, updated 2026-06-30)]\n\nSources:\n- customer-refunds: Customer refunds (Support, updated 2026-06-30)",
+      "Up to $200.\n\nFindings:\n- Agents refund up to $200 per order. [policies/customer-refunds: Customer refunds (Support, updated 2026-06-30)]\n\nSources:\n- policies/customer-refunds: Customer refunds (Support, updated 2026-06-30)",
     );
     expect(session.messages).toEqual([]);
-    // 3 Haiku calls at $0.10 + $0.50 per million tokens, $0.00015 each, and
-    // 2 Sonnet calls at $2 + $10, $0.003 each.
+    // 3 Haiku calls at $0.10 + $0.50 per million tokens, $0.00015 each.
     expect(runCommand("/cost", session, providers).output).toBe(
-      "0 turns: 5000 input tokens, 500 output tokens, $0.0065",
-    );
-    expect(investigationLine(result)).toBe(
-      "analyst $0.0060 · knowledge $0.0004 · web $0.0000 · $0.0065 in all",
+      "0 turns: 3000 input tokens, 300 output tokens, $0.0004",
     );
   });
 });
@@ -505,47 +493,43 @@ describe("logLine", () => {
   // A local time, so the clock reads the same in any time zone.
   const at = new Date(2026, 11, 16, 9, 21, 8).toISOString();
 
-  it("shows the clock, the agent and a mark for each kind", () => {
-    expect(
-      logLine({ at, agent: "analyst", kind: "thought", text: "Checking." }),
-    ).toBe("09:21:08 analyst · Checking.");
+  it("shows the clock and a mark for each kind", () => {
+    expect(logLine({ at, kind: "thought", text: "Checking." })).toBe(
+      "09:21:08 · Checking.",
+    );
     expect(
       logLine({
         at,
-        agent: "knowledge",
         kind: "tool",
         name: "find",
         input: { query: "refunds" },
         result: "no\nindex",
         failed: true,
       }),
-    ).toBe('09:21:08 knowledge ⚙ find {"query":"refunds"} failed: no index');
+    ).toBe('09:21:08 ⚙ find {"query":"refunds"} failed: no index');
     expect(
       logLine({
         at,
-        agent: "knowledge",
         kind: "done",
         outcome: "answered",
         steps: 5,
         dollars: 0.0021,
       }),
-    ).toBe("09:21:08 knowledge ✓ 5 steps, $0.0021");
+    ).toBe("09:21:08 ✓ 5 steps, $0.0021");
     expect(
       logLine({
         at,
-        agent: "web",
         kind: "done",
         outcome: "steps",
         steps: 1,
         dollars: 0,
       }),
-    ).toBe("09:21:08 web ✓ stopped at its step limit, 1 step, $0.0000");
+    ).toBe("09:21:08 ✓ stopped at its step limit, 1 step, $0.0000");
   });
 
   it("keeps an entry to one cut line with no control characters", () => {
     const line = logLine({
       at,
-      agent: "web",
       kind: "thought",
       text: `a\n\nb\u001b[2J${"x".repeat(300)}`,
     });

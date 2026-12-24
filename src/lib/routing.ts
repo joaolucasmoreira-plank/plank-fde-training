@@ -44,22 +44,21 @@ type Table<Task extends string> = Record<Task, readonly [Route, ...Route[]]>;
 
 // Claude's other size before Google, whose free tier may use what it's sent.
 const small = ["anthropic/small", "anthropic/large", "google/small"] as const;
-const large = ["anthropic/large", "anthropic/small", "google/large"] as const;
 
 export const defaultRoutes = {
   // The web chat's replies.
   chat: small,
   // Dashboards and other generated pages.
-  generate: large,
-  // The research analyst, which decides and writes.
-  research: large,
+  generate: ["anthropic/large", "anthropic/small", "google/large"],
+  // Investigations: the small model did as well as the large (docs/routing.md).
+  research: small,
   // A long conversation's middle.
   summarize: small,
   // A document's record, and the facts to remember from an exchange.
   extract: small,
   // Intake, the voice line, and telling a document's kind.
   triage: small,
-  // The research specialists, web pages, screenshots and recordings.
+  // Web pages, screenshots and recordings.
   read: small,
   // Scoring the chat's answers in `pnpm eval`, so not on the chat's own model.
   judge: ["anthropic/large", "anthropic/small", "google/small"],
