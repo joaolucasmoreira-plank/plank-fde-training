@@ -52,7 +52,7 @@ describe("query", () => {
     for (const statement of schema) await query(statement);
   });
 
-  it("lets a database made before the support team take it", async () => {
+  it("lets a database made before a team was added take it", async () => {
     await query("truncate requests cascade");
     await query(`alter table requests drop constraint requests_team_check`);
     await query(`alter table requests add constraint requests_team_check

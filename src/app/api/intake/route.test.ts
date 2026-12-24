@@ -156,7 +156,7 @@ describe("POST /api/intake", () => {
 
     expect(
       await query("select tenant, name, prompt from traces order by seq"),
-    ).toEqual([{ tenant: "api", name: "intake", prompt: "workbot/intake@1" }]);
+    ).toEqual([{ tenant: "api", name: "intake", prompt: "workbot/intake@2" }]);
   });
 
   it("tracks request_submitted with channel api, never the text", async () => {

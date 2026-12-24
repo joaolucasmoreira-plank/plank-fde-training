@@ -119,12 +119,12 @@ const dashboard = [
 ];
 
 describe("Generator", () => {
-  it("opens on the operations dashboard prompt, with 3 examples", () => {
-    expect(prompt().value).toMatch(/^An operations dashboard/);
+  it("opens on the requests dashboard prompt, with 3 examples", () => {
+    expect(prompt().value).toMatch(/^A requests dashboard/);
     expect(prompt().maxLength).toBeGreaterThan(0);
     for (const example of [
-      "An operations dashboard",
-      "A form to log a vendor onboarding request for the finance team",
+      "A requests dashboard",
+      "A form to log a vendor onboarding request",
       "A timeline of the latest requests",
     ]) {
       expect(button(example)).toBeDefined();
@@ -132,14 +132,14 @@ describe("Generator", () => {
     expect(button("Generate").disabled).toBe(false);
   });
 
-  it("draws the operations dashboard as its patches stream in, counts included", async () => {
+  it("draws the requests dashboard as its patches stream in, counts included", async () => {
     const body = stream();
     fetch.mockResolvedValueOnce(body.response);
 
-    await press("An operations dashboard");
+    await press("A requests dashboard");
 
     expect(sent().url).toBe("/api/generate");
-    expect(sent().body.prompt).toMatch(/^An operations dashboard/);
+    expect(sent().body.prompt).toMatch(/^A requests dashboard/);
     expect(sent().body.context).toBeUndefined();
     expect(button("Generating…").disabled).toBe(true);
 

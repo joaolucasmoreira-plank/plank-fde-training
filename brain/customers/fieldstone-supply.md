@@ -4,15 +4,15 @@
 
 ## Its teams
 
-Requests go to one of 6 teams, set in [`src/lib/requests/options.ts`](../../src/lib/requests/options.ts): Operations, Engineering, Finance, People, IT and Support.
+Requests go to one of 6 teams, set in [`content/customer.json`](../../content/customer.json): Operations, Engineering, Finance, People, IT and Support.
 
-When a document becomes a request, [`src/lib/documents.ts`](../../src/lib/documents.ts) picks the team:
+When a document becomes a request, the same file's `filing` picks the team:
 
 - **Finance** gets the invoices;
 - **Support** gets the emails that complain or ask something;
 - **Operations** gets everything else: other emails, letters, forms and job postings.
 
-Operations also gets [the alerts](../../src/inngest/watch.ts) when model calls fail or cost too much.
+Operations is also its `alertTeam`, which gets [the alerts](../../src/inngest/watch.ts) when model calls fail or cost too much.
 
 ## Its documents
 

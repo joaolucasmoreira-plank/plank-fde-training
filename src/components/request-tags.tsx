@@ -11,6 +11,7 @@ import {
   SignalMedium,
   TriangleAlert,
   Users,
+  UsersRound,
   Wallet,
   Workflow,
   type LucideIcon,
@@ -18,17 +19,26 @@ import {
 
 import { Badge } from "@/components/ui/badge";
 import type { Priority, Status, Team } from "@/lib/requests/model";
+import { teamLabels } from "@/lib/requests/options";
 
 type Display = { label: string; icon: LucideIcon };
 
-export const teamDisplay: Record<Team, Display> = {
-  operations: { label: "Operations", icon: Workflow },
-  engineering: { label: "Engineering", icon: Code },
-  finance: { label: "Finance", icon: Wallet },
-  people: { label: "People", icon: Users },
-  it: { label: "IT", icon: Monitor },
-  support: { label: "Support", icon: Headset },
+/** Icons for common teams. One that isn't here gets a default. */
+const teamIcons: Record<string, LucideIcon> = {
+  operations: Workflow,
+  engineering: Code,
+  finance: Wallet,
+  people: Users,
+  it: Monitor,
+  support: Headset,
 };
+
+export const teamDisplay: Record<Team, Display> = Object.fromEntries(
+  Object.entries(teamLabels).map(([team, label]) => [
+    team,
+    { label, icon: teamIcons[team] ?? UsersRound },
+  ]),
+);
 
 /** Colours run from calm to alarming: green, yellow, orange, red. */
 export const priorityDisplay: Record<

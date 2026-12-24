@@ -15,14 +15,14 @@ import type { Submission } from "@/lib/requests/file-from-page";
 /** WorkBot's take on the curriculum's 3 scenarios: a dashboard, an intake form, a timeline. */
 const examples = [
   {
-    label: "An operations dashboard",
+    label: "A requests dashboard",
     prompt:
-      "An operations dashboard: open requests by team and by priority, with the latest requests in a table",
+      "A requests dashboard: open requests by team and by priority, with the latest requests in a table",
   },
   {
-    label: "A form to log a vendor onboarding request for the finance team",
+    label: "A form to log a vendor onboarding request",
     prompt:
-      "A form to log a vendor onboarding request for the finance team, which files it as a request",
+      "A form to log a vendor onboarding request, which files it as a request",
   },
   {
     label: "A timeline of the latest requests",

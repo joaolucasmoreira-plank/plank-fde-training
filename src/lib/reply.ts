@@ -16,6 +16,7 @@ import {
   type SDKResultMessage,
 } from "@anthropic-ai/claude-agent-sdk";
 
+import { customer } from "./customer.ts";
 import { config } from "./config.ts";
 import type { Embedder } from "./embeddings.ts";
 import {
@@ -96,7 +97,7 @@ export function knowledgeMcpServer(
   };
 }
 
-export const researcherPrompt = `You research a question from the company's knowledge base, for a writer who will answer it.
+export const researcherPrompt = `You research a question from ${customer.company.name}'s knowledge base, for a writer who will answer it.
 
 Call find with the question first, then cat on each path that may answer it: find shows only where an answer is, not what it says. Use ls to see a document's parts and grep for an exact term.
 
@@ -105,7 +106,7 @@ Support agents can refund up to $200 per order on their own [customer-refunds]
 
 Use only what a document you read says, and cite only documents you found or read. If no document covers the question, answer exactly ${noFacts}.`;
 
-export const writerPrompt = `You write the reply to a person's question about the company.
+export const writerPrompt = `You write the reply to a person's question about ${customer.company.name}.
 
 You get the question and the researcher's facts, each with its source in brackets, and on a revision your last draft and the editor's numbered edits.
 
@@ -126,7 +127,7 @@ REVISE
 1. Remove the claim that refunds are instant: no fact says so.
 2. Add the source after the 14-day claim.`;
 
-export const orchestratorPrompt = `You run a reply pipeline that answers a person's question from the company's knowledge base. You don't answer it yourself: you run 3 subagents with the ${agentTool} tool, one at a time, and pass each one what it needs, whole.
+export const orchestratorPrompt = `You run a reply pipeline that answers a person's question from ${customer.company.name}'s knowledge base. You don't answer it yourself: you run 3 subagents with the ${agentTool} tool, one at a time, and pass each one what it needs, whole.
 
 1. Run researcher with the question. It answers with facts, each with its source in brackets, or ${noFacts}.
 2. Run writer with the question and the researcher's facts.
@@ -151,8 +152,7 @@ export function replyAgents(
       tools: [agentTool],
     },
     researcher: {
-      description:
-        "Gathers the facts that answer a question from the company's knowledge base, each with its source.",
+      description: `Gathers the facts that answer a question from ${customer.company.name}'s knowledge base, each with its source.`,
       prompt: researcherPrompt,
       model: replyModels.researcher,
       tools: [...knowledge],

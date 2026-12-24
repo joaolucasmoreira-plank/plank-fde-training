@@ -96,7 +96,7 @@ Both are one Vercel project, and some things are shared:
 ### Alerts
 
 Every hour, the `watch` function checks the model calls and writes to the
-operations team's outbox, at the bottom of `/admin/inbox`, when:
+outbox of the `alertTeam` in `content/customer.json`, at the bottom of `/admin/inbox`, when:
 
 - more than 10% of the last hour's calls failed, out of at least 10. It says so
   at most once an hour.

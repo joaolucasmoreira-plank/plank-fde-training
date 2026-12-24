@@ -1,0 +1,57 @@
+{
+  "company": {
+    "name": "Fieldstone Supply",
+    "description": "a supplier that ships goods to its customers"
+  },
+  "assistant": "WorkBot",
+  "teams": [
+    {
+      "id": "operations",
+      "label": "Operations",
+      "files": "the office and facilities: supplies running out (paper, labels, toner), printers and other office equipment, deliveries, rooms, cleaning, badges and visitors",
+      "helpsEmployees": true
+    },
+    {
+      "id": "engineering",
+      "label": "Engineering",
+      "files": "WorkBot and the company's own products: bugs, outages, features and deploys",
+      "helpsEmployees": true
+    },
+    {
+      "id": "finance",
+      "label": "Finance",
+      "files": "money: invoices, refunds, expenses, budgets, purchases and payments",
+      "helpsEmployees": true
+    },
+    {
+      "id": "people",
+      "label": "People",
+      "files": "HR: hiring, onboarding, leave, payroll questions, benefits and policies about how people work",
+      "helpsEmployees": true
+    },
+    {
+      "id": "it",
+      "label": "IT",
+      "files": "computers and access: laptops, accounts, passwords, software licences, email, Wi-Fi and the network",
+      "helpsEmployees": true
+    },
+    {
+      "id": "support",
+      "label": "Support",
+      "files": "customers and suppliers: complaints about something that went wrong and questions from outside the company",
+      "helpsEmployees": false
+    }
+  ],
+  "defaultTeam": "operations",
+  "alertTeam": "operations",
+  "exampleMatter": { "matter": "HR matters", "team": "people" },
+  "filing": {
+    "invoice": "finance",
+    "complaintEmail": "support",
+    "questionEmail": "support",
+    "otherEmail": "operations",
+    "letter": "operations",
+    "job": "operations"
+  },
+  "chatSections": ["faq", "policies"]
+}

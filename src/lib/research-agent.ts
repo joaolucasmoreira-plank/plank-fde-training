@@ -6,6 +6,7 @@
 
 import { z } from "zod";
 
+import { customer } from "./customer.ts";
 import { find, getDocument, MAX_QUESTION, pathOf } from "./knowledge.ts";
 import { anthropicModels, findModel, requestCost } from "./models.ts";
 import { runTool, tool, type Tool, type ToolCall } from "./tool.ts";
@@ -22,7 +23,7 @@ export const maxRunTime = 5 * 60_000;
 export const tooLong = () =>
   new Error(`The run took over ${maxRunTime / 60_000} minutes.`);
 
-export const researchPrompt = `You research a question about the company in its knowledge base, and write a report that answers it.
+export const researchPrompt = `You research a question about ${customer.company.name}, ${customer.company.description}, in its knowledge base, and write a report that answers it.
 
 Work in this order:
 1. Search with search, then read what looks right with read_url, by the address search gave. One question often needs several documents.

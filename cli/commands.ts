@@ -443,7 +443,7 @@ export async function runPipelineReply(
     await recordTrace({
       tenant: "terminal",
       name: "reply",
-      prompt: "workbot/reply@1",
+      prompt: "workbot/reply@2",
       model: used.model,
       tokens: {
         input: inputTokens,

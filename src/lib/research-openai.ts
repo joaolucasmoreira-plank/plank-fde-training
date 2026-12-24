@@ -184,7 +184,7 @@ export async function researchOnOpenAI(
   const signal = AbortSignal.timeout(maxRunTime);
   try {
     await withTrace(
-      { name: "research-openai", prompt: "workbot/research-openai@1" },
+      { name: "research-openai", prompt: "workbot/research-openai@2" },
       () =>
         runner.run(researcher, question, {
           // One count for both agents, the handoff's call included.
