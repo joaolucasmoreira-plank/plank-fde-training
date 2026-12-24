@@ -104,7 +104,7 @@ export function transcriptOf(
   maxTokens = maxTranscriptTokens,
 ): string {
   const blocks = messages.flatMap((message) => {
-    const who = message.role === "user" ? "Person" : "WorkBot";
+    const who = message.role === "user" ? "Person" : customer.assistant;
     const lines = message.parts.flatMap((part) => {
       if (part.type === "text") return [part.text];
       if (!isToolUIPart(part)) return [];

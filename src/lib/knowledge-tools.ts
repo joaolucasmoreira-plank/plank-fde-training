@@ -32,14 +32,7 @@ export { anchorOf };
 import { tool, type Tool } from "./tool.ts";
 
 /** The sections the web chat may read: the rest are for employees. */
-export const customerSections = z
-  .array(
-    z.enum(sections, {
-      error: ({ input }) =>
-        `content/customer.json is wrong. chatSections: There is no section "${input}".`,
-    }),
-  )
-  .parse(customer.chatSections);
+export const customerSections: readonly Section[] = customer.chatSections;
 
 /**
  * The most characters of a document cat returns whole; a longer one comes as

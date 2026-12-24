@@ -9,6 +9,7 @@ import { z } from "zod";
 import { query } from "./db.ts";
 import type { Embedder } from "./embeddings.ts";
 import { splitFrontMatter } from "./front-matter.ts";
+import { owners, sections } from "./knowledge-layout.ts";
 
 // The only module that reads the knowledge base in content/knowledge. Each
 // document is one file, content/knowledge/<section>/<slug>.md: front matter
@@ -18,18 +19,7 @@ import { splitFrontMatter } from "./front-matter.ts";
 // chunks, in the database's chunks table (src/lib/schema.ts), searched by
 // meaning when the chunks have embeddings and by words otherwise.
 
-/** The knowledge base's sections, each a folder of content/knowledge. */
-export const sections = ["policies", "manuals", "it", "faq", "people"] as const;
-
-/** The teams that keep documents up to date. */
-export const owners = [
-  "Engineering",
-  "Finance",
-  "IT",
-  "Operations",
-  "People",
-  "Support",
-] as const;
+export { owners, sections };
 
 const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 

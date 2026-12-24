@@ -53,6 +53,16 @@ describe("parseCustomer", () => {
       { teams: file.teams.map((team) => ({ ...team, helpsEmployees: false })) },
       "teams: At least one team must help employees",
     ],
+    [
+      "an example for a team that doesn't help employees",
+      { exampleMatter: { matter: "Refunds", team: "support" } },
+      'exampleMatter.team: The team "support" doesn\'t help employees',
+    ],
+    [
+      "a section of the knowledge base that doesn't exist",
+      { chatSections: ["faq", "secrets"] },
+      'chatSections.1: There is no section "secrets"',
+    ],
     ["a key it doesn't know", { teem: "it" }, "teem"],
   ])("refuses %s", (_, change, problem) => {
     expect(() => parseCustomer({ ...file, ...change })).toThrow(
@@ -165,13 +175,30 @@ describe("another customer's file", () => {
       expect(prompt).toContain("Northwind");
     }
     expect(extractionInstructions([])).toContain("sent to Crumb");
+    const { summaryInstructions, transcriptOf } = await import("./context");
+    expect(summaryInstructions).not.toContain("WorkBot");
+    expect(
+      transcriptOf([
+        {
+          id: "1",
+          role: "assistant",
+          parts: [{ type: "text", text: "Hello." }],
+        },
+      ]),
+    ).toContain("Crumb: Hello.");
   });
 
-  it("is refused when it opens a section that doesn't exist to the chat", async () => {
-    change({ chatSections: ["faq", "secrets"] });
+  it("sorts requests by the name a team shows", async () => {
+    change({
+      teams: [{ ...operations, label: "Administration" }, ...others],
+    });
 
-    await expect(import("./knowledge-tools")).rejects.toThrow(
-      'There is no section \\"secrets\\"',
-    );
+    const { sortRequests } = await import("./requests/sort");
+    const requests = [{ team: "finance" }, { team: "operations" }] as never;
+    expect(
+      sortRequests(requests, { key: "team", dir: "asc" }).map(
+        ({ team }) => team,
+      ),
+    ).toEqual(["operations", "finance"]);
   });
 });

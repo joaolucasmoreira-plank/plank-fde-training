@@ -206,7 +206,7 @@ What each principle of Day 26 costs WorkBot, counted on 2026-12-24 at commit `5a
 
 **A new customer: 1 file**, `content/customer.json`, checked by `src/lib/customer.ts`. It was 16 until WB-170.
 
-- **4 more when its documents need other folders or owners:** `src/lib/knowledge.ts`, `src/lib/policies.ts`, `src/lib/policy-slugs.ts` and `src/app/knowledge/page.tsx` describe the knowledge base's sections and owners.
+- **4 more when its documents need other folders or owners:** `src/lib/knowledge-layout.ts`, `src/lib/policies.ts`, `src/lib/policy-slugs.ts` and `src/app/knowledge/page.tsx` describe the knowledge base's sections and owners.
 - **By hand on a database that already has a chat prompt:** a new version at `/admin/prompts`, since the chat reads its prompt from there.
 - **Not renamed:** the pages, the refusals and the eval judge say WorkBot, the product's name. `assistant` changes only what the prompts call it.
 - **Not counted:** the customer's documents and eval cases, which are content, and the tests that name Fieldstone Supply's teams.

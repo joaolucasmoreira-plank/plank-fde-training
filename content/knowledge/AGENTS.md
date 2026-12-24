@@ -32,7 +32,7 @@ Every file starts with front matter: flat `key: value` lines between two `---` l
 | `updated` | When the document last changed in substance.                         | A date as `YYYY-MM-DD`.                                                   |
 | `summary` | One sentence saying what the document covers, shown under its title. | 1 to 200 characters.                                                      |
 
-Values are plain text. Quotes are only needed around a value that starts or ends with spaces; quotes that wrap the whole value are removed. There is no nesting, no lists and no comments. To add an owner, add it to `owners` in `src/lib/knowledge.ts`.
+Values are plain text. Quotes are only needed around a value that starts or ends with spaces; quotes that wrap the whole value are removed. There is no nesting, no lists and no comments. To add an owner, add it to `owners` in `src/lib/knowledge-layout.ts`.
 
 ```md
 ---

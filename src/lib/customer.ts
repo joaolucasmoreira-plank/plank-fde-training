@@ -7,6 +7,8 @@ import { z } from "zod";
 
 import file from "../../content/customer.json" with { type: "json" };
 
+import { sections } from "./knowledge-layout.ts";
+
 const text = z.string().trim().min(1);
 
 const customerSchema = z
@@ -38,7 +40,7 @@ const customerSchema = z
     defaultTeam: z.string(),
     /** Hears when model calls fail or cost too much. */
     alertTeam: z.string(),
-    /** The chat prompt's example of a matter that goes to one team. */
+    /** The chat prompt's example of a matter that goes to one team, which helps employees. */
     exampleMatter: z.strictObject({ matter: text, team: z.string() }),
     /** The team that gets each kind of document. */
     filing: z.strictObject({
@@ -50,7 +52,13 @@ const customerSchema = z
       job: z.string(),
     }),
     /** The knowledge base's sections the web chat may read. */
-    chatSections: z.array(z.string()).min(1),
+    chatSections: z
+      .array(
+        z.enum(sections, {
+          error: ({ input }) => `There is no section "${input}"`,
+        }),
+      )
+      .min(1),
   })
   .superRefine((customer, context) => {
     const ids = customer.teams.map(({ id }) => id);
@@ -79,6 +87,14 @@ const customerSchema = z
           message: `There is no team "${team}"`,
         });
       }
+    }
+    const { team } = customer.exampleMatter;
+    if (customer.teams.some((one) => one.id === team && !one.helpsEmployees)) {
+      context.addIssue({
+        code: "custom",
+        path: ["exampleMatter", "team"],
+        message: `The team "${team}" doesn't help employees`,
+      });
     }
   });
 export type Customer = z.infer<typeof customerSchema>;
