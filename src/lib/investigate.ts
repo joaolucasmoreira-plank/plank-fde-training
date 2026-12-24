@@ -222,6 +222,8 @@ export async function investigate(
   const named = new Set(
     linksIn(question).flatMap((link) => sameLink(link) ?? []),
   );
+  // Stops the question's pages still being read when the run ends.
+  const reading = new AbortController();
   const tools = [
     ...knowledgeTools(undefined, {
       ...("embedder" in options ? { embedder: options.embedder } : {}),
@@ -230,7 +232,10 @@ export async function investigate(
     // Without a search key or a link in the question, there is nothing on the
     // web the run may open.
     ...(braveSearchApiKey || named.size > 0
-      ? webTools(run, question, named, braveSearchApiKey, options)
+      ? webTools(run, question, named, braveSearchApiKey, {
+          ...options,
+          signal: reading.signal,
+        })
       : []),
     saveFinding(run),
     writeReport(run),
@@ -262,7 +267,7 @@ export async function investigate(
           spend,
         },
       }),
-  );
+  ).finally(() => reading.abort());
   if (result.answer !== undefined) thought(result.answer);
   run.record({
     kind: "done",
@@ -391,18 +396,21 @@ function webTools(
   question: string,
   named: ReadonlySet<string>,
   braveSearchApiKey: string | null | undefined,
-  { browser, fetch }: Pick<InvestigateOptions, "browser" | "fetch">,
+  {
+    browser,
+    fetch,
+    signal,
+  }: Pick<InvestigateOptions, "browser" | "fetch"> & { signal: AbortSignal },
 ): Tool[] {
   const pages = new Map<string, Promise<string>>();
   let count = 0;
   for (const forms of writtenLinks(question)) {
-    const links = forms
-      .flatMap((form) => sameLink(form) ?? [])
-      .filter((link) => !pages.has(link));
-    if (links.length === 0) continue;
+    const links = new Set(forms.flatMap((form) => sameLink(form) ?? []));
+    for (const link of links) if (pages.has(link)) links.delete(link);
+    if (links.size === 0) continue;
     if (++count > maxNamedPages) break;
     for (const link of links) {
-      const page = readPage(link, { fetch });
+      const page = readPage(link, { signal, fetch });
       // A page that fails says so when read_url asks for it, if it ever does.
       page.catch(() => {});
       pages.set(link, page);

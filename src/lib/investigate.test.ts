@@ -358,6 +358,34 @@ describe("what it may open", () => {
     });
   });
 
+  it("reads a page once when its link has a section and ends a sentence", async () => {
+    const fetch = vi.fn(async () => new Response("Hi"));
+    await investigate(
+      "Read https://a.example/page#section.",
+      scripted([reply(say("Done."))]),
+      { ...noWeb, fetch: fetch as unknown as typeof globalThis.fetch },
+    );
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ["ends", async () => reply(say("Done."))],
+    ["fails", async () => Promise.reject(new Error("The model is down."))],
+  ])("stops reading its pages when the run %s", async (_, doGenerate) => {
+    let signal: AbortSignal | null | undefined;
+    const fetch = vi.fn((_url: URL, init?: RequestInit) => {
+      signal = init?.signal;
+      return new Promise<Response>(() => {});
+    });
+    await investigate(
+      "Read https://a.example/slow please",
+      new MockLanguageModelV4({ modelId: "claude-haiku-5-5", doGenerate }),
+      { ...noWeb, fetch: fetch as unknown as typeof globalThis.fetch },
+    ).catch(() => {});
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(signal?.aborted).toBe(true);
+  });
+
   it("never browses a search result", async () => {
     const url = "https://found.example/portal";
     vi.stubGlobal(
