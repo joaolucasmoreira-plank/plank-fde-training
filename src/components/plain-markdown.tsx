@@ -42,6 +42,23 @@ function destination(href: string | undefined, text: string): string | null {
     : `${site}${rest}`;
 }
 
+/**
+ * Whether a link leads to WorkBot's own pages or to exactly one of
+ * `addresses`. A #fragment added to one doesn't pass: the page's scripts can
+ * read it. Markdown escapes a few characters an address may hold as they are.
+ */
+function leadsTo(addresses: readonly string[], href: unknown): boolean {
+  if (typeof href !== "string" || !URL.canParse(href, ownOrigin)) return false;
+  const url = new URL(href, ownOrigin);
+  return (
+    url.origin === ownOrigin ||
+    addresses.some(
+      (address) =>
+        address.replace(/[[\]\\^`{|}]/g, encodeURIComponent) === url.href,
+    )
+  );
+}
+
 function Link({ children, href, ...props }: ComponentProps<"a">) {
   const text = typeof children === "string" ? children : "";
   const shown = destination(href, text);
@@ -102,18 +119,32 @@ const components: Components = {
 /**
  * A model's reply as Markdown, with no highlighting: fenced code shows plain,
  * with its Copy button. Raw HTML in the reply is dropped, not rendered, and
- * react-markdown drops unsafe link URLs such as `javascript:`.
+ * react-markdown drops unsafe link URLs such as `javascript:`. With `linksTo`,
+ * only links to those addresses, or to WorkBot's own pages, stay links: any
+ * other shows as its text.
  */
 export function PlainMarkdown({
   text,
+  linksTo,
   rehypePlugins,
 }: {
   text: string;
+  linksTo?: readonly string[];
   rehypePlugins?: ComponentProps<typeof Markdown>["rehypePlugins"];
 }) {
   return (
     <div className="flex min-w-0 flex-col gap-3 text-sm leading-6 break-words">
-      <Markdown components={components} rehypePlugins={rehypePlugins} skipHtml>
+      <Markdown
+        components={components}
+        rehypePlugins={rehypePlugins}
+        allowElement={({ tagName, properties }) =>
+          tagName !== "a" ||
+          linksTo === undefined ||
+          leadsTo(linksTo, properties.href)
+        }
+        unwrapDisallowed
+        skipHtml
+      >
         {text}
       </Markdown>
     </div>

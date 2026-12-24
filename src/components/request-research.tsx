@@ -64,7 +64,14 @@ export function RequestResearch({
         )}
       </div>
 
-      {report && <ChatMarkdown text={linkDocuments(report.report)} />}
+      {report && (
+        // The model writes the report after reading the company's documents, so
+        // a link of its own could carry their words to whoever runs the site.
+        <ChatMarkdown
+          text={linkDocuments(report.report)}
+          linksTo={report.findings.map(({ source }) => source)}
+        />
+      )}
 
       <InvestigateForm action={investigateRequest.bind(null, request.id)} />
     </section>

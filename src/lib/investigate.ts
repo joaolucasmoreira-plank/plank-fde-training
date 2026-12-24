@@ -23,7 +23,13 @@ import { knowledgeTools } from "./knowledge-tools.ts";
 import { listDocuments, type DocumentListing } from "./knowledge.ts";
 import { findModel, requestCost, type Usage as CallUsage } from "./models.ts";
 import { tool, type Tool } from "./tool.ts";
-import { linksIn, readUrl, sameLink, webSearch } from "./tools.ts";
+import {
+  linksIn,
+  readUrl,
+  sameLink,
+  webSearch,
+  writtenLinks,
+} from "./tools.ts";
 import { withTrace } from "./tracing.ts";
 import { readPage, type SearchResult, type WebOptions } from "./web.ts";
 
@@ -44,6 +50,9 @@ export const pageInvestigationTime = 240_000;
 
 /** The most steps a browse_site run takes. */
 export const browseSteps = 8;
+
+/** The most links of a question that a run reads. */
+export const maxNamedPages = 10;
 
 /** The tool that ends an investigation. */
 export const reportTool = "write_report";
@@ -110,7 +119,7 @@ export type InvestigateOptions = {
    * browse_site only with one. Only the terminal passes it.
    */
   browser?: (start: string) => Promise<Browser>;
-  /** For tests only: the fetch browse_site's text fallback reads pages with. */
+  /** For tests only: the fetch the question's pages are read with. */
   fetch?: WebOptions["fetch"];
   /** Adds web_search when set: the configured key unless another is passed. */
   braveSearchApiKey?: string | null;
@@ -221,7 +230,7 @@ export async function investigate(
     // Without a search key or a link in the question, there is nothing on the
     // web the run may open.
     ...(braveSearchApiKey || named.size > 0
-      ? webTools(run, named, braveSearchApiKey, options)
+      ? webTools(run, question, named, braveSearchApiKey, options)
       : []),
     saveFinding(run),
     writeReport(run),
@@ -367,17 +376,38 @@ function saveFinding(run: Run): Tool {
  * type into a form and send it, starts only at links the question names: a
  * search result could be a page set up to ask for what the run has read.
  *
+ * The pages the question names are all read here, before the model's first
+ * answer, and read_url gives what was read. Were the model to open them itself,
+ * which ones it opened, and in what order, could spell out a document's words
+ * to a server the question names many links on.
+ *
  * What stays open: a page, or the question itself, could still talk the model
- * into leaking what it read, by which named links it opens and in what order,
- * in a search's words, or in browse_site's task, since that browser may go on
- * to any public address. See docs/architecture.md, "What delegation costs".
+ * into leaking what it read, in a search's words, by which results it opens, or
+ * in browse_site's task, since that browser may go on to any public address.
+ * See docs/architecture.md, "What delegation costs".
  */
 function webTools(
   run: Run,
+  question: string,
   named: ReadonlySet<string>,
   braveSearchApiKey: string | null | undefined,
   { browser, fetch }: Pick<InvestigateOptions, "browser" | "fetch">,
 ): Tool[] {
+  const pages = new Map<string, Promise<string>>();
+  let count = 0;
+  for (const forms of writtenLinks(question)) {
+    const links = forms
+      .flatMap((form) => sameLink(form) ?? [])
+      .filter((link) => !pages.has(link));
+    if (links.length === 0) continue;
+    if (++count > maxNamedPages) break;
+    for (const link of links) {
+      const page = readPage(link, { fetch });
+      // A page that fails says so when read_url asks for it, if it ever does.
+      page.catch(() => {});
+      pages.set(link, page);
+    }
+  }
   const found = new Set(named);
   const allowed = (url: string) => {
     const link = sameLink(url);
@@ -403,7 +433,12 @@ function webTools(
         "Reads a web page and returns its text, cut short when it's long. It reads only links the question names or web_search found in this run.",
       run: async (input, context) => {
         const link = allowed(input.url);
-        const page = await readUrl.run(input, context);
+        if (named.has(link) && !pages.has(link)) {
+          throw new Error(
+            `Only the first ${maxNamedPages} links the question names are read.`,
+          );
+        }
+        const page = await (pages.get(link) ?? readUrl.run(input, context));
         run.read.add(link);
         return page;
       },

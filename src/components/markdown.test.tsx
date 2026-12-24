@@ -56,6 +56,38 @@ describe.each([
     );
   });
 
+  it("links only to the addresses it's given and WorkBot's pages", () => {
+    const markup = renderToStaticMarkup(
+      <Component
+        text={[
+          "[cited](https://example.com/a)",
+          "[escaped](https://example.com/s?f[a]=x|y)",
+          "[fragment](https://example.com/a#secret)",
+          "[ours](/knowledge/it/vpn-access)",
+          "[made up](https://example.com/a?d=secret)",
+          "<https://evil.example/?d=secret>",
+          "[relative](//evil.example/secret)",
+          "[by name][ref]\n\n[ref]: https://evil.example/secret",
+        ].join(" ")}
+        linksTo={[
+          "https://example.com/a",
+          "https://example.com/s?f[a]=x|y",
+          "customer-refunds",
+        ]}
+      />,
+    );
+
+    expect([...markup.matchAll(/href="([^"]*)"/g)].map(([, to]) => to)).toEqual(
+      [
+        "https://example.com/a",
+        "https://example.com/s?f%5Ba%5D=x%7Cy",
+        "/knowledge/it/vpn-access",
+      ],
+    );
+    expect(markup).toContain("made up");
+    expect(markup).not.toContain('secret"');
+  });
+
   it("shows the host and the query of a link whose text hides them", () => {
     const markup = render("[the policy](https://evil.example/?q=secret)");
 

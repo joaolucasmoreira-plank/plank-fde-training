@@ -44,12 +44,15 @@ export const readUrl = tool({
  * written, then without it. A bracket the link opened itself, as in
  * https://en.wikipedia.org/wiki/Foo_(bar), always stays.
  */
-export function linksIn(text: string): string[] {
+export const linksIn = (text: string): string[] => writtenLinks(text).flat();
+
+/** linksIn's links, with the one or two forms of each kept together. */
+export function writtenLinks(text: string): string[][] {
   return (
     text.match(/https?:\/\/[^\s<>"`。、，；：！？（）「」『』【】]+/g) ?? []
   )
     .filter((link) => link.length <= maxLinkLength)
-    .flatMap((link) => {
+    .map((link) => {
       const trimmed = trimEnd(link);
       return trimmed === link ? [link] : [link, trimmed];
     });
