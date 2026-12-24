@@ -6,6 +6,7 @@ import { createRequest, deleteRequest } from "@/lib/requests/store";
 import {
   investigationQuestion,
   latestReport,
+  linkDocuments,
   reportIsCurrent,
   saveReport,
 } from "./reports";
@@ -140,5 +141,38 @@ describe("reportIsCurrent", () => {
     expect(
       reportIsCurrent({ question }, { ...request, details: "Box was wet." }),
     ).toBe(false);
+  });
+});
+
+describe("linkDocuments", () => {
+  const link = "[Customer refunds](/knowledge/policies/customer-refunds)";
+
+  it("links a cited document to its page by its title, whether by path or slug", () => {
+    expect(linkDocuments("Up to $200 [customer-refunds].")).toBe(
+      `Up to $200 [${link}].`,
+    );
+    expect(
+      linkDocuments("Yes [policies/customer-refunds#limits; it/vpn-access]."),
+    ).toBe(`Yes [${link}; [VPN access](/knowledge/it/vpn-access)].`);
+  });
+
+  it("links the findings and the sources, keeping the owner and date", () => {
+    const cited =
+      "policies/customer-refunds: Customer refunds (Support, updated 2026-06-30)";
+    const linked = `${link} (Support, updated 2026-06-30)`;
+    expect(
+      linkDocuments(
+        `Findings:\n- Up to $200. [${cited}]\n\nSources:\n- ${cited}`,
+      ),
+    ).toBe(`Findings:\n- Up to $200. [${linked}]\n\nSources:\n- ${linked}`);
+  });
+
+  it.each([
+    "The customer-refunds policy says so.",
+    "Open [https://evil.example/?d=customer-refunds].",
+    "See [the site](https://example.com/customer-refunds) [no-such-document].",
+    "Sources:\n- https://example.com/customer-refunds",
+  ])("leaves everything else as it is: %s", (text) => {
+    expect(linkDocuments(text)).toBe(text);
   });
 });

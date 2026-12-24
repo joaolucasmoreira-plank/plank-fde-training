@@ -1,6 +1,6 @@
 import { InvestigateForm } from "@/components/investigate-button";
 import { ChatMarkdown } from "@/components/markdown";
-import { reportIsCurrent, type Report } from "@/lib/reports";
+import { linkDocuments, reportIsCurrent, type Report } from "@/lib/reports";
 import { investigateRequest } from "@/lib/requests/actions";
 import type { WorkRequest } from "@/lib/requests/model";
 
@@ -64,7 +64,7 @@ export function RequestResearch({
         )}
       </div>
 
-      {report && <ChatMarkdown text={report.report} />}
+      {report && <ChatMarkdown text={linkDocuments(report.report)} />}
 
       <InvestigateForm action={investigateRequest.bind(null, request.id)} />
     </section>
