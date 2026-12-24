@@ -255,7 +255,7 @@ Both designs answered questions from `pnpm compare:retrieval`, once each, on the
 - **A request field** touches more files, 20, but once for every customer, with one deploy. It is the price of a typed column.
 - **The reply pipeline** costs 3.5 times the analyst per question, but only when an engineer types `/reply`: nothing in production. It is the next delegation to measure.
 - **The site** stays a second app: a public page with no database is a different thing. Folding it in would save 7 configuration files.
-- **The framework comparison** costs nothing to run. Its 6 packages stay until someone removes it.
+- **The framework comparison** costs nothing in production, and about 5 cents each time an engineer runs it. Its 6 packages stay until someone removes it.
 - **Inbox files in Postgres** cost at volume, not today.
 
 ## The code in detail
