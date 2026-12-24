@@ -1,5 +1,7 @@
 # Top-5 retrieval vs the research analyst
 
+**The agent has changed since.** WB-171 replaced the analyst and its specialist with one agent, so the Agent column grades the old design. The scores of both are in [`docs/architecture.md`](../docs/architecture.md#what-delegation-costs).
+
 The graded results of `pnpm compare:retrieval`, run on 2026-12-15 against the local index (241 chunks, all embedded with voyage-3.5), after WB-101 replaced the single investigation agent with the research analyst and its knowledge specialist. Both approaches ran on `claude-haiku-5-5`: the analyst and its specialist both use it here, with no web. The questions and the facts each answer must give are in `cli/retrieval.ts`.
 
 **The rule.** An answer is correct if it gives every expected fact and claims nothing the documents contradict. An answer that says the documents don't cover something they do cover counts as wrong.

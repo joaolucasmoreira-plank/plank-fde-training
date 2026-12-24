@@ -159,19 +159,14 @@ describe("another customer's file", () => {
       assistant: "Crumb",
     });
 
-    const { analystPrompt, knowledgePrompt } = await import("./investigate");
+    const { investigatePrompt } = await import("./investigate");
     const { researchPrompt } = await import("./research-agent");
     const { orchestratorPrompt, researcherPrompt, writerPrompt } =
       await import("./reply");
     const { extractionInstructions } = await import("./memory");
-    expect(analystPrompt).toContain("about Northwind, a bakery.");
+    expect(investigatePrompt).toContain("about Northwind, a bakery.");
     expect(researchPrompt).toContain("about Northwind, a bakery, in its");
-    for (const prompt of [
-      knowledgePrompt,
-      orchestratorPrompt,
-      researcherPrompt,
-      writerPrompt,
-    ]) {
+    for (const prompt of [orchestratorPrompt, researcherPrompt, writerPrompt]) {
       expect(prompt).toContain("Northwind");
     }
     expect(extractionInstructions([])).toContain("sent to Crumb");

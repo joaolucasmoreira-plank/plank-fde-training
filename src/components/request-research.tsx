@@ -53,7 +53,7 @@ export function RequestResearch({
               {report.dollars.toFixed(4)}
             </>
           ) : (
-            "No report yet. Investigate to have the research analyst look into this request in the knowledge base and on the web."
+            "No report yet. Investigate to have WorkBot look into this request in the knowledge base and on the web."
           )}
         </p>
         {report && !reportIsCurrent(report, request) && (

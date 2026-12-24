@@ -645,16 +645,14 @@ describe("investigateRequest", () => {
 
   /** What investigate gives back: a report with one finding, for $0.0234. */
   function investigation(text = "The report."): Investigation {
-    const usage = { inputTokens: 1, outputTokens: 1, dollars: 0, calls: 1 };
     return {
       text,
       stopped: "done",
       report: text,
       findings: [finding],
       log: [],
-      costs: { analyst: usage, knowledge: usage, web: usage },
-      total: { ...usage, dollars: 0.0234 },
-    } as Investigation;
+      usage: { inputTokens: 1, outputTokens: 1, dollars: 0.0234, calls: 1 },
+    };
   }
 
   it("investigates the title and details, saves the report, tracks its cost and refreshes the page", async () => {
@@ -665,7 +663,7 @@ describe("investigateRequest", () => {
 
     expect(investigate).toHaveBeenCalledWith(
       "Badge printer out of labels\n\nThe printer at reception reports a feed error.",
-      { analyst: { modelId: "research" }, specialist: { modelId: "read" } },
+      { modelId: "research" },
       {
         limits: { time: pageInvestigationTime },
         onSpend: expect.any(Function),
@@ -688,7 +686,7 @@ describe("investigateRequest", () => {
     expect(refresh).toHaveBeenCalledOnce();
   });
 
-  it("stops the analyst within the page's maxDuration", () => {
+  it("stops the investigation within the page's maxDuration", () => {
     expect(pageInvestigationTime).toBe(240_000);
   });
 
@@ -722,7 +720,7 @@ describe("investigateRequest", () => {
     error.mockRestore();
   });
 
-  it("keeps the previous report when the analyst stops before writing one, with the cost still tracked", async () => {
+  it("keeps the previous report when the run stops before writing one, with the cost still tracked", async () => {
     const request = await createRequest(valid);
     vi.mocked(investigate).mockResolvedValueOnce(investigation("Kept."));
     await investigateRequest(request.id);
@@ -754,7 +752,7 @@ describe("investigateRequest", () => {
     const request = await createRequest(valid);
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
     vi.mocked(investigate).mockImplementationOnce(
-      async (_question, _models, options) => {
+      async (_question, _model, options) => {
         options?.onSpend?.("claude-haiku-5-5", {
           model: "claude-haiku-5-5",
           inputTokens: 1_000_000,

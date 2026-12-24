@@ -131,7 +131,10 @@ Outside Postgres:
 - **Anthropic** gets what the models read: messages, memories, requests,
   documents and video frames. **Cohere** gets the voice line's recordings, and
   **Voyage** the knowledge base and what people search it for. An investigation
-  may also search and read public sites for what the request says.
+  may also search and read public sites for what the request says. It reads the
+  documents and those sites in one conversation, so a malicious page could try to
+  get a document's words out:
+  [what that leaves open](docs/architecture.md#what-delegation-costs).
 - **PostHog** gets a random visitor id and each request's id, team, priority and
   status, never its text or an email.
 

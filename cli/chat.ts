@@ -23,7 +23,6 @@ import { withTrace } from "../src/lib/tracing.ts";
 import {
   describeCall,
   FlagError,
-  investigationLine,
   logLine,
   parseFlags,
   printable,
@@ -159,10 +158,9 @@ async function research(question: string): Promise<void> {
   }
 }
 
-// Runs /investigate: each agent's words, tool calls, answers and finish
-// dimmed as they happen, then the report with its findings, and the run's
-// cost by agent and in all. The web specialist may browse a site the question
-// names in the installed Chrome, loaded only when it does. The chat goes on
+// Runs /investigate: its words, tool calls and finish dimmed as they happen,
+// then the report with its findings, and what it cost. It may browse a site
+// the question names in the installed Chrome, loaded only when it does. The chat goes on
 // whether it succeeds or fails.
 async function investigation(question: string): Promise<void> {
   process.stdout.write("\n");
@@ -181,7 +179,7 @@ async function investigation(question: string): Promise<void> {
     );
     // The report and findings can quote a web page.
     console.log(`\nworkbot> ${printable(result.text, { keepLines: true })}`);
-    console.log(dim(investigationLine(result)));
+    console.log(dim(`$${result.usage.dollars.toFixed(4)}`));
   } catch (error) {
     console.error(`\nError: ${printable((error as Error).message)}`);
   }

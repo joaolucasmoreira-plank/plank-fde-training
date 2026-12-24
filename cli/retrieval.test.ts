@@ -53,7 +53,7 @@ const call = (id: string, toolName: string, input: unknown): Part => ({
   input: JSON.stringify(input),
 });
 
-// The knowledge specialist's 4 steps: find, cat, save a finding, answer.
+// The agent's 4 steps: find, cat, save a finding, write the report.
 const agentSteps = [
   () => call("c1", "find", { query: "refunds" }),
   () => call("c2", "cat", { path: "policies/customer-refunds" }),
@@ -62,19 +62,12 @@ const agentSteps = [
       text: "Agents refund up to $200.",
       source: "customer-refunds",
     }),
-  (): Part => ({ type: "text", text: "Agents refund up to $200." }),
-];
-
-// The analyst's 2 steps: ask the knowledge specialist, write the report.
-const analystSteps = [
-  () => call("a1", "ask_knowledge_base", { request: "The refund limit?" }),
-  () => call("a2", "write_report", { report: "Up to $200." }),
+  () => call("c4", "write_report", { report: "Up to $200." }),
 ];
 
 /**
- * A model that answers the single call with text, and runs the analyst
- * through its 2 steps and the knowledge specialist through its 4, each told
- * by its tools, and the step by how many replies the prompt already holds.
+ * A model that answers the single call with text, and runs the agent, told by
+ * its tools, through its steps, each told by how many replies the prompt holds.
  */
 function fakeModel(steps = agentSteps) {
   return new MockLanguageModelV4({
@@ -85,8 +78,7 @@ function fakeModel(steps = agentSteps) {
       const step = prompt.filter(
         (message) => message.role === "assistant",
       ).length;
-      const analyst = tools.some(({ name }) => name === "ask_knowledge_base");
-      return reply((analyst ? analystSteps : steps)[step]());
+      return reply(steps[step]());
     },
   });
 }
@@ -128,10 +120,9 @@ describe("compareRetrieval", () => {
       retrievalQuestions.map(({ question }) => question),
     );
     expect(printed).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
-    // 1 call for top-5, and 2 for the analyst and 4 for its knowledge
-    // specialist, per question.
+    // 1 call for top-5 and 4 for the agent, per question.
     expect(model.doGenerateCalls.filter((c) => !isAgent(c))).toHaveLength(10);
-    expect(model.doGenerateCalls.filter(isAgent)).toHaveLength(60);
+    expect(model.doGenerateCalls.filter(isAgent)).toHaveLength(40);
 
     for (const { topFive, agent } of pairs) {
       expect(topFive.text).toBe("From the passages: up to $200.");
@@ -142,9 +133,9 @@ describe("compareRetrieval", () => {
       });
       expect(topFive.searches).toEqual({ vector: 1, words: 0 });
       expect(agent.text).toMatch(/^Up to \$200\./);
-      expect(agent.usage.inputTokens).toBe(600);
-      expect(agent.usage.outputTokens).toBe(120);
-      expect(agent.usage.dollars).toBeCloseTo(6 * callDollars, 12);
+      expect(agent.usage.inputTokens).toBe(400);
+      expect(agent.usage.outputTokens).toBe(80);
+      expect(agent.usage.dollars).toBeCloseTo(4 * callDollars, 12);
       expect(agent.searches).toEqual({ vector: 1, words: 0 });
     }
     expect(totals.topFive).toEqual({
@@ -153,26 +144,27 @@ describe("compareRetrieval", () => {
       dollars: expect.closeTo(10 * callDollars, 12),
     });
     expect(totals.agent).toEqual({
-      inputTokens: 6_000,
-      outputTokens: 1_200,
-      dollars: expect.closeTo(60 * callDollars, 12),
+      inputTokens: 4_000,
+      outputTokens: 800,
+      dollars: expect.closeTo(40 * callDollars, 12),
     });
   });
 
-  it("runs the analyst with the knowledge specialist only, and the specialist with the knowledge tools and no web", async () => {
+  it("runs the agent with the knowledge tools and no web", async () => {
     const model = fakeModel();
     await compareRetrieval(retrievalQuestions.slice(0, 1), { model, embedder });
 
     const names = model.doGenerateCalls
       .filter(isAgent)
       .map(({ tools }) => (tools ?? []).map(({ name }) => name));
-    expect(names[0]).toEqual(["ask_knowledge_base", "write_report"]);
-    expect(names[1]).toEqual(["find", "ls", "cat", "grep", "save_finding"]);
-    for (const tools of names) {
-      expect(tools).not.toContain("ask_web");
-      expect(tools).not.toContain("web_search");
-      expect(tools).not.toContain("read_url");
-    }
+    expect(names[0]).toEqual([
+      "find",
+      "ls",
+      "cat",
+      "grep",
+      "save_finding",
+      "write_report",
+    ]);
   });
 });
 

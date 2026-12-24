@@ -7,8 +7,6 @@ import { parseArgs } from "node:util";
 import type { Stopped } from "../src/lib/agent.ts";
 import {
   investigate,
-  type AgentName,
-  type InvestigateModels,
   type InvestigateOptions,
   type Investigation,
   type Entry,
@@ -158,7 +156,7 @@ export const help = `Commands:
   /system                     show the system prompt
   /system <text>              replace the system prompt
   /research <question>        answer from the policies and the web, citing each fact
-  /investigate <question>     run the research analyst and its specialists, ending with a sourced report and its cost
+  /investigate <question>     search the documents and the web, ending with a sourced report and its cost
   /reply <question>           draft a reply through the researcher, writer and safety editor
   /cost                       tokens and dollars so far
   /help                       this list
@@ -324,11 +322,10 @@ export function runResearch(
 export type InvestigationOutput = (entry: Entry) => void;
 
 /**
- * Investigates a question with the analyst on the research task's model and
- * the specialists on the read task's, whatever the session's own model,
- * counting each model call in the session's cost at its own model's price as
+ * Investigates a question on the research task's model, whatever the
+ * session's own model, counting each model call in the session's cost at its own model's price as
  * it answers, even when a later one fails. The report stays out of the
- * conversation. Tests pass models of their own.
+ * conversation. Tests pass a model of their own.
  */
 export function runInvestigation(
   question: string,
@@ -336,45 +333,36 @@ export function runInvestigation(
   output: InvestigationOutput,
   options: Partial<
     Pick<InvestigateOptions, "braveSearchApiKey" | "embedder" | "browser">
-  > & { models?: InvestigateModels } = {},
+  > & { model?: Parameters<typeof investigate>[1] } = {},
 ): Promise<Investigation> {
-  const { models, ...rest } = options;
-  return investigate(
-    question,
-    models ?? {
-      analyst: modelFor("research"),
-      specialist: modelFor("read"),
+  const { model, ...rest } = options;
+  return investigate(question, model ?? modelFor("research"), {
+    ...rest,
+    on: output,
+    onSpend: (id, usage) => {
+      const answered = findModel(id);
+      // The agent loop checks the model has a price before it starts.
+      if (answered === undefined) return;
+      const onGoogle = googleModels.some((google) => google.id === id);
+      session.record(answered, usage, onGoogle ? "Google" : anthropic().name);
     },
-    {
-      ...rest,
-      on: output,
-      onSpend: (id, usage) => {
-        const model = findModel(id);
-        // investigate checks both models have a price before it starts.
-        if (model === undefined) return;
-        const onGoogle = googleModels.some((google) => google.id === id);
-        session.record(model, usage, onGoogle ? "Google" : anthropic().name);
-      },
-    },
-  );
+  });
 }
 
 const marks = { thought: "·", tool: "⚙", done: "✓" };
 
-/** Why an agent stopped, when it wasn't by finishing. */
-const stops: Partial<Record<Stopped | "failed", string>> = {
+/** Why a run stopped, when it wasn't by finishing. */
+const stops: Partial<Record<Stopped, string>> = {
   cut: "cut off at its length limit, ",
   steps: "stopped at its step limit, ",
   dollars: "stopped at its dollar limit, ",
   time: "stopped at its time limit, ",
-  failed: "failed, ",
 };
 
 const two = (n: number) => String(n).padStart(2, "0");
 
 /**
- * One log entry as the chat shows it, on one line: the local clock, the agent,
- * then what it thought, called or finished with.
+ * One log entry as the chat shows it, on one line: the local clock, then what it thought, called or finished with.
  */
 export function logLine(entry: Entry): string {
   const at = new Date(entry.at);
@@ -393,17 +381,7 @@ export function logLine(entry: Entry): string {
     case "done":
       body = `${stops[entry.outcome] ?? ""}${entry.steps} ${entry.steps === 1 ? "step" : "steps"}, $${entry.dollars.toFixed(4)}`;
   }
-  return `${clock} ${entry.agent} ${marks[entry.kind]} ${body}`;
-}
-
-const agents: readonly AgentName[] = ["analyst", "knowledge", "web"];
-
-/** An investigation's cost by agent and in all, said after its report. */
-export function investigationLine({ costs, total }: Investigation): string {
-  return [
-    ...agents.map((agent) => `${agent} $${costs[agent].dollars.toFixed(4)}`),
-    `$${total.dollars.toFixed(4)} in all`,
-  ].join(" · ");
+  return `${clock} ${marks[entry.kind]} ${body}`;
 }
 
 /**

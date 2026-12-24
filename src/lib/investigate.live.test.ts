@@ -1,49 +1,35 @@
-// Calls the real Anthropic API: run with `pnpm test:live`, never `pnpm test`.
+// Calls the real Anthropic API and reads a public page: run with
+// `pnpm test:live`, never `pnpm test`.
 import { expect, it } from "vitest";
 
-import { investigate, type Entry } from "./investigate";
+import { investigate } from "./investigate";
 import { modelOf } from "./routing";
 
-/** One line for each log entry. */
-function line(entry: Entry): string {
-  switch (entry.kind) {
-    case "tool":
-      return `${entry.agent}: ${entry.name} ${JSON.stringify(entry.input)}${entry.failed ? " failed" : ""}`;
-    case "done":
-      return `${entry.agent}: done (${entry.outcome}) after ${entry.steps} steps, $${entry.dollars.toFixed(4)}`;
-    default:
-      return `${entry.agent}: ${entry.text}`;
-  }
-}
-
-it("investigates the refund limit, the analyst on Sonnet and the knowledge specialist on Haiku, ending with a report sourced to the refunds policy", async () => {
-  const lines: string[] = [];
-
-  const result = await investigate(
-    "Can a support agent approve a $250 refund alone?",
+it("reads the vendor onboarding policy and a public store page on the small model, and reports from both", async () => {
+  // A practice store made for this kind of test.
+  const store = "https://books.toscrape.com/";
+  const { stopped, report, findings, log, text, usage } = await investigate(
+    `We want to buy books from ${store}, a new vendor for us. What does "A Light in the Attic" cost there, and which checks does a new vendor go through before we sign or pay?`,
+    modelOf("anthropic/small"),
     {
-      analyst: modelOf("anthropic/large"),
-      specialist: modelOf("anthropic/small"),
-    },
-    {
-      // The policies alone, so each run costs about the same and doesn't
-      // depend on what the web says today.
       braveSearchApiKey: null,
-      limits: { steps: 10, dollars: 0.3, time: 240_000 },
-      on: (entry) => lines.push(line(entry)),
+      embedder: undefined,
+      limits: { dollars: 0.3, time: 150_000 },
     },
   );
 
+  const calls = log.flatMap((entry) =>
+    entry.kind === "tool" ? [entry.name] : [],
+  );
   console.log(
-    `${lines.join("\n")}\n\n${result.text}\n\n${(["analyst", "knowledge", "web"] as const).map((agent) => `${agent}: ${result.costs[agent].calls} calls, $${result.costs[agent].dollars.toFixed(6)}`).join("\n")}\ntotal: $${result.total.dollars.toFixed(6)}`,
+    `${calls.join(", ")}\n\n${text}\n\n${usage.calls} calls, $${usage.dollars.toFixed(6)}`,
   );
 
-  expect(result.stopped).toBe("done");
-  expect(result.report).toContain("$200");
-  expect(result.findings.map(({ source }) => source)).toContain(
-    "customer-refunds",
-  );
-  expect(result.costs.analyst.calls).toBeGreaterThan(0);
-  expect(result.costs.knowledge.calls).toBeGreaterThan(0);
-  expect(result.costs.web.calls).toBe(0);
+  expect(stopped).toBe("done");
+  expect(report).toContain("51.77");
+  expect(report).toMatch(/tax number|bank details/i);
+  const sources = findings.map(({ source }) => source);
+  expect(sources).toContain("vendor-onboarding");
+  expect(sources).toContain(store);
+  expect(usage.dollars).toBeLessThan(0.3);
 });

@@ -18,7 +18,7 @@ const reportSchema = z.object({
   question: z.string(),
   /** The report as Markdown, its findings and sources included. */
   report: z.string(),
-  /** Each finding the specialists saved: its text and its source. */
+  /** Each finding the investigation saved: its text and its source. */
   findings: z.array(findingSchema),
   /** What the investigation cost. */
   dollars: z.number(),
@@ -31,7 +31,7 @@ const reportSchema = z.object({
 const columns = `id, request_id as "requestId", question, report, findings, dollars,
   to_char(created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as "createdAt"`;
 
-/** What the analyst is asked about a request: its title, then its details. */
+/** What is investigated about a request: its title, then its details. */
 export function investigationQuestion({
   title,
   details,
