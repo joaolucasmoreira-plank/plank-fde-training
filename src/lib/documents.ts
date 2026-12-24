@@ -3,6 +3,7 @@ import "server-only";
 import { connection } from "next/server";
 import { z } from "zod";
 
+import { customer } from "@/lib/customer";
 import { query } from "@/lib/db";
 import {
   Email,
@@ -131,7 +132,7 @@ function describe(record: DocumentRecord): {
             ),
           ),
         ],
-        team: "finance",
+        team: customer.filing.invoice,
         priority: "normal",
       };
     }
@@ -144,9 +145,11 @@ function describe(record: DocumentRecord): {
           bullets(actions),
         ],
         team:
-          intent === "complaint" || intent === "question"
-            ? "support"
-            : "operations",
+          intent === "complaint"
+            ? customer.filing.complaintEmail
+            : intent === "question"
+              ? customer.filing.questionEmail
+              : customer.filing.otherEmail,
         priority: urgency,
       };
     }
@@ -155,7 +158,7 @@ function describe(record: DocumentRecord): {
       return {
         title: subject ?? (from ? `Letter from ${from}` : "Letter"),
         details: [summary, bullets(requested)],
-        team: "operations",
+        team: customer.filing.letter,
         priority: "normal",
       };
     }
@@ -183,7 +186,7 @@ function describe(record: DocumentRecord): {
             .join(" "),
           bullets(requirements),
         ],
-        team: "operations",
+        team: customer.filing.job,
         priority: "normal",
       };
     }
@@ -198,10 +201,10 @@ const articles: Record<Kind, string> = {
 };
 
 /**
- * The request a document files: invoices go to finance; complaint and
- * question emails to support, with the email's urgency as the priority;
- * everything else to operations at normal priority. The title and details
- * are cut to fit the request's limits, and are never empty.
+ * The request a document files, for the team `filing` in
+ * content/customer.json gives its kind, with an email's urgency as the
+ * priority and normal otherwise. The title and details are cut to fit the
+ * request's limits, and are never empty.
  */
 export function toRequest(record: DocumentRecord): {
   title: string;

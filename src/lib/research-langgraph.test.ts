@@ -337,7 +337,7 @@ describe("researchOnLangGraph", () => {
       Array(4).fill({
         tenant: "terminal",
         name: "research-langgraph",
-        prompt: "workbot/research-langgraph@1",
+        prompt: "workbot/research-langgraph@2",
       }),
     );
   });

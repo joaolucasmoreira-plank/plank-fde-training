@@ -180,7 +180,7 @@ describe("POST /api/voice", () => {
     expect(response.status).toBe(201);
     const body = PostVoiceResponse.parse(await response.json());
     expect(body.say).toBe(
-      `Thanks, I'll get that sorted. It's with the operations team as "${triaged.title}".`,
+      `Thanks, I'll get that sorted. It's with the Operations team as "${triaged.title}".`,
     );
     expect(body.request).toMatchObject({ ...triaged, status: "open" });
     expect(await listRequests()).toHaveLength(1);

@@ -64,7 +64,7 @@ export type ClaudeResult = ResearchResult & {
  */
 export function researchOnClaude(question: string): Promise<ClaudeResult> {
   return withTrace(
-    { name: "research-claude", prompt: "workbot/research-claude@1" },
+    { name: "research-claude", prompt: "workbot/research-claude@2" },
     () => run(question),
   );
 }

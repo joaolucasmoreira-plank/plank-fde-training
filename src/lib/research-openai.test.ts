@@ -203,7 +203,7 @@ describe("researchOnOpenAI", () => {
     expect(rows).toEqual(
       Array(4).fill({
         tenant: "terminal",
-        prompt: "workbot/research-openai@1",
+        prompt: "workbot/research-openai@2",
         input: 1_000,
         output: 50,
       }),

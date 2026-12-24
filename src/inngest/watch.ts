@@ -1,6 +1,7 @@
 import { cron } from "inngest";
 
 import { config } from "@/lib/config";
+import { customer } from "@/lib/customer";
 import { notify } from "@/lib/notify";
 import { traceTotals } from "@/lib/tracing";
 
@@ -10,7 +11,7 @@ import { inngest } from "./client";
 const minCalls = 10;
 
 /**
- * The hourly check on the model calls: it tells the operations team when more
+ * The hourly check on the model calls: it tells the customer's alert team when more
  * than 10% of the last hour's calls failed, and when the last 24 hours cost
  * more than `ALERT_DAILY_DOLLARS`. Each message's key holds the UTC hour or
  * day the run found it, so however often it runs, the team gets at most one
@@ -37,7 +38,7 @@ export const watch = inngest.createFunction(
     if (failing) {
       await step.run("alert-failures", () =>
         notify(
-          "team:operations",
+          `team:${customer.alertTeam}`,
           `${found.errors} of the last hour's ${found.calls} model calls failed.`,
           "/admin/traces",
           `watch:failures:${found.hour}`,
@@ -55,7 +56,7 @@ export const watch = inngest.createFunction(
       });
       await step.run("alert-spend", () =>
         notify(
-          "team:operations",
+          `team:${customer.alertTeam}`,
           `Model calls cost ${spent} in the last 24 hours, over the limit of $${config.alertDailyDollars}.`,
           "/admin/traces",
           `watch:spend:${found.day}`,

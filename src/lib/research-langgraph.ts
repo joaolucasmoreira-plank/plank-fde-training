@@ -132,7 +132,7 @@ async function ask(
   toolChoice: ToolChoice<typeof offered>,
 ) {
   const reply = await withTrace(
-    { name: "research-langgraph", prompt: "workbot/research-langgraph@1" },
+    { name: "research-langgraph", prompt: "workbot/research-langgraph@2" },
     () =>
       generateText({
         model,

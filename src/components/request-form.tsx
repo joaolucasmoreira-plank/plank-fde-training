@@ -20,7 +20,7 @@ import {
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { submitRequest, type SubmitRequestState } from "@/lib/requests/actions";
-import { priorities, teams } from "@/lib/requests/options";
+import { defaultTeam, priorities, teams } from "@/lib/requests/options";
 
 const emptyState: SubmitRequestState = {};
 
@@ -73,7 +73,7 @@ export function RequestForm({
 }) {
   const [state, formAction, pending] = useActionState(action, initialState);
   const { errors = {}, values = {}, formError } = state;
-  const team = pick(teams, values.team, "operations");
+  const team = pick(teams, values.team, defaultTeam);
   const priority = pick(priorities, values.priority, "normal");
 
   type Field = keyof NonNullable<SubmitRequestState["errors"]>;

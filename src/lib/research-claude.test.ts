@@ -290,7 +290,7 @@ it("saves every model call in traces, with its tokens and dollars", async () => 
   for (const row of rows) {
     expect(row).toMatchObject({
       tenant: "terminal",
-      prompt: "workbot/research-claude@1",
+      prompt: "workbot/research-claude@2",
       input: 500,
       output: 50,
       cached: 400,

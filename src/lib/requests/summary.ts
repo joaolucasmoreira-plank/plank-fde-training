@@ -29,10 +29,10 @@ const summaryRow = z.object({
 export type RequestSummary = {
   total: number;
   byStatus: Record<(typeof statuses)[number], number>;
-  byTeam: Record<(typeof teams)[number], number>;
+  byTeam: Record<string, number>;
   byPriority: Record<(typeof priorities)[number], number>;
   /** Like `byTeam` and `byPriority`, but only requests whose status is `open`. */
-  openByTeam: Record<(typeof teams)[number], number>;
+  openByTeam: Record<string, number>;
   openByPriority: Record<(typeof priorities)[number], number>;
   latest: z.infer<typeof latestSchema>[];
 };

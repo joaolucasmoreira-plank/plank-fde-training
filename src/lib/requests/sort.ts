@@ -1,5 +1,5 @@
 import { filterParams, type Filters } from "./filter";
-import { priorities, statuses } from "./options";
+import { priorities, statuses, teamLabels } from "./options";
 import type { WorkRequest } from "./model";
 
 export const sortKeys = ["title", "team", "priority", "status"] as const;
@@ -25,7 +25,7 @@ const text = new Intl.Collator("en", { sensitivity: "base", numeric: true })
 /** Ascending order for each column. Priority and status go by rank. */
 const compare: Record<SortKey, (a: WorkRequest, b: WorkRequest) => number> = {
   title: (a, b) => text(a.title, b.title),
-  team: (a, b) => text(a.team, b.team),
+  team: (a, b) => text(teamLabels[a.team], teamLabels[b.team]),
   priority: (a, b) =>
     priorities.indexOf(a.priority) - priorities.indexOf(b.priority),
   status: (a, b) => statuses.indexOf(a.status) - statuses.indexOf(b.status),

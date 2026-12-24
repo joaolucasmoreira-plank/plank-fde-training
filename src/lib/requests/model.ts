@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { customer } from "../customer.ts";
 import { priorities, statuses, teams } from "./options.ts";
 
 export { priorities, statuses, teams };
@@ -25,7 +26,9 @@ export const requestInputSchema = z.object({
     .min(1, "Describe what you need.")
     .max(2000, "Keep the details to 2,000 characters or fewer.")
     .refine(...noNullCharacter),
-  team: z.enum(teams, { error: "Choose a team." }).default("operations"),
+  team: z
+    .enum(teams, { error: "Choose a team." })
+    .default(customer.defaultTeam),
   priority: z
     .enum(priorities, { error: "Choose a priority." })
     .default("normal"),

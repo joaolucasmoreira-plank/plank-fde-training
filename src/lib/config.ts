@@ -157,7 +157,7 @@ function readChatContextBudget(): number {
 }
 
 // ALERT_DAILY_DOLLARS is how much the model calls of 24 hours may cost before
-// src/inngest/watch.ts alerts the operations team. Unset, it's $5. A value
+// src/inngest/watch.ts alerts the customer's alert team. Unset, it's $5. A value
 // that isn't a positive number stops the app at startup.
 function readAlertDailyDollars(): number {
   const value = process.env.ALERT_DAILY_DOLLARS;

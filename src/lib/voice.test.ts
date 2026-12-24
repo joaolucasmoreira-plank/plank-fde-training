@@ -85,7 +85,7 @@ describe("voiceTurn", () => {
     const [filed] = await listRequests();
     expect(second).toEqual({
       ok: true,
-      say: `Thanks, I'll get that restocked for you. It's with the operations team as "${triaged.title}".`,
+      say: `Thanks, I'll get that restocked for you. It's with the Operations team as "${triaged.title}".`,
       request: filed,
     });
     expect(filed).toMatchObject({ ...triaged, status: "open" });
@@ -108,7 +108,7 @@ describe("voiceTurn", () => {
 
     expect(result).toMatchObject({
       ok: true,
-      say: `Thanks, that's everything I need. It's with the operations team as "${triaged.title}".`,
+      say: `Thanks, that's everything I need. It's with the Operations team as "${triaged.title}".`,
     });
     expect(model.doGenerateCalls).toHaveLength(1);
     expect(await listRequests()).toHaveLength(1);
@@ -116,7 +116,7 @@ describe("voiceTurn", () => {
 
   it.each([
     ["it", "the IT team"],
-    ["finance", "the finance team"],
+    ["finance", "the Finance team"],
   ] as const)(
     "names the %s team as %s in its last line",
     async (team, name) => {

@@ -1,11 +1,15 @@
 import { kinds } from "./document-model.ts";
 import { inboxStatuses } from "./inbox-options.ts";
-import { priorities, statuses, teams } from "./requests/options.ts";
+import { customer } from "./customer.ts";
+import { priorities, statuses } from "./requests/options.ts";
 
 // The database schema, run in order every time the database opens. Each
 // statement must be idempotent: safe to run again on a database that already
 // has it. To change a table later, add a new statement (such as
 // `alter table ... add column if not exists ...`) instead of editing one here.
+
+// From the checked file, not options.ts: these go into the SQL as they are.
+const teams = customer.teams.map(({ id }) => id);
 
 const oneOf = (values: readonly string[]) =>
   values.map((value) => `'${value}'`).join(", ");
@@ -125,16 +129,18 @@ export const schema: readonly string[] = [
   )`,
   `create index if not exists recordings_request_id_created_at_idx
     on recordings (request_id, created_at, seq)`,
-  // The support team (WB-112). A database made before it keeps the team check
-  // it was created with, so the check is replaced, once, when it doesn't
-  // allow support yet.
+  // A database keeps the team check it was created with, so the check is
+  // replaced when it lacks a team content/customer.json has. Don't remove
+  // or rename a team that still has requests: they no longer fit the request
+  // schema, so pages fail to read them, and the next check that's added
+  // refuses them, so the database doesn't open.
   `do $$
   begin
     if not exists (
       select from pg_constraint
       where conrelid = 'requests'::regclass
         and conname = 'requests_team_check'
-        and pg_get_constraintdef(oid) like '%''support''%'
+        and pg_get_constraintdef(oid) like all (array[${teams.map((id) => `'%''${id}''%'`).join(", ")}])
     ) then
       alter table requests drop constraint if exists requests_team_check;
       alter table requests add constraint requests_team_check

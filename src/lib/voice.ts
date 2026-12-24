@@ -9,6 +9,8 @@ import {
 } from "ai";
 import { z } from "zod";
 
+import { customer } from "./customer.ts";
+import { teamLabels } from "./requests/options.ts";
 import { reasonOf } from "./db.ts";
 import { intake } from "./intake.ts";
 import type { WorkRequest } from "./requests/model.ts";
@@ -32,7 +34,7 @@ export const Line = z.object({
     .min(1)
     .max(maxLineLength)
     .describe(
-      `What WorkBot says next, out loud: one or two short spoken sentences, under ${maxLineLength} characters, with no lists, no markdown and no emoji.`,
+      `What ${customer.assistant} says next, out loud: one or two short spoken sentences, under ${maxLineLength} characters, with no lists, no markdown and no emoji.`,
     ),
   done: z
     .boolean()
@@ -43,7 +45,7 @@ export const Line = z.object({
 export type Line = z.infer<typeof Line>;
 
 const instructions = [
-  "You are WorkBot, answering a phone line where people in the company report problems so they can be filed as requests for the right team.",
+  `You are ${customer.assistant}, answering a phone line where people at ${customer.company.name} report problems so they can be filed as requests for the right team.`,
   "Find out what happened, where, who it affects and how urgent it is. Ask about what's missing, one short question at a time, and never ask what the caller already said.",
   `Ask at most ${maxQuestions} questions in the whole call. As soon as you know enough, or after ${maxQuestions} questions, set done to true.`,
   "You are speaking, not writing: plain, warm sentences, with no lists, headings, markdown or emoji.",
@@ -116,7 +118,7 @@ export async function voiceTurn(
   const { team, title } = filed.request;
   return {
     ok: true,
-    say: `${say} It's with the ${team === "it" ? "IT" : team} team as "${title}".`,
+    say: `${say} It's with the ${teamLabels[team]} team as "${title}".`,
     request: filed.request,
   };
 }
@@ -129,7 +131,7 @@ async function nextLine(
   const timeout = AbortSignal.timeout(lineTimeoutMs);
   try {
     const { output } = await withTrace(
-      { name: "voice", prompt: "workbot/voice@1" },
+      { name: "voice", prompt: "workbot/voice@2" },
       () =>
         generateText({
           model,
