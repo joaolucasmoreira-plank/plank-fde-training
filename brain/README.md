@@ -10,6 +10,7 @@ The brain is not the [knowledge base](../content/knowledge/AGENTS.md). That hold
 | --------------------------------------------------- | ---------------------------------------------------------- | ---------- |
 | [WorkBot](product/workbot.md)                       | Each surface, who uses it, and what WorkBot does not do    | 2026-12-21 |
 | [Decisions](architecture/decisions.md)              | What we decided, why, and what reversing it would take     | 2026-12-23 |
+| [Principles](architecture/principles.md)            | The 7 rules and 4 questions to check a new design against  | 2026-12-24 |
 | [Fieldstone Supply](customers/fieldstone-supply.md) | The customer's teams, documents, requests and our promises | 2026-12-21 |
 | [Writing style](style/writing.md)                   | How we write for people, in the app and in the repo        | 2026-12-21 |
 | [Code style](style/code.md)                         | How we write code, and where each rule lives               | 2026-12-21 |
