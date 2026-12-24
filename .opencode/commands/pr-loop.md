@@ -11,13 +11,13 @@ The user approves every commit, push and pull request, and merges every PR. Neve
 ## 1. Pick the Linear ticket
 
 1. If the argument is a ticket ID (`WB-5`), read it with the Linear MCP server: `get_issue` for the title, description, acceptance criteria, attachments and links, and `list_comments` for the discussion. If the argument is a description, search for a matching ticket with `list_issues`. If none exists, work from the description and say there is no ticket.
-2. Run `git status --porcelain`. If it prints anything, stop and ask the user what to do with those changes, unless they already said to bring them into this PR.
+2. Run `git status --porcelain`. If it prints anything, stop and ask the user what to do with those changes, unless they already said to bring them into this PR. The one exception is `docs/explain-like-five.md`, the last ticket's entry from step 8: carry it onto the new branch, commit it with this ticket's change, and say so in the PR's Plan.
 3. Run `git switch main && git pull`.
 4. Name the branch in snake_case after the change, the way this repo does (`health_endpoint`, `site_header`, `format_hook`). Run `git switch -c <name>`, and tell the user the name.
 5. Move the ticket to **In Progress** in Linear.
 6. If the ticket is in the **Bug fixing** or **Backlog** milestone, move it to the current day's milestone with `save_issue`, so each day's milestone shows everything shipped that day. The current day is the "Day N" milestone in project "FDE Course" (`list_milestones`) with the latest target date; when several share it, as when two course days fall on one date, take the lowest-numbered of them. If the user named a different day, use that one. Tell the user which milestone the ticket moved from and to. A ticket already in a Day milestone stays where it is.
 
-Without a ticket, skip every Linear action in this loop: the In Progress move, the milestone move, the spec in Agent notes, the ticket ID in the PR and the Done move. Work from the description, and use it as the source of the acceptance criteria in the spec.
+Without a ticket, skip every Linear action in this loop: the In Progress move, the milestone move, the spec in Agent notes, the ticket ID in the PR, the Done move and the ticket's entry in `docs/explain-like-five.md`. Work from the description, and use it as the source of the acceptance criteria in the spec.
 
 ## 2. Read the design
 
@@ -106,3 +106,4 @@ Merging to `main` deploys to production on Vercel. When the user says the PR is 
 2. Wait for the production deploy: the merge commit's `Vercel` status turns `success` in `gh api repos/<owner>/<repo>/commits/$(git rev-parse HEAD)/status --jq '.statuses[] | select(.context == "Vercel") | .state'`. Check every 15 seconds, for up to 5 minutes. (`/api/health` names the commit only to a signed-in person, so it can't tell from outside.)
 3. Check each acceptance criterion on production, where it can be checked from outside.
 4. If the deploy is live and every criterion passes, move the ticket to **Done** in Linear and tell the user. Otherwise leave it **In Progress**, and tell the user what failed: a deploy that didn't show up within 5 minutes, or the criteria that failed.
+5. Once the ticket is **Done**, run `/explainlikeiam5 WB-<n>` to write its entry in `docs/explain-like-five.md`, and show the entry to the user. Leave the file uncommitted: it ships in the next ticket's PR.
