@@ -10,16 +10,25 @@ flowchart LR
     Web["Web app<br/>chat, voice, requests, admin"]
     API["API<br/>/api/*"]
     CLI["Terminal<br/>pnpm chat and tools"]
+    Site["Public site<br/>site/, one static page"]
+    Agents["Coding CLIs<br/>Claude Code, Codex, OpenCode"]
   end
 
-  App["WorkBot app<br/>Next.js on Vercel"]
-  Engine["Workflow engine<br/>Inngest"]
-  DB[("Postgres + pgvector<br/>Neon")]
+  subgraph App["WorkBot app: Next.js on Vercel"]
+    Routes["Pages, Server Actions<br/>and route handlers"]
+    Config["Configuration<br/>routing table, prompt versions,<br/>content/knowledge"]
+    Lib["src/lib<br/>agents, tools, extraction,<br/>queries, tracing"]
+    Steps["/api/inngest<br/>workflow steps"]
+  end
+
+  Engine["Workflow engine and queue<br/>Inngest: document-approval,<br/>reminders, watch"]
+  DB[("Postgres + pgvector<br/>Neon: 13 tables")]
+  MCP["MCP servers<br/>database, posthog"]
 
   subgraph Models["Models"]
     Claude["Claude Haiku and Sonnet<br/>Anthropic API"]
     Gemini["Gemini Flash-Lite and Flash<br/>Gemini API"]
-    Qwen["Qwen on Ollama<br/>local"]
+    Qwen["Qwen on Ollama"]
   end
 
   subgraph Outside["Outside services"]
@@ -27,30 +36,41 @@ flowchart LR
     Voyage["Voyage<br/>embeddings"]
     Cohere["Cohere<br/>transcription"]
     PostHog["PostHog<br/>analytics"]
+    GitHub["GitHub<br/>nightly eval runs"]
     Pages["Public web pages"]
   end
 
-  Web --> App
-  API --> App
-  App -- "sends events" --> Engine
-  Engine -- "runs steps at /api/inngest" --> App
-  App --> DB
-  App --> Claude
-  App -. "when Claude is down,<br/>or ROUTES says so" .-> Gemini
-  App --> Auth
-  App --> Voyage
-  App --> Cohere
-  App --> PostHog
-  App --> Pages
-  CLI --> DB
-  CLI --> Claude
-  CLI -.-> Gemini
+  Web --> Routes
+  API --> Routes
+  Routes --> Lib
+  Config --> Lib
+  Routes -- "sends events" --> Engine
+  Engine -- "runs steps" --> Steps
+  Steps --> Lib
+  Lib --> DB
+  Lib --> Claude
+  Lib -. "when Claude is down,<br/>or ROUTES says so" .-> Gemini
+  Lib --> Auth
+  Lib --> Voyage
+  Lib --> Cohere
+  Lib --> PostHog
+  Lib --> GitHub
+  Lib --> Pages
+  CLI -- "runs the same modules" --> Lib
   CLI -.-> Qwen
-  CLI --> Voyage
-  CLI --> Pages
+  Agents --> MCP
+  MCP -- "read-only" --> DB
+  MCP --> PostHog
+
+  classDef local stroke-dasharray: 5 5
+  classDef unshipped stroke-dasharray: 2 4,stroke-width:3px
+  class CLI,Agents,MCP,Qwen local
+  class Site unshipped
 ```
 
-The terminal runs the same modules as the app, on the engineer's machine. Qwen and the browser agent run only there.
+- **Solid border:** deployed, or a service the deployed app calls.
+- **Dashed border:** only on an engineer's machine. The terminal runs the same modules as the app, and so do the browser agent and the framework comparison, which only it starts.
+- **Thick dotted border:** built and checked in CI, but not deployed. That is the public site, which shares nothing with the app, so no arrow reaches it.
 
 ## Agents
 
@@ -168,9 +188,79 @@ A document sent through the new-request page or `POST /api/documents` skips the 
 - **Response cache:** answer a repeated question without paying again. Only the prompt and tool definitions are cached today.
 - **Server-side transcripts:** keep conversations across devices, and let a bad answer be looked into.
 
+## Audit
+
+What each principle of Day 26 costs WorkBot, counted on 2026-12-24 at commit `5ab049c`. Files are source files, without tests; tests are named apart.
+
+| Principle                                                    | What WorkBot does                                                                                                                                                | Files                                                                              | Deploys                                                         | Failure modes                                                                                                                                                                             |
+| ------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- | --------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **One deployable, with modules**                             | One Next.js app, and a second one, `site/`, that isn't deployed. Workflow steps run in the app, called by Inngest                                                | The site's page is 47 lines, with [11 files around it](#the-counts)                | 1. The site would be a second                                   | Inngest down: inbox uploads are refused. The site: none, since nobody can open it                                                                                                         |
+| **Postgres with JSONB, no document database**                | One Postgres, 13 tables. 9 JSONB columns hold what a model shapes: records, findings, scenes                                                                     | Nothing extra                                                                      | Nothing extra                                                   | Postgres down stops requests and chat: there is no fallback                                                                                                                               |
+| **Tools to find and read, no retrieval pipeline by default** | Models use `find`, `ls`, `cat` and `grep`. Embeddings serve only `find`                                                                                          | 1, `embeddings.ts` (189 lines)                                                     | 1 step by hand: `pnpm knowledge:index` after a document changes | A forgotten step leaves `find` on old text. Voyage down: search matches words                                                                                                             |
+| **Thin routes, plain functions, typed queries**              | Routes and actions call functions in `src/lib`, which hold their own SQL. No controller, service or repository classes                                           | Nothing: no layer to pass through. A typed column has [its own price](#the-counts) | Nothing                                                         | Nothing                                                                                                                                                                                   |
+| **One agent, and a second only when an eval shows it helps** | 2 designs delegate, and neither has an eval of it on the models it runs on: the research analyst (2 specialists) and the terminal's reply pipeline (3 subagents) | 3: `investigate.ts` (867 lines), `reply.ts` and `reply-hooks.ts` (820)             | Nothing                                                         | A specialist can stop at its own limit and leave the analyst short. [Dollars and seconds](#what-delegation-costs) are below                                                               |
+| **Configuration for what varies by customer**                | Models, prompt versions and documents are configuration. Teams, filing rules and knowledge sections are code                                                     | [16 for a new customer](#the-counts)                                               | 1 more for each customer, from its own copy of the code         | With every team renamed, the compiler names 4 of the other files, and 1 when a team is only added. The alerts, the filing rules in prompts and the chat's list of teams go wrong silently |
+| **Boring technology**                                        | Postgres, a hosted queue and serverless functions. Inbox files are bytes in Postgres, not in object storage; other uploads aren't kept                           | 6 for the finished framework comparison (1,589 lines, 6 packages)                  | Nothing: it never runs in the app                               | Nothing in production                                                                                                                                                                     |
+
+### The counts
+
+**A new customer: 16 files**, the ones that hold its teams, what is filed to each, or its knowledge base's layout.
+
+- **Teams:** `src/lib/requests/options.ts`, `src/lib/requests/model.ts` (the default), `src/lib/schema.ts` (a repair that expects a support team), `src/components/request-tags.tsx`, `src/components/request-form.tsx`, `src/components/generator.tsx`, `src/lib/voice.ts`, `src/lib/system-prompt.ts`
+- **What goes to each team:** `src/lib/intake.ts`, `src/lib/documents.ts`, `src/inngest/watch.ts`
+- **Knowledge base:** `src/lib/knowledge.ts`, `src/lib/knowledge-tools.ts`, `src/lib/policies.ts`, `src/lib/policy-slugs.ts`, `src/app/knowledge/page.tsx`
+
+15 test files also stop compiling when the teams change. No source file names the example customer, Fieldstone Supply: the code says "the company". The customer's 52 documents and its eval cases are content, so they aren't counted.
+
+**A new request field: 20 files**, for one used everywhere `priority` is.
+
+- **To store, file and show it, 12:** `schema.ts`, `documents.ts`, `intake.ts` and `catalog.ts` in `src/lib`; `model.ts`, `store.ts`, `summary.ts`, `actions.ts` and `file-from-page.ts` in `src/lib/requests`; `request-form.tsx` and `request-detail.tsx` in `src/components`; and the edit page. A plain text field, such as `details`, stops here.
+- **To choose, sort and track it, 5 more:** `options.ts` and `sort.ts` in `src/lib/requests`, `src/lib/analytics.tsx`, `request-tags.tsx` and `requests-table.tsx`.
+- **To score it in the evals, 3 more:** `src/lib/eval.ts`, `src/lib/eval-suite.ts` and `cli/candidates.ts`.
+
+The API's types need no change, since they reuse the model's schema. When the model gains a required field, the compiler names none of the other 19, only 6 test files.
+
+**The public site: 12 files**, for a 47-line page.
+
+- **Configuration, 7:** `package.json`, `tsconfig.json`, `next.config.ts`, `eslint.config.mjs`, `.gitignore`, `AGENTS.md`, `CLAUDE.md`
+- **The rest, 4:** `layout.tsx`, `globals.css`, `favicon.ico` and a test
+
+### What delegation costs
+
+Both designs answered questions from `pnpm compare:retrieval`, once each, on the models they use in production or the terminal, with searches matching words only.
+
+| Design                                                   | Runs in                  | Questions | Dollars per question | Seconds per question |
+| -------------------------------------------------------- | ------------------------ | --------: | -------------------: | -------------------: |
+| Research analyst and its knowledge specialist            | The app and the terminal |        10 |              $0.0111 |                 13.6 |
+| Reply pipeline: orchestrator, researcher, writer, editor | The terminal only        |         5 |              $0.0407 |                 22.6 |
+
+- **The analyst** asked its specialist once in every run. The analyst's own 2 calls, on Sonnet, were $0.0098 of the $0.0111; the specialist's 4 or 5, on Haiku, $0.0013. It had no web specialist: that one needs a search key, which isn't set, or a link in the question.
+- **On the 5 questions both answered**, the reply pipeline cost 3.5 times the analyst ($0.0407 against $0.0115) and took 1.6 times as long.
+- **The limits of these numbers:** they are what each whole design costs. No single agent was measured, so they don't show what delegating adds, or whether one agent would answer as well. The questions are short ones about the knowledge base, not a request's title and details, and production may also search by meaning. 5 analyst runs and 3 reply runs went at a time, which may add to the seconds.
+
+### The 4 questions
+
+- **How many places does a new field touch?** 20 files, or 12 for plain text.
+- **What happens when a provider is down?** [Reliability](#reliability) has the table. Models, search and transcription have a fallback; Postgres, Neon Auth and Inngest don't.
+- **Can one engineer run it all locally?** Almost. `pnpm dev` uses an embedded Postgres when `DATABASE_URL` isn't set, and `pnpm inngest` runs the workflows. Sign-in still needs Neon Auth, and replies need a model key.
+- **Can an agent regenerate a part from configuration?** The model routes, the chat's prompt and the knowledge base, yes. The teams and the filing rules, no: they are spread over the 16 files.
+
+### The 2 migrations
+
+1. **Move the customer into configuration.** The largest cost in deploys: each new customer is a copy of the code that differs in 16 files, and every later change has to be merged into it.
+2. **Test the research analyst against one agent.** The largest cost in dollars and seconds above that the deployed app pays, with no eval that says the specialists earn it. The one comparison we have was on Haiku and graded by hand: one agent and the analyst with its specialist each got 9 of 10 questions right (`cli/compare-retrieval.md`, before and after WB-101).
+
+**Why the others stay**
+
+- **A request field** touches more files, 20, but once for every customer, with one deploy. It is the price of a typed column.
+- **The reply pipeline** costs 3.5 times the analyst per question, but only when an engineer types `/reply`: nothing in production. It is the next delegation to measure.
+- **The site** stays a second app: a public page with no database is a different thing. Folding it in would save 7 configuration files.
+- **The framework comparison** costs nothing in production, and about 5 cents each time an engineer runs it. Its 6 packages stay until someone removes it.
+- **Inbox files in Postgres** cost at volume, not today.
+
 ## The code in detail
 
-How the pieces connect. Solid arrows run on Vercel; the dotted Qwen path and everything under "Local machine only" never run in the deployed app. A voice call and `POST /api/intake` file a request through `intake.ts`, where a model picks its team, priority and title; the form and `POST /api/requests` save what the person chose, a document is filed by `documents.ts`, and the chat files none.
+How the pieces connect. Solid arrows run on Vercel; the dotted Qwen path and everything under "Local machine only" never run in the deployed app, and `site/` isn't deployed. A voice call and `POST /api/intake` file a request through `intake.ts`, where a model picks its team, priority and title; the form and `POST /api/requests` save what the person chose, a document is filed by `documents.ts`, and the chat files none.
 
 ```mermaid
 flowchart TB
@@ -181,9 +271,11 @@ flowchart TB
     ClaudeCode["Claude Code (.mcp.json)"]
   end
 
-  subgraph Vercel["Vercel"]
+  subgraph Unshipped["Built, not deployed"]
     Site["site/ (workbot-site)<br/>public landing page"]
+  end
 
+  subgraph Vercel["Vercel"]
     subgraph App["WorkBot app (Next.js App Router)"]
       Proxy["proxy: session-cookie redirect"]
       Auth["lib/auth.ts<br/>Neon Auth · AUTH_ALLOWED_EMAILS · ADMIN_EMAILS<br/>requireUser / requireAdmin"]
@@ -267,7 +359,7 @@ flowchart TB
     GitHub["GitHub: nightly eval runs<br/>(eval_scoreboard branch)"]
   end
 
-  Visitor --> Site
+  Visitor -. "not live yet" .-> Site
   Visitor --> PKnow
   Browser --> Proxy --> Pages
   Pages --> Auth
