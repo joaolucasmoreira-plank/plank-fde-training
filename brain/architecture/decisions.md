@@ -1,6 +1,6 @@
 # Decisions
 
-What we decided while building WorkBot from Day 5 to Day 25, why, and what it would take to go back. Cite one by its number, such as D8.
+What we decided while building WorkBot from Day 5 to Day 26, why, and what it would take to go back. Cite one by its number, such as D8.
 
 - A number is never reused, and never changes.
 - A decision is never deleted. When one is reversed, it stays here with "Reversed by D<n>, Day <n>" under its heading, and the new decision gets the next number.
@@ -71,7 +71,7 @@ Reversed by D16, Day 24.
 - **Day:** 11
 - **Decision:** Agents in the deployed app run on our own loop, which stops at a number of steps, an amount of dollars or a length of time, whichever comes first.
 - **Why:** An agent that doesn't stop costs money without limit, and we wanted to stop on dollars as well as steps. The price: we maintain the loop. The terminal's reply pipeline, from Day 12, is the exception: it uses the Claude Agent SDK. On Day 23 we compared three frameworks and kept the loop: see [D15](#d15-no-agent-framework-in-the-deployed-app).
-- **To reverse:** Medium. One agent uses the loop, the one that investigates a request. It replaced an analyst with 2 specialists on Day 26, when one agent on Haiku did as well for an 11th of the cost, as [measured](../../docs/architecture.md#what-delegation-costs). Moving it to a framework means rebuilding the three limits and the cost count there, then running the live tests again.
+- **To reverse:** Medium. One agent uses the loop, the one that investigates a request. It replaced an analyst with 2 specialists on Day 26: see [D18](#d18-one-agent-investigates-a-request). Moving it to a framework means rebuilding the three limits and the cost count there, then running the live tests again.
 - **Code:** [`src/lib/agent.ts`](../../src/lib/agent.ts), [`src/lib/investigate.ts`](../../src/lib/investigate.ts), [`src/lib/reply.ts`](../../src/lib/reply.ts)
 
 ## D9. Knowledge is Markdown in git, searched with pgvector
@@ -147,3 +147,21 @@ Reversed by D16, Day 24.
 - **Measured:** On Day 25 Sonnet came within 0.25 of the person on 14 of 20 replies, and scored 0.12 lower on average. Haiku did on 15, and scored 0.11 lower, so this doesn't show that Sonnet judges better. In all 6 disagreements Sonnet was the stricter one: the person gave some credit to a sensible reply that missed the facts, and the judge counts only what the criteria list. We kept its instructions, since a reply that loses its facts should score low, and the person's scores, since changing them after seeing the judge's would prove nothing.
 - **To reverse:** Easy. It's the order of one row in the routing table, or `ROUTES=judge=anthropic/small` for one run. Scores from different judges can't be compared, so run the evals again after a change.
 - **Code:** [`src/lib/eval.ts`](../../src/lib/eval.ts), [`src/lib/routing.ts`](../../src/lib/routing.ts), [`cli/calibration.ts`](../../cli/calibration.ts)
+
+## D18. One agent investigates a request
+
+- **Day:** 26
+- **Decision:** One agent on Haiku does the whole investigation: it reads the documents and the web, saves findings and writes the report. It replaced an analyst on Sonnet with 2 specialists on Haiku, one for the documents and one for the web. Outside the framework comparison, we kept one delegation, the terminal's reply pipeline, where an orchestrator runs a researcher, a writer and an editor. It cost $0.0407 a question over 5 questions, and no eval has tested whether its agents earn that.
+- **Why:** A second agent has to earn its cost in an eval, and the specialists didn't. The price: the agent that reads the web now holds the documents too, so a malicious page or request could try to talk it into leaking their words. Look at this again before setting `BRAVE_SEARCH_API_KEY` in production, which opens a wider way out.
+- **Measured:** On Day 26 the designs answered the same 17 questions. One agent on Haiku scored 1.00 for $0.0010 and 6.6 seconds a question, and the analyst with its specialists 0.98 for $0.0114 and 16.6 seconds. The scores are within noise, so the cheapest won, by a rule written before the run. It didn't test the web or long requests. [The audit](../../docs/architecture.md#what-delegation-costs) has the tables.
+- **To reverse:** Medium. The old design and the script that compared them are in git, at `a03504f`. Bring both back, put the `research` task on `anthropic/large` first again, since the same change moved it to Haiku, add cases that need the web or harder work, and return to specialists only if they win by more than noise.
+- **Code:** [`src/lib/investigate.ts`](../../src/lib/investigate.ts), [`src/lib/routing.ts`](../../src/lib/routing.ts), [`src/lib/reply.ts`](../../src/lib/reply.ts)
+
+## D19. What varies by customer lives in one configuration file
+
+- **Day:** 26
+- **Decision:** `content/customer.json` holds the customer's name, teams, filing rules, alerts and the knowledge sections the web chat reads. Server code and prompts read it from there. One deployment serves one customer.
+- **Why:** Each new customer was a copy of the code with its own changes, and every later change had to be merged into it. A wrong file fails the build and names the problem. The price: the whole file reaches the browser, so it can't hold a secret, and a team that still has requests can't be removed or renamed.
+- **Measured:** A new customer took changes in 16 source files, and now takes 1. It takes 4 more when its documents need other folders or owners. A database that already has a chat prompt also needs a new version at `/admin/prompts`. [The counts](../../docs/architecture.md#the-counts) name the files.
+- **To reverse:** Medium. Put the values back in the modules and prompts that read them. Serving several customers from one deployment would be hard: every table and query would need to know the customer.
+- **Code:** [`content/customer.json`](../../content/customer.json), [`src/lib/customer.ts`](../../src/lib/customer.ts), [`src/lib/knowledge-layout.ts`](../../src/lib/knowledge-layout.ts)

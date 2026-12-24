@@ -236,9 +236,23 @@ The API's types need no change, since they reuse the model's schema. When the mo
 - **The rule, written before the run:** a run without a report scores 0. Every design within noise of the best score is a candidate, and the cheapest candidate wins. If it costs more than a design it beat, a person decides.
 - **The result:** a difference of up to 0.06, one answer in 17, is noise, so the 3 scores are a tie and the cheapest wins. It was also the fastest. The run cost $0.67, the judge included.
 - **What it didn't test:** the web, since no case needs it, so the web specialist never ran. The live test, `src/lib/investigate.live.test.ts`, has one run read both a policy and a public page. The cases are short questions on 2 of the 5 sections, not a request's title and details, and nearly every score is 1, so harder work could still tell the designs apart. Searches matched words only, and 4 cases ran at a time, which may add to the seconds.
-- **What one agent gives up:** the specialist that read the web couldn't open the documents, only see the findings so far. One agent holds both, so a malicious page, or a request's own text, could try to talk it into leaking a document's words. In production one narrow way out exists: a request may name many links on one server, and which of them the agent opens, and in what order, can spell a little out to whoever runs it. The specialist had that way out too, with the findings only. `read_url` opens no address that a page makes up. 2 wider ways are closed in production: a web search needs `BRAVE_SEARCH_API_KEY`, and a browser, which only the terminal has, can fill in a form or go on to any public address. Look at this again before setting that key.
+- **What one agent gives up:** the specialist that read the web couldn't open the documents, only see the findings so far. One agent holds both, so a malicious page, or a request's own text, could try to talk it into leaking a document's words. In production 2 narrow ways out exist. A report may hold a link with a document's words in its address, which reach whoever runs that site if a signed-in reader clicks it. And a request may name many links on one server, and which of them the agent opens, and in what order, can spell a little out to whoever runs it. The specialist had that second way out too, with the findings only. `read_url` opens no address that a page makes up. 2 wider ways are closed in production: a web search needs `BRAVE_SEARCH_API_KEY`, and a browser, which only the terminal has, can fill in a form or go on to any public address. Look at this again before setting that key.
 
-Each cell is the score, the dollars and the seconds:
+**Before and after.** What the change did, from the analyst with its specialists to one agent on Haiku:
+
+|                                        |  Before |   After |
+| -------------------------------------- | ------: | ------: |
+| Agents                                 |       3 |       1 |
+| Prompts                                |       3 |       1 |
+| Lines in `src/lib/investigate.ts`      |     868 |     583 |
+| Lines in `src/lib/investigate.test.ts` |   1,456 |     530 |
+| Score                                  |    0.98 |    1.00 |
+| Dollars per question                   | $0.0114 | $0.0010 |
+| Seconds per question                   |    16.6 |     6.6 |
+
+The lines were counted at `832e7c3`, before, and `516e6f0`, after. The scores, dollars and seconds come from the run at `a03504f`, and the 2 scores are within noise. The 3 agents were the analyst and its 2 specialists, of which the run used one. Both designs add a sentence to a prompt when web search is on, which isn't counted. The decision is [D18](../brain/architecture/decisions.md#d18-one-agent-investigates-a-request).
+
+The score, dollars and seconds of each case:
 
 | Case                 | Analyst + specialists | One agent, large    | One agent, small   |
 | -------------------- | --------------------- | ------------------- | ------------------ |
@@ -271,8 +285,8 @@ Each cell is the score, the dollars and the seconds:
 
 ### The 2 migrations
 
-1. **Move the customer into configuration.** Done in WB-170. It was the largest cost in deploys: each new customer was a copy of the code that differed in 16 files, and every later change had to be merged into it.
-2. **Test the research analyst against one agent.** Done in WB-171. It was the largest cost in dollars and seconds above that the deployed app pays. [One agent on Haiku](#what-delegation-costs) did as well for an 11th of the cost, so it replaced the analyst and its specialists.
+1. **Move the customer into configuration.** Done in WB-170. It was the largest cost in deploys: each new customer was a copy of the code that differed in 16 files, and every later change had to be merged into it. The decision is [D19](../brain/architecture/decisions.md#d19-what-varies-by-customer-lives-in-one-configuration-file).
+2. **Test the research analyst against one agent.** Done in WB-171. It was the largest cost in dollars and seconds above that the deployed app pays. [One agent on Haiku](#what-delegation-costs) did as well for an 11th of the cost, so it replaced the analyst and its specialists: [D18](../brain/architecture/decisions.md#d18-one-agent-investigates-a-request).
 
 **Why the others stay**
 

@@ -37,6 +37,7 @@ In this project, the tasks are divided in days specified at the FDE course websi
 `brain/` holds short, reviewed notes on the product, our decisions, the customer and our style, for the people and agents who build WorkBot.
 
 - Before you work, read the index, `brain/README.md`, then the notes your task touches.
+- Check a new design against `brain/architecture/principles.md` before you build it, and say in your spec which principles it fails and why.
 - Cite the note you relied on in your spec, pull request or answer, and a decision by its number, such as "`brain/architecture/decisions.md`, D8".
 - When a note and the code disagree, trust the code, and say so, so the note gets fixed.
 - It isn't the knowledge base. `content/knowledge/` holds the customer's documents, which WorkBot's assistant answers from. The assistant never reads the brain, so nothing in `src/` or `cli/` may.
