@@ -1269,7 +1269,9 @@ describe("a whole investigation", () => {
       dollars: result.costs.analyst.dollars,
     });
     expect(result.text).toContain("[customer-refunds]");
-    expect(result.text).toMatch(/\nSources:\n- customer-refunds: .+\)$/);
+    expect(result.text).toMatch(
+      /\nSources:\n- policies\/customer-refunds: .+\)$/,
+    );
     expectFinishesToAddUp(result);
   });
 
@@ -1442,6 +1444,7 @@ describe("findingList", () => {
       ],
       [
         {
+          path: "policies/customer-refunds",
           slug: "customer-refunds",
           title: "Customer refunds",
           owner: "Support",
@@ -1450,7 +1453,7 @@ describe("findingList", () => {
       ],
     );
     expect(text).toBe(
-      "Findings:\n- Up to $200. [customer-refunds: Customer refunds (Support, updated 2026-11-01)]\n- Paid. [https://portal.example/invoices]",
+      "Findings:\n- Up to $200. [policies/customer-refunds: Customer refunds (Support, updated 2026-11-01)]\n- Paid. [https://portal.example/invoices]",
     );
   });
 });

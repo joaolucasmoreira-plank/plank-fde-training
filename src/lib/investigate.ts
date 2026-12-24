@@ -856,7 +856,7 @@ export function sourceList(
   return ["Sources:", ...lines].join("\n");
 }
 
-/** A document by its slug, title, owner and date, and anything else as given. */
+/** A document by its path, title, owner and date, and anything else as given. */
 function citation(
   source: string,
   documents: readonly DocumentListing[],
@@ -864,5 +864,5 @@ function citation(
   const document = documents.find(({ slug }) => slug === source);
   return document === undefined
     ? source
-    : `${document.slug}: ${document.title} (${document.owner}, updated ${document.updated})`;
+    : `${document.path}: ${document.title} (${document.owner}, updated ${document.updated})`;
 }

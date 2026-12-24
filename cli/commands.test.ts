@@ -487,7 +487,7 @@ describe("/investigate", () => {
     ]);
     expect(result.stopped).toBe("done");
     expect(result.text).toBe(
-      "Up to $200.\n\nFindings:\n- Agents refund up to $200 per order. [customer-refunds: Customer refunds (Support, updated 2026-06-30)]\n\nSources:\n- customer-refunds: Customer refunds (Support, updated 2026-06-30)",
+      "Up to $200.\n\nFindings:\n- Agents refund up to $200 per order. [policies/customer-refunds: Customer refunds (Support, updated 2026-06-30)]\n\nSources:\n- policies/customer-refunds: Customer refunds (Support, updated 2026-06-30)",
     );
     expect(session.messages).toEqual([]);
     // 3 Haiku calls at $0.10 + $0.50 per million tokens, $0.00015 each, and
