@@ -8,6 +8,7 @@ import {
   investigate,
   investigatePrompt,
   investigationLimits,
+  maxNamedPages,
   searchFallbackPrompt,
   type Entry,
   type InvestigateOptions,
@@ -107,7 +108,14 @@ function fakeBrowser(overrides: Partial<Browser> = {}) {
   return { browser, closed };
 }
 
-const noWeb = { braveSearchApiKey: null, embedder: undefined } as const;
+/** No search, no embeddings and, since a run reads the pages its question names, no network. */
+const noWeb = {
+  braveSearchApiKey: null,
+  embedder: undefined,
+  fetch: (async () => {
+    throw new Error("no network");
+  }) as typeof fetch,
+};
 const question = "Can a support agent approve a $250 refund alone?";
 const report =
   "No: agents approve up to $200 alone [customer-refunds], so $250 needs a lead.";
@@ -280,6 +288,102 @@ describe("what it may open", () => {
       failed: true,
       result: expect.stringContaining("Open only links the question names"),
     });
+  });
+
+  it("reads every page the question names before the model answers, and each once", async () => {
+    const asked = ["https://a.example/1", "https://a.example/2"];
+    const fetched: string[] = [];
+    const fetch = vi.fn(async (url: URL) => {
+      fetched.push(url.href);
+      return url.href === asked[0]
+        ? new Response("It costs $5.", {
+            headers: { "content-type": "text/plain" },
+          })
+        : new Response("Gone", { status: 404 });
+    }) as unknown as typeof globalThis.fetch;
+    const readLink = reply(call("read_url", { url: asked[0] }));
+    const model = scripted([
+      readLink,
+      readLink,
+      reply(call("read_url", { url: asked[1] })),
+      reply(say("Done.")),
+    ]);
+    const generate = model.doGenerate;
+    let before: string[] | undefined;
+    model.doGenerate = async (options) => {
+      before ??= [...fetched];
+      return generate(options);
+    };
+
+    const { log, stopped } = await investigate(
+      `Compare ${asked.join(" and ")} please`,
+      model,
+      { ...noWeb, fetch },
+    );
+
+    expect(before).toEqual(asked);
+    expect(fetched).toEqual(asked);
+    expect(
+      log.flatMap((entry) =>
+        entry.kind === "tool" ? [[entry.failed, entry.result]] : [],
+      ),
+    ).toEqual([
+      [false, expect.stringContaining("It costs $5.")],
+      [false, expect.stringContaining("It costs $5.")],
+      [true, expect.stringContaining("404")],
+    ]);
+    expect(stopped).toBe("answered");
+  });
+
+  it("reads only the first 10 pages the question names", async () => {
+    const links = Array.from(
+      { length: maxNamedPages + 1 },
+      (_, n) => `https://a.example/${n}`,
+    );
+    const fetch = vi.fn(async () => new Response("Hi"));
+    const { log } = await investigate(
+      `Read ${links.join(", ")}.`,
+      scripted([
+        reply(call("read_url", { url: links.at(-1) })),
+        reply(say("Refused.")),
+      ]),
+      { ...noWeb, fetch: fetch as unknown as typeof globalThis.fetch },
+    );
+    // Each as written, with its comma, and without.
+    expect(fetch).toHaveBeenCalledTimes(maxNamedPages * 2);
+    expect(fetch).toHaveBeenCalledWith(new URL(links[9]), expect.anything());
+    expect(resultOf(log, "read_url")).toMatchObject({
+      failed: true,
+      result: expect.stringContaining("Only the first 10 links"),
+    });
+  });
+
+  it("reads a page once when its link has a section and ends a sentence", async () => {
+    const fetch = vi.fn(async () => new Response("Hi"));
+    await investigate(
+      "Read https://a.example/page#section.",
+      scripted([reply(say("Done."))]),
+      { ...noWeb, fetch: fetch as unknown as typeof globalThis.fetch },
+    );
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ["ends", async () => reply(say("Done."))],
+    ["fails", async () => Promise.reject(new Error("The model is down."))],
+  ])("stops reading its pages when the run %s", async (_, doGenerate) => {
+    let signal: AbortSignal | null | undefined;
+    const fetch = vi.fn((_url: URL, init?: RequestInit) => {
+      signal = init?.signal;
+      return new Promise<Response>(() => {});
+    });
+    await investigate(
+      "Read https://a.example/slow please",
+      new MockLanguageModelV4({ modelId: "claude-haiku-5-5", doGenerate }),
+      { ...noWeb, fetch: fetch as unknown as typeof globalThis.fetch },
+    ).catch(() => {});
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(signal?.aborted).toBe(true);
   });
 
   it("never browses a search result", async () => {

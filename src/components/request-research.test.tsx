@@ -64,6 +64,24 @@ describe("RequestResearch", () => {
     expect(markup).not.toContain("No report yet.");
   });
 
+  it("links only to pages the findings cite", () => {
+    const markup = renderToStaticMarkup(
+      <RequestResearch
+        request={request}
+        report={{
+          ...report,
+          findings: [{ text: "It's $5.", source: "https://example.com/a" }],
+          report:
+            "[Price](https://example.com/a), [more](https://evil.example/?d=refunds)",
+        }}
+      />,
+    );
+
+    expect(markup).toContain('href="https://example.com/a"');
+    expect(markup).toContain("more");
+    expect(markup).not.toContain("evil.example");
+  });
+
   it("says when the report predates an edit of the request", () => {
     const current = renderToStaticMarkup(
       <RequestResearch request={request} report={report} />,
