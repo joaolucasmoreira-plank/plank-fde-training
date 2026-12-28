@@ -48,6 +48,15 @@ export type Earlier = {
   ticket: number | null;
 };
 
+/** Another call has the key, so this one sent nothing. */
+class KeyInUseError extends Error {
+  constructor(key: string) {
+    super(
+      `The key ${key} is being used right now. Nothing new was sent. Try again in 5 minutes.`,
+    );
+  }
+}
+
 /**
  * Writes once per key, and answers what the key wrote, now or before.
  *
@@ -55,7 +64,8 @@ export type Earlier = {
  * work all the same, so the key is left as unknown, and the next call runs
  * `look` for what the earlier one wrote. It sends only when `look` finds
  * nothing. A call that never came back counts as unknown after 5 minutes,
- * longer than a request to GitHub may take.
+ * longer than a request to GitHub may take. A look can take longer, or the
+ * laptop can sleep during it, so it sends only if it still has the key then.
  */
 export async function writeOnce(
   write: Write & { ticket?: number },
@@ -69,42 +79,45 @@ export async function writeOnce(
 ): Promise<{ filing: Filing; isNew: boolean }> {
   const { source, kind, key, ticket = null } = write;
   const id = [source, kind, key];
-  const claimed = `returning ticket,
+  const claimed = `returning ticket, claimed_at::text as claim,
     ${utc("created_at - interval '5 minutes'")} as since`;
-  const [first] = await query<Earlier>(
+  type Claim = Earlier & { claim: string };
+  const [first] = await query<Claim>(
     `insert into filings (source, kind, key, ticket) values ($1, $2, $3, $4)
      on conflict do nothing ${claimed}`,
     [...id, ticket],
   );
   const [again] = first
     ? []
-    : await query<Earlier>(
+    : await query<Claim>(
         `update filings set claimed_at = now()
          where source = $1 and kind = $2 and key = $3 and link is null and (
            claimed_at is null or claimed_at < now() - interval '5 minutes'
          ) ${claimed}`,
         id,
       );
-  const claim = first ?? again;
+  let claim = (first ?? again)?.claim;
   if (!claim) {
     const filing = await filingOf(write);
     if (filing) return { filing, isNew: false };
-    throw new Error(
-      `The key ${key} is being used right now. Nothing new was sent. Try again in 5 minutes.`,
-    );
+    throw new KeyInUseError(key);
   }
 
   try {
     let filing = again && (await look(again));
     const isNew = !filing;
     if (!filing) {
-      if (claim.ticket !== ticket) {
-        // This try is for another ticket, where the next one must look.
-        await query(
-          `update filings set ticket = $4
-           where source = $1 and kind = $2 and key = $3`,
-          [...id, ticket],
+      if (again) {
+        // Takes 5 more minutes, if no other call took the key meanwhile. The
+        // comment may be for another ticket now, where the next try must look.
+        const [renewed] = await query<Claim>(
+          `update filings set claimed_at = now(), ticket = $4
+           where source = $1 and kind = $2 and key = $3
+             and claimed_at = $5::timestamptz ${claimed}`,
+          [...id, ticket, claim],
         );
+        if (!renewed) throw new KeyInUseError(key);
+        claim = renewed.claim;
       }
       filing = await send();
     }
@@ -115,11 +128,13 @@ export async function writeOnce(
     );
     return { filing, isNew };
   } catch (error) {
+    if (error instanceof KeyInUseError) throw error;
     // If this fails too, the key is unknown after the 5 minutes.
     await query(
       `update filings set claimed_at = null
-       where source = $1 and kind = $2 and key = $3 and link is null`,
-      id,
+       where source = $1 and kind = $2 and key = $3 and link is null
+         and claimed_at = $4::timestamptz`,
+      [...id, claim],
     ).catch(() => {});
     throw new Error(
       `${reasonOf(error)}\nWorkBot can't tell whether it was sent. Trying again with the key ${key} is safe: WorkBot first looks for it in the ticketing system.`,

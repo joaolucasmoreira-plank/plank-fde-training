@@ -205,10 +205,14 @@ async function reply(question: string): Promise<void> {
   }
 }
 
-// What the ticket tools call before they send. A person can answer only at a
-// terminal that is still open.
+// What the ticket tools call before they send. A person can see the text and
+// answer only when both ends are a terminal that is still open.
 function confirm(preview: string): Promise<boolean> {
-  return confirmSend(preview, process.stdin.isTTY && open ? input : null);
+  const { stdin, stdout } = process;
+  return confirmSend(
+    preview,
+    stdin.isTTY && stdout.isTTY && open ? input : null,
+  );
 }
 
 function dim(text: string): string {

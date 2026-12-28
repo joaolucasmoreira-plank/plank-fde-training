@@ -511,7 +511,8 @@ export function printable(text: string, { keepLines = false } = {}): string {
 /**
  * Shows a person the whole text a tool would send, and asks. Only `y` or
  * `yes`, typed after the question, agrees. Without an input, such as when the
- * chat's text is piped in, there's nobody to ask, so the answer is no.
+ * chat's text is piped in or out, nobody can both see the text and answer, so
+ * the answer is no.
  */
 export async function confirmSend(
   preview: string,

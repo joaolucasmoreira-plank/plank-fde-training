@@ -361,6 +361,30 @@ describe("file_ticket", () => {
     expect(await file()).toContain("had already filed ticket #1");
   });
 
+  it("sends nothing when another call took the key during a long look", async () => {
+    around = (name, work) => {
+      if (name === "issue_write") throw new Error("502 Bad Gateway");
+      return work();
+    };
+    await expect(file()).rejects.toThrow("502");
+    around = async (name, work) => {
+      const answer = await work();
+      if (name === "list_issues") {
+        around = (_name, work) => work();
+        await query(
+          "update filings set claimed_at = now() - interval '6 minutes'",
+        );
+        expect(await file()).toContain("Done: filed ticket #1");
+      }
+      return answer;
+    };
+
+    await expect(file()).rejects.toThrow("is being used right now");
+
+    expect(issues).toHaveLength(1);
+    expect(await file()).toContain("had already filed ticket #1");
+  });
+
   it("looks on GitHub for a write that never came back, after 5 minutes only", async () => {
     await file();
     const age = (minutes: number) =>

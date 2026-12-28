@@ -1,15 +1,14 @@
 // Files, repeats, comments on and closes a real ticket through GitHub's MCP
-// server, with GITHUB_MCP_TOKEN from .env.local, and is skipped without it:
-// run with `pnpm test:live`. Each run leaves one closed ticket.
+// server, with GITHUB_MCP_TOKEN from .env.local, and is skipped without it or a
+// `ticketRepository`: run with `pnpm test:live`. Each run leaves one closed ticket.
 import { expect, it } from "vitest";
 
-import { config } from "./config";
 import { query } from "./db";
 import { withGitHub } from "./github";
 import { ticketTools } from "./ticket-tools";
 import { ticketSource } from "./tickets";
 
-it.skipIf(!config.githubMcpToken)(
+it.skipIf(!ticketSource())(
   "files a ticket once, comments once, and finds both on GitHub after a lost answer",
   { timeout: 60_000 },
   async () => {
