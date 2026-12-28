@@ -47,3 +47,18 @@ it("asks GitHub's server for the issue tools that read, and hides the token when
   expect(String(error)).toContain("unauthorized");
   expect(String(error)).not.toContain("github_pat_test");
 });
+
+it("asks for only the 4 tools a write uses, when it may write", async () => {
+  fetch.mockImplementation(
+    async () => new Response("unauthorized", { status: 401 }),
+  );
+
+  await withGitHub(async () => {}, { write: true }).catch(() => {});
+
+  const headers = new Headers(fetch.mock.calls[0][1]?.headers);
+  expect(headers.get("x-mcp-tools")).toBe(
+    "issue_write,add_issue_comment,list_issues,issue_read",
+  );
+  expect(headers.has("x-mcp-toolsets")).toBe(false);
+  expect(headers.has("x-mcp-readonly")).toBe(false);
+});

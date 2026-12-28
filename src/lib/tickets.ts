@@ -2,16 +2,16 @@ import "server-only";
 
 import { z } from "zod";
 
-import { config } from "@/lib/config";
-import { customer } from "@/lib/customer";
-import { query } from "@/lib/db";
-import { stripRefused } from "@/lib/documents";
-import { withGitHub } from "@/lib/github";
-import type { Connection } from "@/lib/mcp";
+import { config } from "./config.ts";
+import { customer } from "./customer.ts";
+import { query, stripRefused } from "./db.ts";
+import { withGitHub } from "./github.ts";
+import type { Connection } from "./mcp.ts";
 
 // Our copy of the customer's tickets, which are issues in a GitHub
 // repository, the `source`. A pull reads what changed there into Postgres.
-// It deletes nothing, so an issue deleted on GitHub stays in the copy.
+// It deletes nothing, so an issue deleted on GitHub stays in the copy. The
+// terminal chat runs this file in Node, so it imports by relative path.
 
 /** A ticket, as the copy holds it. */
 export const Ticket = z.object({
@@ -94,7 +94,8 @@ export async function* issuePages(
   } while (after);
 }
 
-const utc = (column: string) =>
+/** SQL that formats a time as an ISO string in UTC. */
+export const utc = (column: string) =>
   `to_char((${column}) at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')`;
 
 /**
