@@ -144,7 +144,7 @@ Outside Postgres:
 together: what runs, where the state is, which model does what, and why.
 
 [`docs/integrations.md`](docs/integrations.md) has the route to each of the customer's
-systems, and the ticket flow. It's a plan: nothing in it is built.
+systems, and the ticket flow. Only the connection to GitHub is built.
 
 [`docs/agentic-development.md`](docs/agentic-development.md) explains how we
 build it with Claude Code, Codex and OpenCode, from a brief to a merged pull

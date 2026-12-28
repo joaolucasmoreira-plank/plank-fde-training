@@ -385,6 +385,31 @@ describe("config.adminEmails domains", () => {
   );
 });
 
+describe("config.githubMcpToken", () => {
+  it("is undefined when unset or empty", async () => {
+    vi.stubEnv("GITHUB_MCP_TOKEN", undefined);
+    expect((await loadConfig()).githubMcpToken).toBeUndefined();
+
+    vi.stubEnv("GITHUB_MCP_TOKEN", "");
+    expect((await loadConfig()).githubMcpToken).toBeUndefined();
+  });
+
+  it("reads a fine-grained token", async () => {
+    vi.stubEnv("GITHUB_MCP_TOKEN", "github_pat_abc_123");
+
+    expect((await loadConfig()).githubMcpToken).toBe("github_pat_abc_123");
+  });
+
+  it("refuses a classic token, without showing it", async () => {
+    vi.stubEnv("GITHUB_MCP_TOKEN", "ghp_secret");
+
+    const error = await loadConfig().catch((error) => error);
+
+    expect(String(error)).toContain("Invalid GITHUB_MCP_TOKEN");
+    expect(String(error)).not.toContain("ghp_secret");
+  });
+});
+
 describe("config.inngest", () => {
   it("leaves both keys unset when they're empty", async () => {
     vi.stubEnv("INNGEST_EVENT_KEY", "");

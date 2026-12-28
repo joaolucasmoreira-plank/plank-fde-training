@@ -44,6 +44,7 @@
     "@langchain/langgraph": "^1.8.1",
     "@langchain/langgraph-checkpoint": "^1.2.3",
     "@langchain/langgraph-checkpoint-postgres": "^1.2.0",
+    "@modelcontextprotocol/client": "^2.4.0",
     "@modelcontextprotocol/server": "^2.4.0",
     "@neon/auth": "0.8.2",
     "@openai/agents": "^0.24.0",
@@ -67,7 +68,6 @@
   },
   "devDependencies": {
     "@inngest/test": "^1.0.0",
-    "@modelcontextprotocol/client": "^2.4.0",
     "@tailwindcss/turbopack": "4.3.3",
     "@types/node": "^26.6.11",
     "@types/react": "^19",

@@ -227,6 +227,9 @@ importers:
       '@langchain/langgraph-checkpoint-postgres':
         specifier: ^1.2.0
         version: 1.2.0(@langchain/core@1.5.6(@modelcontextprotocol/sdk@1.32.2(@cfworker/json-schema@4.1.9)(zod@4.6.7))(@opentelemetry/api@1.10.0)(@opentelemetry/exporter-trace-otlp-proto@0.302.0(@opentelemetry/api@1.10.0))(openai@7.80.0(undici@8.14.1)(ws@8.23.2)(zod@4.6.7))(ws@8.23.2))(@langchain/langgraph-checkpoint@1.2.3(@langchain/core@1.5.6(@modelcontextprotocol/sdk@1.32.2(@cfworker/json-schema@4.1.9)(zod@4.6.7))(@opentelemetry/api@1.10.0)(@opentelemetry/exporter-trace-otlp-proto@0.302.0(@opentelemetry/api@1.10.0))(openai@7.80.0(undici@8.14.1)(ws@8.23.2)(zod@4.6.7))(ws@8.23.2)))
+      '@modelcontextprotocol/client':
+        specifier: ^2.4.0
+        version: 2.4.0
       '@modelcontextprotocol/server':
         specifier: ^2.4.0
         version: 2.4.0
@@ -291,9 +294,6 @@ importers:
       '@inngest/test':
         specifier: ^1.0.0
         version: 1.0.0(inngest@4.28.0(@opentelemetry/core@3.1.2(@opentelemetry/api@1.10.0))(express@5.3.0)(hono@4.13.26)(next@16.5.0(@babel/core@7.29.17)(@opentelemetry/api@1.10.0)(@types/node@26.6.11)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react@19.3.1)(typescript@5.9.3)(zod@4.6.7))
-      '@modelcontextprotocol/client':
-        specifier: ^2.4.0
-        version: 2.4.0
       '@tailwindcss/turbopack':
         specifier: 4.3.3
         version: 4.3.3
