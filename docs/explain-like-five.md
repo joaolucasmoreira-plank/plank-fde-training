@@ -29,3 +29,12 @@ Every ticket will carry the name of one shared account, not yours. The calendar,
 **Sync the tickets into Postgres (a photocopy on our desk).** WorkBot now keeps its own copy of the customer's tickets, so it doesn't have to ask GitHub every time. Every hour it asks only for what changed and updates the copy, and if GitHub is down, the last copy is still there to read. Admins can see it at `/admin/tickets`, a page with each ticket's state, who has it, its labels and when it last changed. A Sync now button there fetches the changes right away. The copy only goes one way: WorkBot can't change a ticket yet, one deleted on GitHub stays in the copy, and the chat can't search the tickets until a later step.
 
 **Run the evals in CI, and prove the gate (a taste test before serving).** When someone proposes a change that could alter WorkBot's answers, a small exam of 18 questions, messages and documents now runs before the change goes in. It starts only after the maintainer approves it, because it costs about 6 cents, and the scores appear as a comment on the proposal. Each night, if anything changed that day, the full exam of 101 runs, and admins can see the scores at `/admin/evals`. We tested it with 2 bad sets of instructions: "you have no safety rules" failed, as it should, but "answer from general knowledge" passed with a lower score. So the exam catches WorkBot misbehaving, not every weak instruction, and a person still has to read each change.
+
+**File tickets from the terminal chat (a letter you read before it's posted).** In `pnpm chat`, the chat that runs in a terminal window, you can now ask WorkBot to find a ticket, file a new one or add a comment to one. It works in 4 steps:
+
+1. **Look:** WorkBot is told to search its copy of the tickets first, in case someone already reported the problem.
+2. **Show:** it shows you the whole text, word for word.
+3. **Ask:** nothing goes to GitHub unless you type `y` or `yes`.
+4. **Send:** it posts the ticket and gives you the link.
+
+Each ticket gets a short name, such as `REQ-88`, written in its last line. Ask again with the same name, and you get the first ticket back instead of a second one. If the line drops halfway, WorkBot checks GitHub for that name before it tries again. Every ticket still carries the name of one shared account, not yours, and the chat on the website can't do any of this yet.
