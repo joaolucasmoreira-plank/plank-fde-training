@@ -60,7 +60,7 @@ const issue = (number: number, change: Partial<Issue> = {}): Issue => ({
   body: `Body ${number}`,
   state: "OPEN",
   assignees: [],
-  updated_at: `2026-12-28T10:00:0${number}Z`,
+  updated_at: `2026-12-28T10:${number}0:00Z`,
   ...change,
 });
 
@@ -132,7 +132,7 @@ describe("pullTickets", () => {
       expect.objectContaining({ after: "2" }),
     ]);
     expect(calls[1]).not.toHaveProperty("since");
-    const [third, second, first] = await listTickets(source);
+    const [third, second, first] = await findTickets(source, "ticket");
     expect(third).toEqual({
       number: 3,
       title: "Ticket 3",
@@ -141,7 +141,7 @@ describe("pullTickets", () => {
       assignee: null,
       labels: [],
       link: "https://github.com/acme/tickets/issues/3",
-      updatedAt: "2026-12-28T10:00:03Z",
+      updatedAt: "2026-12-28T10:30:00Z",
     });
     expect(second.body).toBe("");
     expect(first).toMatchObject({
@@ -151,7 +151,7 @@ describe("pullTickets", () => {
     });
   });
 
-  it("then sends the newest change it holds, and updates what changed", async () => {
+  it("then asks from 5 minutes before its newest change, and updates what changed", async () => {
     await pull();
     calls = [];
     issues[0] = issue(1, {
@@ -163,9 +163,20 @@ describe("pullTickets", () => {
     expect(await pull()).toBe(2);
 
     expect(calls).toHaveLength(1);
-    expect(calls[0]).toMatchObject({ since: "2026-12-28T10:00:03Z" });
+    expect(calls[0]).toMatchObject({ since: "2026-12-28T10:25:00Z" });
     expect(await numbers()).toEqual([1, 3, 2]);
     expect((await listTickets(source))[0].state).toBe("closed");
+  });
+
+  it("reads again a ticket edited twice in one second during the last pull", async () => {
+    const updated_at = "2026-12-28T10:29:58Z";
+    issues[0] = issue(1, { updated_at });
+    await pull();
+    issues[0] = issue(1, { updated_at, title: "Second edit" });
+
+    await pull();
+
+    expect((await listTickets(source))[1].title).toBe("Second edit");
   });
 
   it("records a pull that finds nothing", async () => {
@@ -233,7 +244,7 @@ describe("pullTickets", () => {
 
     await pull();
 
-    expect((await listTickets(source))[0]).toMatchObject({
+    expect((await findTickets(source, "pay"))[0]).toMatchObject({
       title: "Pay it",
       body: "Half  a pair",
     });
@@ -304,6 +315,7 @@ describe("listTickets", () => {
     );
 
     const listed = await numbers();
+    expect((await listTickets(source))[0]).not.toHaveProperty("body");
     expect(listed).toHaveLength(100);
     expect(listed[0]).toBe(101);
     expect(listed.at(-1)).toBe(2);

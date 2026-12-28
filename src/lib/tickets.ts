@@ -95,18 +95,22 @@ export async function* issuePages(
 }
 
 const utc = (column: string) =>
-  `to_char(${column} at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')`;
+  `to_char((${column}) at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')`;
 
 /**
- * Pulls what changed since the newest change in the copy, or everything the
- * first time, and answers how many tickets GitHub gave. Each page is saved
- * as it arrives. The oldest change comes first, so after a pull that stops
- * partway, the next one starts from the last change saved and misses nothing.
- * Only a pull that reaches the end is recorded.
+ * Pulls what changed since 5 minutes before the newest change in the copy, or
+ * everything the first time, and answers how many tickets GitHub gave. Each
+ * page is saved as it arrives. The oldest change comes first, so after a pull
+ * that stops partway, the next one starts from the last change saved and
+ * misses nothing. Only a pull that reaches the end is recorded.
+ *
+ * The 5 minutes are for a ticket edited twice in one second while a pull runs:
+ * GitHub's dates stop at the second, so the copy can keep the first edit under
+ * the second one's date. The next pull reads it again.
  */
 export async function pullTickets(call: Call, source: string): Promise<number> {
   const [newest] = await query<{ since: string | null }>(
-    `select ${utc("max(updated_at)")} as since from tickets where source = $1`,
+    `select ${utc("max(updated_at) - interval '5 minutes'")} as since from tickets where source = $1`,
     [source],
   );
   let count = 0;
@@ -148,17 +152,21 @@ export async function syncTickets(): Promise<number | null> {
   return withGitHub(({ call }) => pullTickets(call, source));
 }
 
-const columns = `number, title, body, state, assignee, labels, link,
+const columns = `number, title, state, assignee, labels, link,
   ${utc("updated_at")} as "updatedAt"`;
 
-/** The source's 100 most recently changed tickets, newest first. */
-export async function listTickets(source: string): Promise<Ticket[]> {
+const ListedTicket = Ticket.omit({ body: true });
+
+/** The source's 100 most recently changed tickets, newest first, without their bodies. */
+export async function listTickets(
+  source: string,
+): Promise<z.infer<typeof ListedTicket>[]> {
   const rows = await query(
     `select ${columns} from tickets where source = $1
      order by updated_at desc, number desc limit 100`,
     [source],
   );
-  return z.array(Ticket).parse(rows);
+  return z.array(ListedTicket).parse(rows);
 }
 
 /**
@@ -177,7 +185,7 @@ export async function findTickets(
     .map((word) => `%${word.replace(/[\\%_]/g, "\\$&")}%`);
   if (patterns.length === 0) return [];
   const rows = await query(
-    `select ${columns} from tickets
+    `select ${columns}, body from tickets
      where source = $1
        and not exists (
          select from jsonb_array_elements_text($2::text::jsonb) as pattern

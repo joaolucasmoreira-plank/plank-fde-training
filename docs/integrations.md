@@ -90,10 +90,11 @@ On 2026-12-28, from a laptop, against the real server with 5 sample tickets:
 
 ## Who syncs
 
-**We do**, with an Inngest function, [`sync-tickets`](../src/inngest/sync-tickets.ts), every hour, and with the Sync now button at `/admin/tickets`. It asks GitHub for the issues changed since the newest change in our copy, 100 a page and oldest change first, and saves each page in `tickets`. So a run that stops partway starts again from the last change saved. Two pulls can run at once, since a ticket is only replaced by the same version or a newer one. Its connection can only read, set by the `X-MCP-Readonly` header.
+**We do**, with an Inngest function, [`sync-tickets`](../src/inngest/sync-tickets.ts), every hour, and with the Sync now button at `/admin/tickets`. It asks GitHub for the issues changed since 5 minutes before the newest change in our copy, 100 a page and oldest change first, and saves each page in `tickets`. So a run that stops partway starts again from the last change saved. Two pulls can run at once, since a ticket is only replaced by the same version or a newer one. Its connection can only read, set by the `X-MCP-Readonly` header.
 
 - **Why not Nango:** it would run the schedule and keep a cache, but we'd still copy that cache into Postgres. We already run Inngest and Postgres.
 - **Why every hour:** the course's reference is every 15 minutes, but each sync wakes the database on Neon, which then stays up for at least 5 minutes. We estimate that every 15 minutes would take the scheduled jobs from about 15 to 61 of the free plan's 100 compute hours a month. On the hour, `watch` has already woken it, so the sync adds almost nothing. On a paid plan, a shorter wait is a change to one line.
+- **Why 5 minutes before:** GitHub's dates stop at the second. A ticket edited twice in one second, while a pull runs, can leave the first edit in our copy under the second one's date. The next pull reads those minutes again and corrects it, unless the pull took longer than that.
 - **The limits:** asking for what changed never shows what was deleted, so a deleted issue stays in our copy. An expired token leaves the copy stale: the page shows its age, and no alert is raised.
 
 ## Who a ticket is filed as
