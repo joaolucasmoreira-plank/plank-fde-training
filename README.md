@@ -145,7 +145,8 @@ Outside Postgres:
 together: what runs, where the state is, which model does what, and why.
 
 [`docs/integrations.md`](docs/integrations.md) has the route to each of the customer's
-systems, and the ticket flow. Only GitHub's is built, and it only reads.
+systems, what the ticketing ones cost, and the ticket flow. Only GitHub's is built: WorkBot copies
+its tickets every hour, and the terminal chat finds, files and comments on them.
 
 [`docs/agentic-development.md`](docs/agentic-development.md) explains how we
 build it with Claude Code, Codex and OpenCode, from a brief to a merged pull

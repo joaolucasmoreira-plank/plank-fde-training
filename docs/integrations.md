@@ -1,36 +1,89 @@
 # Integrations
 
-How WorkBot will reach each of the customer's systems, decided on Day 27 before any code. **The connection to GitHub's MCP server, the sync, and the filing from the terminal chat are built**: [`src/lib/mcp.ts`](../src/lib/mcp.ts) connects to any MCP server, [`src/lib/github.ts`](../src/lib/github.ts) to GitHub's, and [`src/lib/tickets.ts`](../src/lib/tickets.ts) copies the tickets, which `/admin/tickets` shows, and [`src/lib/ticket-tools.ts`](../src/lib/ticket-tools.ts) finds, files and comments on them. The web chat doesn't have these tools. The choice of GitHub's MCP server for tickets is D20 in [the decisions](../brain/architecture/decisions.md).
+How WorkBot reaches each of the customer's systems, what each ticketing route costs, and how to choose the next one. The choice for tickets is D20 in [the decisions](../brain/architecture/decisions.md).
 
 Two words, used the same way throughout:
 
 - A **request** is WorkBot's own record, in our database.
 - A **ticket** is an issue in the customer's ticketing system. For now that is GitHub Issues, in the private repository `workbot-tickets`. This repository is public, so a customer's tickets can't live here.
 
+## What is built
+
+Ticketing, on Day 27. [`src/lib/mcp.ts`](../src/lib/mcp.ts) connects to any MCP server, and [`src/lib/github.ts`](../src/lib/github.ts) to GitHub's. [`src/lib/tickets.ts`](../src/lib/tickets.ts) copies the tickets into Postgres every hour, and `/admin/tickets` shows the copy. [`src/lib/ticket-tools.ts`](../src/lib/ticket-tools.ts) gives the terminal chat 3 tools. The web chat has none of them.
+
+| Tool                | What it does                               | Writes?        | What makes it safe to repeat                                     |
+| ------------------- | ------------------------------------------ | -------------- | ---------------------------------------------------------------- |
+| `find_ticket`       | Searches our copy by words                 | No             | It only reads                                                    |
+| `file_ticket`       | Files a ticket, after a person says yes    | Yes, to GitHub | One write per key. After a lost answer, it looks on GitHub first |
+| `comment_on_ticket` | Comments on a ticket, after a person's yes | Yes, to GitHub | The same, with keys of its own                                   |
+
+## How to choose a route
+
+1. **Use the vendor's own server where one exists.** Nobody else holds our access, and there is one service fewer to fail. Ticketing follows this rule: we need one system, and GitHub serves its own tools.
+2. **Use a platform for the many small systems** that don't each justify an integration of their own. Composio is an example.
+3. **Use a platform that syncs when data must be copied and the team would rather not own the sync.** Nango is an example. We own ours, since we already run Inngest and Postgres.
+
+Composio and Nango are only examples: we've tried neither.
+
 ## The routes
 
-| System         | Route                                                   | What it needs                                                                                | Result                        |
-| -------------- | ------------------------------------------------------- | -------------------------------------------------------------------------------------------- | ----------------------------- |
-| Ticketing      | GitHub's MCP server, and our own sync                   | A GitHub account, and a fine-grained token that reaches the issues of `workbot-tickets` only | [Measured](#what-we-measured) |
-| Calendar       | Composio's Google Calendar tools. Not connected         | A Composio account and API key, and each person's sign-in with Google                        | From the docs                 |
-| Email and chat | Composio's Gmail, Outlook or Slack tools. Not connected | A Composio account and API key, and a sign-in for the account that sends                     | From the docs                 |
+"Measured" means that [a command here](#what-we-measured) repeats it. "From the docs" means that we read it and didn't try it. "Unknown" means that we looked and didn't find it.
+
+| System         | Route                                                   | What it needs                                                                                | Result                                                              |
+| -------------- | ------------------------------------------------------- | -------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
+| Ticketing      | GitHub's MCP server, and our own sync                   | A GitHub account, and a fine-grained token that reaches the issues of `workbot-tickets` only | [Measured](#what-we-measured)                                       |
+| Calendar       | Composio's Google Calendar tools. Not connected         | A Composio account and API key, and each person's sign-in with Google                        | [From the docs](https://docs.composio.dev/toolkits/managed-auth.md) |
+| Email and chat | Composio's Gmail, Outlook or Slack tools. Not connected | A Composio account and API key, and a sign-in for the account that sends                     | [From the docs](https://docs.composio.dev/toolkits/managed-auth.md) |
 
 - **Calendar:** we opened no calendar account, so the [reminders](../src/inngest/reminders.ts) from Day 18 keep their own schedule, every day at 9:00 UTC.
 - **Email and chat:** messages stay in [the outbox](../src/lib/notify.ts), which nothing sends from.
 - **Why Composio for these two:** Composio [runs the OAuth app](https://docs.composio.dev/toolkits/managed-auth.md) for Google Calendar, Gmail, Outlook and Slack, so we'd register none, and it keeps each person's calendar sign-in. It's the likely route, not a decision.
 
-## The options, from their docs
+## The options
 
-Read on 2026-12-28. We installed neither Composio nor Nango.
+Read on 2026-12-28. We installed neither Composio nor Nango, so nothing about them is measured.
 
-|               | GitHub's MCP server                                                                                                                                                                      | Composio                                                                                                                     | Nango                                                                                                                              |
-| ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| **Sign-in**   | [A token, or OAuth](https://github.com/github/github-mcp-server/blob/main/docs/policies-and-governance.md) through an app we register                                                    | [Each person connects an account](https://docs.composio.dev/docs/authentication.md). Composio keeps and refreshes the tokens | [Nango's OAuth app, our own, or a GitHub App](https://nango.dev/docs/api-integrations/github.md)                                   |
-| **Tools**     | GitHub's only. [Headers](https://github.com/github/github-mcp-server/blob/main/docs/remote-server.md#optional-headers) narrow them to issues, or to reading                              | [More than 2,000 apps](https://composio.dev/pricing), GitHub included                                                        | [Ready-made GitHub tools](https://nango.dev/docs/api-integrations/github.md), issues included                                      |
-| **Sync**      | None. It [lists issues](https://github.com/github/github-mcp-server#tools), up to 100 a page, from a date                                                                                | None that we found in [its docs](https://docs.composio.dev/llms.txt)                                                         | [Yes](https://nango.dev/docs/guides/syncs/overview.md), into Nango's cache, which our app then reads. It has one for GitHub issues |
-| **Free plan** | No price or limit named in [the README](https://github.com/github/github-mcp-server) or [the server's page](https://github.com/github/github-mcp-server/blob/main/docs/remote-server.md) | [10,000 tool calls a month, 5 connections](https://composio.dev/pricing), no card                                            | [10 connections, 10,000 tool calls and 10 compute hours of sync a month](https://nango.dev/pricing)                                |
+|             | GitHub's MCP server                                                                                                                                                                                                                                                       | Composio                                                                                                                                        | Nango                                                                                                                                                 |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Sign-in** | **Measured:** a token. **From the docs:** [OAuth](https://github.com/github/github-mcp-server/blob/main/docs/policies-and-governance.md), through an app we register                                                                                                      | **From the docs:** [each person connects an account](https://docs.composio.dev/docs/authentication.md). Composio keeps and refreshes the tokens | **From the docs:** [Nango's OAuth app, our own, or a GitHub App](https://nango.dev/docs/api-integrations/github.md)                                   |
+| **Tools**   | **Measured:** 47, all GitHub's. A header narrows them to 11 about issues, or to the 6 of those that read                                                                                                                                                                  | **From the docs:** [more than 2,000 apps](https://composio.dev/pricing), GitHub included                                                        | **From the docs:** [ready-made GitHub tools](https://nango.dev/docs/api-integrations/github.md), issues included                                      |
+| **Sync**    | **Measured:** none of its own. It lists issues from a date, oldest change first, and we copy them                                                                                                                                                                         | **Unknown:** we found none in [its docs' index](https://docs.composio.dev/llms.txt)                                                             | **From the docs:** [yes](https://nango.dev/docs/guides/syncs/overview.md), into Nango's cache, which our app then reads. It has one for GitHub issues |
+| **Speed**   | **Measured:** [under 2 seconds](#what-we-measured) to connect and read a page                                                                                                                                                                                             | **Unknown**                                                                                                                                     | **Unknown**                                                                                                                                           |
+| **Limits**  | **From the docs:** [GitHub's API limits](https://github.com/github/github-mcp-server/blob/main/docs/policies-and-governance.md), which are [5,000 requests an hour](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api) for a person's token | **From the docs:** [10,000 tool calls a month and 5 connections](https://composio.dev/pricing) on the free plan                                 | **From the docs:** [10 connections, 10,000 tool calls and 10 compute hours of sync a month](https://nango.dev/pricing) on the free plan               |
 
-**Why GitHub's:** we need one system, and GitHub already serves its tools. Composio and Nango earn their place when there are many systems, or when each person signs in with their own account. For one system with one token, each would be another service between us and GitHub that can fail and that holds our access.
+## What each route costs
+
+For ticketing, with prices read on 2026-12-28.
+
+**To build:** GitHub's route is 571 lines of code, without tests, blank lines or comments:
+
+| Part                                                                  | Lines |
+| --------------------------------------------------------------------- | ----- |
+| The client: `mcp.ts` and `github.ts`                                  | 79    |
+| The copy, with its search: `tickets.ts`                               | 157   |
+| The tools, with one write per key: `ticket-tools.ts` and `filings.ts` | 335   |
+
+The hourly job in `src/inngest/sync-tickets.ts`, the page at `/admin/tickets`, the tables and the terminal's question aren't counted. To count again:
+
+```sh
+for file in mcp github tickets ticket-tools filings; do
+  echo "$file $(grep -vcE '^\s*(//.*|\*.*|/\*.*)?$' "src/lib/$file.ts")"
+done
+```
+
+What Composio or Nango would take to build is unknown. With Composio, we'd still write the copy and the one write per key. With Nango, its sync would replace part of `tickets.ts`, and reading its cache would take its place.
+
+**To run:** the sync is nearly all of our use. It runs 24 times a day, so 24 × 30 = 720 times a month, on one connection. Each run makes one tool call while fewer than 100 tickets changed since the last. A filing or a comment adds 1 to 3 calls.
+
+| Route                     | A month, at our use                                     | How we got there                                                                                                                                                                              | Once the free plan runs out                                                                                                     |
+| ------------------------- | ------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| GitHub's MCP server       | **Unknown**                                             | 720 calls. No price is named in [the README](https://github.com/github/github-mcp-server) or [the server's page](https://github.com/github/github-mcp-server/blob/main/docs/remote-server.md) | **Unknown**                                                                                                                     |
+| … and our sync on Inngest | **From the docs:** $0                                   | 720 runs × 2 executions, the run and its step, is 1,440 of [50,000](https://www.inngest.com/pricing). The other jobs share them                                                               | **From the docs:** it pauses, then [from $99 a month](https://www.inngest.com/pricing)                                          |
+| … and our copy on Neon    | **From the docs:** $0                                   | An estimate: the job runs when `watch` has already woken the database, so it adds almost nothing to the [100 compute hours](https://neon.com/pricing)                                         | **From the docs:** it stops until the next month, or [$0.106 a compute hour](https://neon.com/pricing), with no minimum         |
+| Composio, and our sync    | **From the docs:** $0, plus the 2 rows above            | 720 of [10,000 tool calls](https://composio.dev/pricing), and 1 of 5 connections                                                                                                              | **From the docs:** calls stop. The next plan is [$18 a seat, "Coming soon"](https://composio.dev/pricing), then $0.001 a call   |
+| Nango, with its sync      | **From the docs:** $0, if a sync takes under 50 seconds | 10 free compute hours ÷ 720 runs is 50 seconds a run. How long one takes is **unknown**                                                                                                       | **From the docs:** it stops, then [$50 a month](https://nango.dev/pricing), which includes $50 of use. Compute is $0.72 an hour |
+
+At our use, price doesn't decide: Composio's free plan covers it, Nango's probably does, and GitHub names no price. What differs is who holds our access, and who maintains the sync.
 
 ## The flow
 
@@ -76,31 +129,37 @@ Thick arrows marked WRITE change something. Every other arrow reads or passes co
 
 ## What we measured
 
-On 2026-12-28, from a laptop, against the real server with 5 sample tickets:
+On 2026-12-28, from a laptop, against the real server with 11 test tickets. With `GITHUB_MCP_TOKEN` in `.env.local`, and a `ticketRepository` with at least 2 tickets that changed at different times, one of them with no label and the later one edited since it was created, this prints them again and checks the first 7 notes below. It only reads:
 
-| What                                  | Result                                       |
-| ------------------------------------- | -------------------------------------------- |
-| Tools with no headers                 | 47                                           |
-| Tools with `X-MCP-Toolsets: issues`   | 11: 6 that read and 5 that write             |
-| Tools with `X-MCP-Readonly: true` too | 6, which is what WorkBot connects with today |
-| Time to connect                       | Median 416 ms of 10 runs, 776 ms at most     |
-| Time to list the 6 tools              | Median 223 ms, 246 ms at most                |
-| Time to read a page of 5 issues       | Median 910 ms, 1,032 ms at most              |
+```sh
+node --env-file-if-exists=.env.local node_modules/vitest/vitest.mjs run --config vitest.live.config.mts src/lib/github.live
+```
 
-- **`since` compares the date of the last change.** An issue edited after it was created came back for a time between the two, and the unedited ones didn't. `orderBy: UPDATED_AT` with `direction: ASC` gives the oldest change first.
-- **The answer is one text part that holds JSON**, with no structured content, so whoever reads it must parse and check it.
-- **A page's cursor holds the date and id of its last issue**, not a page number. So a ticket that changes between 2 pages makes the sync skip nothing: when we assigned one after reading its page, every other ticket still came, and the changed one came again at the end.
-- **Empty fields are left out.** An issue with no labels has no `labels`. Labels and assignees are lists of names, and no answer carries the issue's link, so we build it from the repository and the number.
-- **GitHub opens a session for each connection.** The client ends it on closing, which took 217 ms in one run.
-- **The write tools answer with an `id` and a `url`**, and the ticket's number is the end of the URL. An `X-MCP-Tools` header narrows the connection to the 4 tools a write uses.
-- **A new ticket shows in `list_issues` at once**, and a new comment in `issue_read`: the live test finds both right after writing them.
-- **A bad token fails on connecting**, with a 401 and "unauthorized: token authentication failed". A repository that doesn't exist connects, and then the tool answers with an error.
+| What                                  | Result                                     |
+| ------------------------------------- | ------------------------------------------ |
+| Tools with no headers                 | 47                                         |
+| Tools with `X-MCP-Toolsets: issues`   | 11: 6 that read and 5 that write           |
+| Tools with `X-MCP-Readonly: true` too | 6, which is what the sync connects with    |
+| Time to connect and list the 6 tools  | Median 619 ms of 10 runs, 638 ms at most   |
+| Time to read a page of 11 tickets     | Median 990 ms of 10 runs, 1,246 ms at most |
+
+- **`since` compares the date of the last change**, and includes that moment. `orderBy: UPDATED_AT` with `direction: ASC` gives the oldest change first.
+- **The answer is text that holds JSON**, so whoever reads it must parse and check it.
+- **A page's cursor holds the date of its last issue**, not a page number.
+- **Empty fields are left out.** An issue with no labels has no `labels`.
+- **`list_issues` gives no link to an issue**, so we build it from the repository and the number.
+- **A bad token fails on connecting**, with "unauthorized".
+- **A repository that doesn't exist connects**, and then the tool answers with an error.
+
+`src/lib/ticket-tools.live`, in place of `src/lib/github.live` in the command, checks the next 2. It files a real ticket, comments on it and closes it:
+
+- **The write tools answer with a `url`.** For a new ticket, its number is the end of it. An `X-MCP-Tools` header narrows the connection to the 4 tools a write uses, which the test prints.
+- **A new ticket shows in `list_issues` at once**, and a new comment in `issue_read`: the test finds both right after writing them.
 
 ## Who syncs
 
 **We do**, with an Inngest function, [`sync-tickets`](../src/inngest/sync-tickets.ts), every hour, and with the Sync now button at `/admin/tickets`. It asks GitHub for the issues changed since 5 minutes before the newest change in our copy, 100 a page and oldest change first, and saves each page in `tickets`. So a run that stops partway starts again from the last change saved. Two pulls can run at once, since a ticket is only replaced by the same version or a newer one. Its connection can only read, set by the `X-MCP-Readonly` header.
 
-- **Why not Nango:** it would run the schedule and keep a cache, but we'd still copy that cache into Postgres. We already run Inngest and Postgres.
 - **Why every hour:** the course's reference is every 15 minutes, but each sync wakes the database on Neon, which then stays up for at least 5 minutes. We estimate that every 15 minutes would take the scheduled jobs from about 15 to 61 of the free plan's 100 compute hours a month. On the hour, `watch` has already woken it, so the sync adds almost nothing. On a paid plan, a shorter wait is a change to one line.
 - **Why 5 minutes before:** GitHub's dates stop at the second. A ticket edited twice in one second, while a pull runs, can leave the first edit in our copy under the second one's date. The next pull reads those minutes again and corrects it, unless the pull took longer than that.
 - **The limits:** asking for what changed never shows what was deleted, so a deleted issue stays in our copy. An expired token leaves the copy stale: the page shows its age, and no alert is raised.
@@ -121,7 +180,18 @@ To file as each person, we would:
 - **The repository's name** varies by customer, so it is `ticketRepository` in [`content/customer.json`](../content/customer.json). A customer without one has no ticketing system.
 - **The token** is a secret, and that file reaches the browser. So the token goes in the environment, read by [`src/lib/config.ts`](../src/lib/config.ts).
 
+## Turning it off, or removing it
+
+- **Off:** unset `GITHUB_MCP_TOKEN` and deploy again. `/admin/tickets` stays in the menu and says that no ticketing system is connected. `sync-tickets` still runs every hour and does nothing. A terminal without the token has no ticket tools. The rows already copied stay in the database, and nothing shows them. With the token back, the sync continues from the last change.
+- **Removed:** revert the code and the schema. The schema never drops a table, so `tickets`, `syncs` and `filings` stay in production until someone drops them by hand. Without `filings`, WorkBot forgets which keys it used. The tickets themselves stay in GitHub.
+
+## Out of scope
+
+- **A CRM through Composio:** the customer has named none, and we've no Composio account.
+- **Reminders in a calendar:** we opened no calendar account.
+- **Each person signing in as themselves:** it needs an app registered with GitHub, a token kept for each person, and a GitHub account for each. [Who a ticket is filed as](#who-a-ticket-is-filed-as) has the steps.
+
 ## What the docs didn't settle
 
-- **How often we may call the server.** We found no limit for it.
+- **What GitHub's MCP server costs**, now or later.
 - **Whether Nango's free plan asks for a card.** Its pricing page doesn't say.

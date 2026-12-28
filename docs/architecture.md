@@ -22,7 +22,7 @@ flowchart LR
   end
 
   Engine["Workflow engine and queue<br/>Inngest: document-approval,<br/>reminders, sync-tickets, watch"]
-  DB[("Postgres + pgvector<br/>Neon: 15 tables")]
+  DB[("Postgres + pgvector<br/>Neon: 16 tables")]
   MCP["MCP servers<br/>database, posthog"]
 
   subgraph Models["Models"]
@@ -72,7 +72,7 @@ flowchart LR
 - **Dashed border:** only on an engineer's machine. The terminal runs the same modules as the app, and so do the browser agent and the framework comparison, which only it starts.
 - **Thick dotted border:** built and checked in CI, but not deployed. That is the public site, which shares nothing with the app, so no arrow reaches it.
 
-Of the customer's own systems, the app reads one: every hour `sync-tickets` copies the tickets from GitHub, through its MCP server, and `/admin/tickets` shows the copy. The app writes to none of them. The terminal chat writes to that one: it files tickets and comments, after a person says yes. [Integrations](integrations.md) has the route chosen for each, and the ticket flow.
+Of the customer's own systems, the app reads one: every hour `sync-tickets` copies the tickets from GitHub, through its MCP server, and `/admin/tickets` shows the copy. The app writes to none of them. The terminal chat (`pnpm chat`) writes to that one. On top of the knowledge base, notes and web pages, it has 3 ticket tools: `find_ticket` searches the copy, and `file_ticket` and `comment_on_ticket` write to GitHub after a person says yes. [Integrations](integrations.md) has the route chosen for each system, what ticketing costs, and the ticket flow.
 
 ## Agents
 
