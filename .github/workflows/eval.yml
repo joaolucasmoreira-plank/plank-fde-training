@@ -1,0 +1,197 @@
+name: Evals
+
+# What each job does is in cli/AGENTS.md, under `pnpm eval`. A pull request
+# brings its own copy of this file, so read its diff before approving a run.
+# Neither job uses the pnpm cache: Check runs on code nobody approved, and
+# could leave a changed package there.
+
+on:
+  pull_request:
+    # What decides WorkBot's answers and their scores
+    paths:
+      - pnpm-lock.yaml
+      - .github/workflows/eval.yml
+      - content/customer.json
+      - content/knowledge/**
+      - content/eval/**
+      - "!content/eval/scoreboard.jsonl"
+      - "!content/eval/fleet.json"
+      - "!content/eval/calibration.json"
+      - cli/eval.ts
+      - cli/gate.ts
+      - cli/golden.ts
+      - cli/extraction-eval.ts
+      - cli/route-table.ts
+      - src/lib/system-prompt.ts
+      - src/lib/customer.ts
+      - src/lib/chat.ts
+      - src/lib/eval.ts
+      - src/lib/eval-suite.ts
+      - src/lib/eval-documents.ts
+      - src/lib/intake.ts
+      - src/lib/extract.ts
+      - src/lib/document-model.ts
+      - src/lib/models.ts
+      - src/lib/routing.ts
+      - src/lib/providers.ts
+      - src/lib/tool.ts
+      - src/lib/tools.ts
+      - src/lib/calculator.ts
+      - src/lib/knowledge-tools.ts
+      - src/lib/knowledge.ts
+      - src/lib/knowledge-layout.ts
+      - src/lib/schema.ts
+      - src/lib/front-matter.ts
+      - src/lib/embeddings.ts
+      - src/lib/web.ts
+      - src/lib/tracing.ts
+      - src/lib/scoreboard.ts
+      - src/lib/requests/options.ts
+      - src/lib/requests/model.ts
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+
+# For the whole run, so a push also cancels one that waits for approval
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions: {}
+
+jobs:
+  smoke:
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      !startsWith(github.head_ref, 'fleet_') &&
+      github.event.pull_request.user.login != 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: evals
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      # The commit, not the merge or the branch: a push after the approval can't swap it
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 26
+          package-manager-cache: false
+
+      - run: pnpm install --frozen-lockfile
+
+      # Its own time limit, so the comment still gets written after it
+      - run: pnpm eval --task all --smoke --gate --report "$RUNNER_TEMP/report.md"
+        timeout-minutes: 10
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          DATABASE_URL: memory://
+
+      # After a cancelled run too, so an older PASS never stays
+      - name: Comment the report
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PULL_REQUEST: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          report="$RUNNER_TEMP/report.md"
+          if [ ! -s "$report" ]; then
+            echo "The evals on ${HEAD_SHA:0:7} ended without a report. [See the run]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID)." > "$report"
+          fi
+          gh pr comment "$PULL_REQUEST" --edit-last --create-if-none --body-file "$report"
+
+  nightly:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: evals_nightly
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      # Adds the earlier nights to this checkout's scoreboard, so the eval
+      # compares with the last one. Stops here when this commit has all 3 tasks.
+      - name: Read the earlier nights
+        id: earlier
+        run: |
+          nights="$RUNNER_TEMP/nights.jsonl"
+          found=0
+          git ls-remote --exit-code origin refs/heads/eval_scoreboard || found=$?
+          case $found in
+            0)
+              git fetch --depth 1 origin eval_scoreboard:refs/remotes/origin/eval_scoreboard
+              git show origin/eval_scoreboard:scoreboard.jsonl > "$nights"
+              ;;
+            2) touch "$nights" ;; # The first night: no branch yet
+            *) exit 1 ;;
+          esac
+          tasks=$(jq -s '[.[] | select(.commit as $commit | env.GITHUB_SHA | startswith($commit)) | .task] | unique | length' "$nights")
+          if [ "$tasks" -eq 3 ]; then
+            echo "The 3 tasks are already recorded for $GITHUB_SHA."
+            exit 0
+          fi
+          cat "$nights" >> content/eval/scoreboard.jsonl
+          cp content/eval/scoreboard.jsonl "$RUNNER_TEMP/before.jsonl"
+          echo "run=true" >> "$GITHUB_OUTPUT"
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
+        if: steps.earlier.outputs.run == 'true'
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        if: steps.earlier.outputs.run == 'true'
+        with:
+          node-version: 26
+          package-manager-cache: false
+
+      - run: pnpm install --frozen-lockfile
+        if: steps.earlier.outputs.run == 'true'
+
+      - run: pnpm eval --task all --record --gate
+        if: steps.earlier.outputs.run == 'true'
+        timeout-minutes: 20
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          DATABASE_URL: memory://
+
+      # After a failed gate too: a bad night is worth seeing on /admin/evals
+      - name: Save this night to the eval_scoreboard branch
+        if: ${{ !cancelled() && steps.earlier.outputs.run == 'true' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          before="$RUNNER_TEMP/before.jsonl"
+          tonight="$RUNNER_TEMP/tonight.jsonl"
+          tail -c "+$(($(wc -c < "$before") + 1))" content/eval/scoreboard.jsonl > "$tonight"
+          if [ ! -s "$tonight" ]; then
+            echo "Nothing was recorded."
+            exit 0
+          fi
+          branch="$RUNNER_TEMP/eval_scoreboard"
+          if git rev-parse --quiet --verify origin/eval_scoreboard; then
+            git worktree add --detach "$branch" origin/eval_scoreboard
+          else
+            git worktree add --orphan -b eval_scoreboard "$branch"
+          fi
+          cat "$tonight" >> "$branch/scoreboard.jsonl"
+          # Keeps Vercel from building the branch
+          echo '{ "git": { "deploymentEnabled": false } }' > "$branch/vercel.json"
+          cd "$branch"
+          git add scoreboard.jsonl vercel.json
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Record the evals on ${GITHUB_SHA:0:7}"
+          gh auth setup-git
+          git push origin HEAD:refs/heads/eval_scoreboard
