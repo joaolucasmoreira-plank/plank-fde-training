@@ -24,6 +24,11 @@ export const documentReviewed = eventType("document/reviewed", {
   }),
 });
 
+/** Pulls the customer's tickets now. */
+export const ticketSyncRequested = eventType("tickets/sync.requested", {
+  schema: z.object({}).strict(),
+});
+
 /** Starts the morning reminders. */
 export const remindersRequested = eventType("reminders/requested", {
   schema: z.object({}).strict(),

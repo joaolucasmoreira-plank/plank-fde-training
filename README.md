@@ -121,6 +121,7 @@ In Postgres:
 | What WorkBot remembers about each person, by email                                                                      | `memories`, `memory_resets`                      | Until they forget it at `/settings`; the date they asked stays                                          |
 | Uploaded documents, whole, with the fields read from them and the uploader's email, even after their request is deleted | `inbox`                                          | Not deleted                                                                                             |
 | Messages to people, by email, which may quote a request's title or a file's name                                        | `notifications`                                  | Not deleted                                                                                             |
+| A copy of the customer's tickets, with the assignee's GitHub login, even after they're deleted on GitHub                | `tickets`                                        | Not deleted                                                                                             |
 | Who made each model call, by email, and its cost, never what was asked or answered                                      | `traces`                                         | Not deleted                                                                                             |
 | How often each person used a limited feature, by email, and sign-in attempts, by email and IP address                   | `rate_limits`                                    | Until their next use; sign-in attempts, until the next attempt by anyone once their 10 minutes are over |
 
@@ -144,7 +145,7 @@ Outside Postgres:
 together: what runs, where the state is, which model does what, and why.
 
 [`docs/integrations.md`](docs/integrations.md) has the route to each of the customer's
-systems, and the ticket flow. Only the connection to GitHub is built.
+systems, and the ticket flow. Only GitHub's is built, and it only reads.
 
 [`docs/agentic-development.md`](docs/agentic-development.md) explains how we
 build it with Claude Code, Codex and OpenCode, from a brief to a merged pull

@@ -63,6 +63,11 @@ describe("parseCustomer", () => {
       { chatSections: ["faq", "secrets"] },
       'chatSections.1: There is no section "secrets"',
     ],
+    [
+      "a ticket repository without its owner",
+      { ticketRepository: "workbot-tickets" },
+      "ticketRepository: Use <owner>/<repository>",
+    ],
     ["a key it doesn't know", { teem: "it" }, "teem"],
   ])("refuses %s", (_, change, problem) => {
     expect(() => parseCustomer({ ...file, ...change })).toThrow(
@@ -70,6 +75,12 @@ describe("parseCustomer", () => {
     );
     expect(() => parseCustomer({ ...file, ...change })).toThrow(problem);
   });
+});
+
+it("takes a customer with no ticketing system", () => {
+  const { ticketRepository, ...rest } = file;
+  expect(ticketRepository).toBeDefined();
+  expect(parseCustomer(rest).ticketRepository).toBeUndefined();
 });
 
 describe("teamList", () => {
