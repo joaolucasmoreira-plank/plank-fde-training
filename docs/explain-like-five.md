@@ -20,6 +20,8 @@ What each finished ticket added to WorkBot, in plain words, for someone new to t
 
 1. **Ask:** you tell the chat what to file, and it shows you the exact ticket.
 2. **Confirm:** nothing is sent until you say yes.
-3. **Copy:** every 15 minutes, WorkBot copies new and changed tickets into its own database, so the chat can search them.
+3. **Copy:** every hour, WorkBot copies new and changed tickets into its own database, so the chat can search them.
 
 Every ticket will carry the name of one shared account, not yours. The calendar, email and chat apps have a likely route too, but no date. This is only the plan: none of it is built yet.
+
+**Connect to GitHub's MCP server (a phone line that only listens).** WorkBot now has a line to GitHub, the website where the customer's tickets will live. It uses MCP, a common way for AI apps to reach other tools. For now the line only listens: WorkBot can read tickets, but can't write or change any. We tried it on 5 made-up tickets: connecting takes about half a second, and reading them about 1 second. Nothing in the app uses the line yet, so you won't see a change. Copying tickets into WorkBot and filing new ones from the chat come later.

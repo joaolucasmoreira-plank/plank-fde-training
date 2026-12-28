@@ -21,8 +21,8 @@ flowchart LR
     Steps["/api/inngest<br/>workflow steps"]
   end
 
-  Engine["Workflow engine and queue<br/>Inngest: document-approval,<br/>reminders, watch"]
-  DB[("Postgres + pgvector<br/>Neon: 13 tables")]
+  Engine["Workflow engine and queue<br/>Inngest: document-approval,<br/>reminders, sync-tickets, watch"]
+  DB[("Postgres + pgvector<br/>Neon: 15 tables")]
   MCP["MCP servers<br/>database, posthog"]
 
   subgraph Models["Models"]
@@ -72,7 +72,7 @@ flowchart LR
 - **Dashed border:** only on an engineer's machine. The terminal runs the same modules as the app, and so do the browser agent and the framework comparison, which only it starts.
 - **Thick dotted border:** built and checked in CI, but not deployed. That is the public site, which shares nothing with the app, so no arrow reaches it.
 
-The app doesn't use any of the customer's own systems yet: `src/lib/github.ts` can read tickets through GitHub's MCP server, and nothing calls it. [Integrations](integrations.md) has the route chosen for each, and the ticket flow.
+Of the customer's own systems, the app reads one: every hour `sync-tickets` copies the tickets from GitHub, through its MCP server, and `/admin/tickets` shows the copy. The app writes to none of them. [Integrations](integrations.md) has the route chosen for each, and the ticket flow.
 
 ## Agents
 
@@ -118,7 +118,8 @@ Tokens read from the prompt cache cost a tenth of the input price on Haiku and G
 2. **The inbox** (`inbox`) keeps each uploaded file's bytes and status, so a retried step can read the file again. `notifications` is the outbox: messages are written there and shown on `/admin/inbox`, and nothing sends them yet.
 3. **People's state**: `memories` holds facts by signed-in email, and `memory_resets` when someone asked to forget. Conversations stay in the browser's `localStorage`, so the server keeps no transcripts.
 4. **Knowledge** is Markdown in `content/knowledge`, reviewed like code. `chunks` is its search index, which can be rebuilt. `notes` holds what the terminal's chat was asked to note.
-5. **Operations**: `prompts` holds the chat's prompt versions, `traces` each model call's cost and outcome (errors, but never the prompt or reply), and `rate_limits` the counts all servers share.
+5. **Tickets**: `tickets` is our copy of the customer's GitHub issues, and `syncs` when it was last pulled. Pages read the copy, never GitHub, so they work while GitHub is down. A ticket deleted there stays here.
+6. **Operations**: `prompts` holds the chat's prompt versions, `traces` each model call's cost and outcome (errors, but never the prompt or reply), and `rate_limits` the counts all servers share.
 
 ### A chat message
 
@@ -196,7 +197,7 @@ What each principle of Day 26 costs WorkBot, counted on 2026-12-24 at commit `5a
 | Principle                                                    | What WorkBot does                                                                                                                                                      | Files                                                                                           | Deploys                                                         | Failure modes                                                                                                                                           |
 | ------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- | --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **One deployable, with modules**                             | One Next.js app, and a second one, `site/`, that isn't deployed. Workflow steps run in the app, called by Inngest                                                      | The site's page is 47 lines, with [11 files around it](#the-counts)                             | 1. The site would be a second                                   | Inngest down: inbox uploads are refused. The site: none, since nobody can open it                                                                       |
-| **Postgres with JSONB, no document database**                | One Postgres, 13 tables. 9 JSONB columns hold what a model shapes: records, findings, scenes                                                                           | Nothing extra                                                                                   | Nothing extra                                                   | Postgres down stops requests and chat: there is no fallback                                                                                             |
+| **Postgres with JSONB, no document database**                | One Postgres, 15 tables. 9 JSONB columns hold what a model shapes: records, findings, scenes                                                                           | Nothing extra                                                                                   | Nothing extra                                                   | Postgres down stops requests and chat: there is no fallback                                                                                             |
 | **Tools to find and read, no retrieval pipeline by default** | Models use `find`, `ls`, `cat` and `grep`. Embeddings serve only `find`                                                                                                | 1, `embeddings.ts` (189 lines)                                                                  | 1 step by hand: `pnpm knowledge:index` after a document changes | A forgotten step leaves `find` on old text. Voyage down: search matches words                                                                           |
 | **Thin routes, plain functions, typed queries**              | Routes and actions call functions in `src/lib`, which hold their own SQL. No controller, service or repository classes                                                 | Nothing: no layer to pass through. A typed column has [its own price](#the-counts)              | Nothing                                                         | Nothing                                                                                                                                                 |
 | **One agent, and a second only when an eval shows it helps** | 1 design delegates, with no eval of it: the terminal's reply pipeline (3 subagents). The research analyst's 2 specialists went in WB-171, when the eval showed no gain | 2: `reply.ts` and `reply-hooks.ts` (820 lines)                                                  | Nothing                                                         | Nothing in production: the pipeline runs only in the terminal. [Dollars and seconds](#what-delegation-costs) are below                                  |
@@ -326,7 +327,7 @@ flowchart TB
         PChat["/chat"]
         PVoice["/voice"]
         PKnow["/knowledge · /policies (public)"]
-        PAdmin["/admin · overview · inbox · traces · prompts · evals · assistant · settings"]
+        PAdmin["/admin · overview · inbox · traces · prompts · evals · tickets · assistant · settings"]
         PDash["/dashboards · /settings"]
       end
 
@@ -367,12 +368,13 @@ flowchart TB
         Tracing["tracing.ts: withTrace · traced<br/>traceSummary · modelHealth · spend"]
         Scoreboard["scoreboard.ts<br/>eval runs · frameworks · fleet"]
         GitHubMcp["github.ts: withGitHub<br/>mcp.ts: connect · withConnection"]
+        Tickets["tickets.ts: pullTickets · syncTickets<br/>listTickets · findTickets · lastSync"]
       end
 
       subgraph Inngest["src/inngest"]
         IClient["client.ts (workbot)"]
-        IEvents["events.ts: document/received<br/>document/reviewed · reminders/requested"]
-        IFuncs["functions.ts: document-approval · reminders · watch<br/>inbox.ts · notify.ts"]
+        IEvents["events.ts: document/received<br/>document/reviewed · reminders/requested<br/>tickets/sync.requested"]
+        IFuncs["functions.ts: document-approval · reminders · sync-tickets · watch<br/>inbox.ts · notify.ts"]
       end
     end
   end
@@ -389,7 +391,7 @@ flowchart TB
   end
 
   subgraph External["External services"]
-    Neon[("Neon Postgres + pgvector<br/>requests · notes · memories · memory_resets<br/>chunks · reports · recordings · documents · rate_limits<br/>inbox · notifications · traces · prompts")]
+    Neon[("Neon Postgres + pgvector<br/>requests · notes · memories · memory_resets<br/>chunks · reports · recordings · documents · rate_limits<br/>inbox · notifications · traces · prompts · tickets · syncs")]
     Anthropic["Anthropic API"]
     Gemini["Gemini API"]
     Cohere["Cohere cohere-transcribe-2.0"]
@@ -468,6 +470,10 @@ flowchart TB
   IFuncs --> Docs
   IFuncs --> Neon
   IFuncs -- "watch" --> Tracing
+  IFuncs -- "sync-tickets" --> Tickets
+  PAdmin -- "ticket-actions.ts: Sync now" --> Tickets
+  Tickets --> GitHubMcp
+  Tickets --> Neon
 
   Terminal --> Chat
   Terminal --> Research

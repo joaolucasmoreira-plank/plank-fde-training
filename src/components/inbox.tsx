@@ -18,6 +18,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { UtcTime } from "@/components/utc-time";
 import { requireAdmin } from "@/lib/auth";
 import type { Kind } from "@/lib/document-model";
 import { listInbox, type InboxItem } from "@/lib/inbox";
@@ -79,32 +80,6 @@ const kindLabels: Record<Kind, string> = {
   letter: "Letter",
   job: "Job posting",
 };
-
-const clock = new Intl.DateTimeFormat("en-GB", {
-  hour: "2-digit",
-  minute: "2-digit",
-  timeZone: "UTC",
-});
-
-const dayOf = new Intl.DateTimeFormat("en-GB", {
-  day: "numeric",
-  month: "short",
-  timeZone: "UTC",
-});
-
-/** A time as HH:MM UTC, with the day first when it isn't today (UTC), and the full time on hover. */
-function Time({ iso }: { iso: string }) {
-  const date = new Date(iso);
-  const day = dayOf.format(date);
-  const today = day === dayOf.format(new Date());
-  const sameYear = date.getUTCFullYear() === new Date().getUTCFullYear();
-  return (
-    <time dateTime={iso} title={iso}>
-      {today && sameYear ? "" : `${day}, `}
-      {clock.format(date)} UTC
-    </time>
-  );
-}
 
 /** The statuses a run is still moving, without waiting for anyone. */
 const running = new Set<InboxStatus>(["received", "extracted"]);
@@ -202,7 +177,7 @@ export async function Inbox() {
                     )}
                   </TableCell>
                   <TableCell className="text-right text-muted-foreground tabular-nums">
-                    <Time iso={item.updatedAt} />
+                    <UtcTime iso={item.updatedAt} />
                   </TableCell>
                 </TableRow>
               );
@@ -249,7 +224,7 @@ export async function Inbox() {
                     </Link>
                   </TableCell>
                   <TableCell className="text-right text-muted-foreground tabular-nums">
-                    <Time iso={note.createdAt} />
+                    <UtcTime iso={note.createdAt} />
                   </TableCell>
                 </TableRow>
               ))}

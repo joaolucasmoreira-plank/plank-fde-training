@@ -1,6 +1,6 @@
 # Integrations
 
-How WorkBot will reach each of the customer's systems, decided on Day 27 before any code. **Only the connection to GitHub's MCP server is built, and nothing in the app uses it yet**: [`src/lib/mcp.ts`](../src/lib/mcp.ts) connects to any MCP server, and [`src/lib/github.ts`](../src/lib/github.ts) to GitHub's. The filing, the sync and the search are still a plan. The choice of GitHub's MCP server for tickets is D20 in [the decisions](../brain/architecture/decisions.md).
+How WorkBot will reach each of the customer's systems, decided on Day 27 before any code. **The connection to GitHub's MCP server and the sync are built**: [`src/lib/mcp.ts`](../src/lib/mcp.ts) connects to any MCP server, [`src/lib/github.ts`](../src/lib/github.ts) to GitHub's, and [`src/lib/tickets.ts`](../src/lib/tickets.ts) copies the tickets, which `/admin/tickets` shows. The filing and the chat's search are still a plan. The choice of GitHub's MCP server for tickets is D20 in [the decisions](../brain/architecture/decisions.md).
 
 Two words, used the same way throughout:
 
@@ -9,11 +9,11 @@ Two words, used the same way throughout:
 
 ## The routes
 
-| System         | Route                                                   | What it needs                                                                                | Result                                                                                          |
-| -------------- | ------------------------------------------------------- | -------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
-| Ticketing      | GitHub's MCP server, and our own sync                   | A GitHub account, and a fine-grained token that reaches the issues of `workbot-tickets` only | The connection is [measured](#what-we-measured). The rest will be, by the tickets that build it |
-| Calendar       | Composio's Google Calendar tools. Not connected         | A Composio account and API key, and each person's sign-in with Google                        | From the docs                                                                                   |
-| Email and chat | Composio's Gmail, Outlook or Slack tools. Not connected | A Composio account and API key, and a sign-in for the account that sends                     | From the docs                                                                                   |
+| System         | Route                                                   | What it needs                                                                                | Result                                                                                                            |
+| -------------- | ------------------------------------------------------- | -------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| Ticketing      | GitHub's MCP server, and our own sync                   | A GitHub account, and a fine-grained token that reaches the issues of `workbot-tickets` only | The connection and the paging are [measured](#what-we-measured). The filing will be, by the ticket that builds it |
+| Calendar       | Composio's Google Calendar tools. Not connected         | A Composio account and API key, and each person's sign-in with Google                        | From the docs                                                                                                     |
+| Email and chat | Composio's Gmail, Outlook or Slack tools. Not connected | A Composio account and API key, and a sign-in for the account that sends                     | From the docs                                                                                                     |
 
 - **Calendar:** we opened no calendar account, so the [reminders](../src/inngest/reminders.ts) from Day 18 keep their own schedule, every day at 9:00 UTC.
 - **Email and chat:** messages stay in [the outbox](../src/lib/notify.ts), which nothing sends from.
@@ -42,7 +42,7 @@ flowchart LR
   Filings[("filings<br/>one row per key")]
   Confirm{"Person confirms<br/>the preview?"}
   GitHub["GitHub Issues<br/>through GitHub's MCP server"]
-  Sync["sync-tickets<br/>every 15 minutes"]
+  Sync["sync-tickets<br/>every hour"]
   Tickets[("tickets<br/>our copy")]
   Find["find_ticket"]
   Stop["Nothing is sent"]
@@ -64,7 +64,7 @@ Thick arrows marked WRITE change something. Every other arrow reads or passes co
 - **The preview comes first.** The tool saves exactly what it would send, whole, with a new key and the person's email, and shows it. It shows plain text, not rendered Markdown, which would hide a comment or an image's address. The confirmation sends back only the key. The server then checks that the same person is confirming, and sends what it saved. So neither the model nor the browser can change it after the person has read it.
 - **Code holds the write, not the prompt.** The chat reads web pages, and a malicious one could tell the model to file something. Confirmations also get a limit per person, like [the app's other limits](architecture.md#reliability).
 - **A key is sent once.** GitHub's tools take no key of their own. The row in `filings` says whether its preview is waiting, being sent, filed or failed, so a second click sends nothing. After a clear refusal from GitHub, such as an expired token, the person can try again.
-- **`find_ticket` reads our copy, never GitHub.** Searching stays quick, and works while GitHub is down. A ticket can take up to 15 minutes to show.
+- **`find_ticket` reads our copy, never GitHub.** Searching stays quick, and works while GitHub is down. A ticket can take up to an hour to show, unless an admin presses Sync now.
 - **Everyone signed in can find and comment on every ticket**, as they can already read every request. Nothing that some of them mustn't see belongs in `workbot-tickets`.
 - **A ticket's text is untrusted**, like a web page's: whoever wrote it could have hidden instructions for the model in it. They can't file anything without a confirmation. But the chat's replies can link anywhere today, so a link could carry a ticket's words out when someone clicks it. Limit the chat's links, as [a request's report](architecture.md#what-delegation-costs) already does, before `find_ticket` ships.
 
@@ -83,17 +83,19 @@ On 2026-12-28, from a laptop, against the real server with 5 sample tickets:
 
 - **`since` compares the date of the last change.** An issue edited after it was created came back for a time between the two, and the unedited ones didn't. `orderBy: UPDATED_AT` with `direction: ASC` gives the oldest change first.
 - **The answer is one text part that holds JSON**, with no structured content, so whoever reads it must parse and check it.
-- **A page's cursor holds the date and id of its last issue**, not a page number.
+- **A page's cursor holds the date and id of its last issue**, not a page number. So a ticket that changes between 2 pages makes the sync skip nothing: when we assigned one after reading its page, every other ticket still came, and the changed one came again at the end.
+- **Empty fields are left out.** An issue with no labels has no `labels`. Labels and assignees are lists of names, and no answer carries the issue's link, so we build it from the repository and the number.
 - **GitHub opens a session for each connection.** The client ends it on closing, which took 217 ms in one run.
 - **A bad token fails on connecting**, with a 401 and "unauthorized: token authentication failed". A repository that doesn't exist connects, and then the tool answers with an error.
 
 ## Who syncs
 
-**We do**, with an Inngest function, `sync-tickets`, every 15 minutes. It asks GitHub for the issues changed since the newest change in our copy, 100 a page and oldest change first, and saves each page in `tickets`. So a run that stops partway starts again from the last change saved. Its connection can only read, set by the `X-MCP-Readonly` header.
+**We do**, with an Inngest function, [`sync-tickets`](../src/inngest/sync-tickets.ts), every hour, and with the Sync now button at `/admin/tickets`. It asks GitHub for the issues changed since 5 minutes before the newest change in our copy, 100 a page and oldest change first, and saves each page in `tickets`. So a run that stops partway starts again from the last change saved. Two pulls can run at once, since a ticket is only replaced by the same version or a newer one. Its connection can only read, set by the `X-MCP-Readonly` header.
 
 - **Why not Nango:** it would run the schedule and keep a cache, but we'd still copy that cache into Postgres. We already run Inngest and Postgres.
-- **Why 15 minutes:** it's the course's reference, and no measurement backs it. A shorter wait means more calls to GitHub.
-- **The limit:** asking for what changed never shows what was deleted, so a deleted issue stays in our copy.
+- **Why every hour:** the course's reference is every 15 minutes, but each sync wakes the database on Neon, which then stays up for at least 5 minutes. We estimate that every 15 minutes would take the scheduled jobs from about 15 to 61 of the free plan's 100 compute hours a month. On the hour, `watch` has already woken it, so the sync adds almost nothing. On a paid plan, a shorter wait is a change to one line.
+- **Why 5 minutes before:** GitHub's dates stop at the second. A ticket edited twice in one second, while a pull runs, can leave the first edit in our copy under the second one's date. The next pull reads those minutes again and corrects it, unless the pull took longer than that.
+- **The limits:** asking for what changed never shows what was deleted, so a deleted issue stays in our copy. An expired token leaves the copy stale: the page shows its age, and no alert is raised.
 
 ## Who a ticket is filed as
 
@@ -108,12 +110,11 @@ To file as each person, we would:
 
 ## Where the settings go
 
-- **The repository's name** varies by customer, so it goes in [`content/customer.json`](../content/customer.json).
+- **The repository's name** varies by customer, so it is `ticketRepository` in [`content/customer.json`](../content/customer.json). A customer without one has no ticketing system.
 - **The token** is a secret, and that file reaches the browser. So the token goes in the environment, read by [`src/lib/config.ts`](../src/lib/config.ts).
 
 ## What the docs didn't settle
 
-- **Whether an issue that changes between 2 pages can make the sync skip another.** The cursor holds a date and an id, so a moved issue shouldn't shift the others, but we haven't changed one between 2 pages to see. Until it's tested, the sync shouldn't count on oldest first alone: each run could also read again a little before the last change saved.
 - **How often we may call the server.** We found no limit for it.
 - **Whether Nango's free plan asks for a card.** Its pricing page doesn't say.
 - **What to do when GitHub's answer is lost.** The issue may or may not exist by then, so sending it again could file it twice. Whoever builds the filing has to decide.

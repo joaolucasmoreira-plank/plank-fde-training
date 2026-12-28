@@ -53,5 +53,6 @@
     "letter": "operations",
     "job": "operations"
   },
-  "chatSections": ["faq", "policies"]
+  "chatSections": ["faq", "policies"],
+  "ticketRepository": "joaolucasmoreira-plank/workbot-tickets"
 }

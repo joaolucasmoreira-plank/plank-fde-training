@@ -13,6 +13,7 @@ export const adminSections = [
   { href: "/admin/traces", label: "Traces" },
   { href: "/admin/prompts", label: "Prompts" },
   { href: "/admin/evals", label: "Evals" },
+  { href: "/admin/tickets", label: "Tickets" },
   { href: "/admin/settings", label: "Settings" },
   { href: "/admin/assistant", label: "Assistant" },
 ] as const;

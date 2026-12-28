@@ -59,6 +59,11 @@ const customerSchema = z
         }),
       )
       .min(1),
+    /** The GitHub repository whose issues are the customer's tickets. Without it, there's no ticketing system. */
+    ticketRepository: z
+      .string()
+      .regex(/^[\w.-]+\/[\w.-]+$/, "Use <owner>/<repository>")
+      .optional(),
   })
   .superRefine((customer, context) => {
     const ids = customer.teams.map(({ id }) => id);

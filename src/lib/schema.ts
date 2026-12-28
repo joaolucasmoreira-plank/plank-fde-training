@@ -253,6 +253,28 @@ export const schema: readonly string[] = [
     created_at timestamptz not null default now(),
     primary key (name, version)
   )`,
+  // The copy of the customer's tickets (src/lib/tickets.ts). `source` is the
+  // GitHub repository, as "owner/name", and `updated_at` when the ticket last
+  // changed there, not when it was copied.
+  `create table if not exists tickets (
+    source text not null,
+    number integer not null check (number > 0),
+    title text not null,
+    body text not null,
+    state text not null check (state in ('open', 'closed')),
+    assignee text,
+    labels jsonb not null check (jsonb_typeof(labels) = 'array'),
+    link text not null,
+    updated_at timestamptz not null,
+    primary key (source, number)
+  )`,
+  `create index if not exists tickets_source_updated_at_idx
+    on tickets (source, updated_at desc, number desc)`,
+  // When each source's tickets were last pulled to the end.
+  `create table if not exists syncs (
+    source text primary key,
+    pulled_at timestamptz not null
+  )`,
   // What people tell WorkBot about themselves stays out of the database MCP
   // server's reach (mcp/database-role.sql), even though the role's default
   // privileges let it read every new table.
