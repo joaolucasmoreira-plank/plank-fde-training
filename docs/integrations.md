@@ -70,7 +70,7 @@ Thick arrows marked WRITE change something. Every other arrow reads or passes co
 
 ## Who syncs
 
-**We do**, with an Inngest function, `sync-tickets`, every 15 minutes. It asks GitHub for the issues changed since the newest change in our copy, 100 a page and oldest change first, and saves each page in `tickets`. The order matters: a run that stops partway then misses nothing, because the next one starts from the last change saved. Its connection can only read, set by the `X-MCP-Readonly` header.
+**We do**, with an Inngest function, `sync-tickets`, every 15 minutes. It asks GitHub for the issues changed since the newest change in our copy, 100 a page and oldest change first, and saves each page in `tickets`. So a run that stops partway starts again from the last change saved. Its connection can only read, set by the `X-MCP-Readonly` header.
 
 - **Why not Nango:** it would run the schedule and keep a cache, but we'd still copy that cache into Postgres. We already run Inngest and Postgres.
 - **Why 15 minutes:** it's the course's reference, and no measurement backs it. A shorter wait means more calls to GitHub.
@@ -96,6 +96,7 @@ To file as each person, we would:
 
 - **How many issue tools there are.** The course counts 10 of 46, and GitHub's README lists 11 for issues. Count them on the first connection.
 - **What `since` compares.** GitHub's README calls it a filter by date, without saying which date. The sync needs the date of the last change, and a list ordered by it.
+- **Whether an issue that changes between 2 pages can make the sync skip another.** That depends on how GitHub's cursor works. Until it's tested, the sync shouldn't count on oldest first alone: each run could also read again a little before the last change saved.
 - **How often we may call the server.** We found no limit for it.
 - **Whether Nango's free plan asks for a card.** Its pricing page doesn't say.
 - **What to do when GitHub's answer is lost.** The issue may or may not exist by then, so sending it again could file it twice. Whoever builds the filing has to decide.
