@@ -1,12 +1,12 @@
 # What the fleet's numbers say
 
-On 2026-12-21, 50 agents took the 50 tasks of [`fleet-tasks.md`](fleet-tasks.md), and all 50 were merged. This page says what the numbers mean, which kinds of task went well, and how to write the next 50. [Agentic development](agentic-development.md) says how to run a fleet.
+On 2026-12-21, 50 agents took the 50 tasks of [`tasks-1.md`](tasks-1.md), and all 50 were merged. The next day, 16 more took those of [`tasks-2.md`](tasks-2.md), and all 16 were merged too. This page says what the numbers mean, which kinds of task went well, and how to write the next ones. Everything up to [the second run](#the-second-run) is about the first. [Agentic development](../agentic-development.md) says how to run a fleet.
 
 Numbers with a # are GitHub issues, unless they say PR.
 
 ## The numbers
 
-`node scripts/fleet.mjs report` prints these from GitHub and `.fleet.json`, which only the machine that ran the fleet has. It counts every task with the `fleet` label, so once the next 50 are filed it mixes both runs: these numbers are from before that. `report --json docs/fleet-tasks.md` counts only that document's tasks, and writes the numbers `/admin/evals` shows to `content/eval/fleet.json`.
+`node scripts/fleet.mjs report` prints these from GitHub and `.fleet.json`, which only the machine that ran the fleet has. It counts every task with the `fleet` label, so it now mixes both runs: these numbers are from before the second. `report --json docs/fleet/tasks-1.md` counts only that document's tasks, and writes the numbers `/admin/evals` shows to `content/eval/fleet.json`.
 
 | Measure                | This run                            | What it tells                                         | What it doesn't                                                                                                                              |
 | ---------------------- | ----------------------------------- | ----------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -54,6 +54,24 @@ One batch also failed its check on a test that timed out on a busy machine, and 
 - **During:** started the run, and started it again after the connection dropped. Restarted #240 and #241.
 - **Decided 2 tasks:** approved fixes made by hand, in an ordinary session outside the queue, for #220 (PR 274) and #239 (PR 294), and a correction to the brief of #239. The queue reviewed both again before merging them.
 - **After:** approved the fixes for the 5 problems, and merged the whole branch into `main` in PR 302.
+
+## The second run
+
+On 2026-12-22, 16 agents took 16 tasks written with the rules below. They merged into `agent_fleet`, and PR 324 brought them into `main`.
+
+| Measure                | Second run                         | First run                 |
+| ---------------------- | ---------------------------------- | ------------------------- |
+| Merged                 | 16 of 16: 6 local, 10 cloud        | 50 of 50                  |
+| First merge to last    | 24 min, and 15 of the 16 in 11 min | 2 h 50 min, with 2 pauses |
+| Agent's start to merge | Median 16 min, 90th percentile 20  | Median 22 min, 90th 87    |
+| Approved first time    | 15 of 16                           | 45 of 48 reviewed         |
+| Had a fix session      | 0                                  | 1                         |
+| Reverted               | 0                                  | 0                         |
+
+The times come from when each pull request merged into `agent_fleet`. `report --json` can't give them for this run: it goes by when the issues closed, which was all at once, with PR 324. Don't compare the pace of the 2 runs too closely, since this one was a third of the size.
+
+- **One task went to a person:** #173, whose brief also closed #229. That issue asked for the time to be measured, and the brief said not to measure it. It's rule 5 again: a task that closes a second issue has to meet that issue's criteria too. It merged after a second review, 33 minutes after its agent started.
+- **The review of the whole branch found 2 problems, both already raised as Medium:** a test in #218 that would have failed from the next day, and code in lists and quotes that #100 stopped highlighting. Both had been approved with comments, which is rule 10 again.
 
 ## The next 50 tasks
 

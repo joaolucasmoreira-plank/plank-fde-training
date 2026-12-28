@@ -29,9 +29,9 @@ The [`/pr-loop` skill](../.claude/skills/pr-loop/SKILL.md) runs these steps, and
 
 ## Tasks for a fleet
 
-[`fleet-tasks.md`](fleet-tasks.md) holds 50 briefs that agents can build at the same time, because no two change the same file: each lists every file it changes, tests and docs included. A task that would change a shared doc, such as the root `AGENTS.md`, puts the wording in its pull request instead. [`fleet-tasks-2.md`](fleet-tasks-2.md) holds the 16 of the second run, [`eval-tasks.md`](eval-tasks.md) the 2 that put the evals in CI, and any later run gets its own document.
+[`fleet/`](fleet/) holds the briefs of each run, a document each, and [the results](fleet/results.md). [`tasks-1.md`](fleet/tasks-1.md) has 50 briefs that agents can build at the same time, because no two change the same file: each lists every file it changes, tests and docs included. A task that would change a shared doc, such as the root `AGENTS.md`, puts the wording in its pull request instead. [`tasks-2.md`](fleet/tasks-2.md) holds the 16 of the second run, [`eval-tasks.md`](fleet/eval-tasks.md) the 2 that put the evals in CI, and any later run gets its own document.
 
-`node scripts/fleet.mjs file docs/fleet-tasks-2.md` files each brief as a GitHub issue labeled `fleet`, and updates the issues that exist. `--dry-run` shows what it would do. Edit the document, not the issues, and run it again. The repository is public, so an agent takes its task from the issue's description, never from a comment. `pnpm test scripts` fails when two briefs of a document share a file or one names no test. File a document only once the one before it is merged, since it refuses to run while another open issue has the label.
+`node scripts/fleet.mjs file docs/fleet/tasks-2.md` files each brief as a GitHub issue labeled `fleet`, and updates the issues that exist. `--dry-run` shows what it would do. Edit the document, not the issues, and run it again. The repository is public, so an agent takes its task from the issue's description, never from a comment. `pnpm test scripts` fails when two briefs of a document share a file or one names no test. File a document only once the one before it is merged, since it refuses to run while another open issue has the label.
 
 ## Running the fleet
 
@@ -80,7 +80,7 @@ The [`/pr-loop` skill](../.claude/skills/pr-loop/SKILL.md) runs these steps, and
 
 A review that finds a security hole in code already on `main` says only that a person needs to look, since the repository is public. The details are in `../plank-fde-training-fleet/reviews/<pull request>-<commit>.md`. The log of every check is in `checks` beside it.
 
-**The report.** `node scripts/fleet.mjs report` prints how the run went, at any time and without changing anything: tasks merged, merges an hour, the time from brief and from agent's start to merge, reverts, fix sessions, and what waits for a person. A brief's time starts when its issue got the `fleet` label. It covers every task ever filed, not one run. [What the fleet's numbers say](fleet.md) explains the first run's, and how to write the next tasks.
+**The report.** `node scripts/fleet.mjs report` prints how the run went, at any time and without changing anything: tasks merged, merges an hour, the time from brief and from agent's start to merge, reverts, fix sessions, and what waits for a person. A brief's time starts when its issue got the `fleet` label. It covers every task ever filed, not one run. [What the fleet's numbers say](fleet/results.md) explains the first 2 runs', and how to write the next tasks.
 
 **When it stops,** by Ctrl+C or with an error, fix what it says and run it again: it carries on without reviewing or merging anything twice. A review or merge that failed 3 times waits for a person, and gets another chance when you start the queue again. It stops by itself after 3 reviews in a row that couldn't run, such as when the plan's usage limit is reached, and when `agent_fleet` has a commit that came from no pull request.
 

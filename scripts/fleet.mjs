@@ -1,6 +1,6 @@
 // Runs a fleet of agents, one a task. docs/agentic-development.md says how.
 //
-// `file <document>`, such as docs/fleet-tasks.md, files its tasks as GitHub
+// `file <document>`, such as docs/fleet/tasks-1.md, files its tasks as GitHub
 // issues labeled `fleet`.
 // Run it again after a failure or an edit: it leaves alone every issue that
 // already matches its task.
