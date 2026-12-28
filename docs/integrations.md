@@ -1,6 +1,6 @@
 # Integrations
 
-How WorkBot will reach each of the customer's systems, decided on Day 27 before any code. **The connection to GitHub's MCP server and the sync are built**: [`src/lib/mcp.ts`](../src/lib/mcp.ts) connects to any MCP server, [`src/lib/github.ts`](../src/lib/github.ts) to GitHub's, and [`src/lib/tickets.ts`](../src/lib/tickets.ts) copies the tickets, which `/admin/tickets` shows. The filing and the chat's search are still a plan. The choice of GitHub's MCP server for tickets is D20 in [the decisions](../brain/architecture/decisions.md).
+How WorkBot will reach each of the customer's systems, decided on Day 27 before any code. **The connection to GitHub's MCP server, the sync, and the filing from the terminal chat are built**: [`src/lib/mcp.ts`](../src/lib/mcp.ts) connects to any MCP server, [`src/lib/github.ts`](../src/lib/github.ts) to GitHub's, and [`src/lib/tickets.ts`](../src/lib/tickets.ts) copies the tickets, which `/admin/tickets` shows, and [`src/lib/ticket-tools.ts`](../src/lib/ticket-tools.ts) finds, files and comments on them. The web chat doesn't have these tools. The choice of GitHub's MCP server for tickets is D20 in [the decisions](../brain/architecture/decisions.md).
 
 Two words, used the same way throughout:
 
@@ -9,11 +9,11 @@ Two words, used the same way throughout:
 
 ## The routes
 
-| System         | Route                                                   | What it needs                                                                                | Result                                                                                                            |
-| -------------- | ------------------------------------------------------- | -------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| Ticketing      | GitHub's MCP server, and our own sync                   | A GitHub account, and a fine-grained token that reaches the issues of `workbot-tickets` only | The connection and the paging are [measured](#what-we-measured). The filing will be, by the ticket that builds it |
-| Calendar       | Composio's Google Calendar tools. Not connected         | A Composio account and API key, and each person's sign-in with Google                        | From the docs                                                                                                     |
-| Email and chat | Composio's Gmail, Outlook or Slack tools. Not connected | A Composio account and API key, and a sign-in for the account that sends                     | From the docs                                                                                                     |
+| System         | Route                                                   | What it needs                                                                                | Result                        |
+| -------------- | ------------------------------------------------------- | -------------------------------------------------------------------------------------------- | ----------------------------- |
+| Ticketing      | GitHub's MCP server, and our own sync                   | A GitHub account, and a fine-grained token that reaches the issues of `workbot-tickets` only | [Measured](#what-we-measured) |
+| Calendar       | Composio's Google Calendar tools. Not connected         | A Composio account and API key, and each person's sign-in with Google                        | From the docs                 |
+| Email and chat | Composio's Gmail, Outlook or Slack tools. Not connected | A Composio account and API key, and a sign-in for the account that sends                     | From the docs                 |
 
 - **Calendar:** we opened no calendar account, so the [reminders](../src/inngest/reminders.ts) from Day 18 keep their own schedule, every day at 9:00 UTC.
 - **Email and chat:** messages stay in [the outbox](../src/lib/notify.ts), which nothing sends from.
@@ -37,10 +37,10 @@ Read on 2026-12-28. We installed neither Composio nor Nango.
 ```mermaid
 flowchart LR
   Person["Person"]
-  Chat["Web chat"]
+  Chat["Terminal chat"]
   Write["file_ticket,<br/>comment_on_ticket"]
+  Confirm{"Person types yes<br/>to the whole text?"}
   Filings[("filings<br/>one row per key")]
-  Confirm{"Person confirms<br/>the preview?"}
   GitHub["GitHub Issues<br/>through GitHub's MCP server"]
   Sync["sync-tickets<br/>every hour"]
   Tickets[("tickets<br/>our copy")]
@@ -49,10 +49,10 @@ flowchart LR
 
   Person --> Chat
   Chat --> Write
-  Write == "WRITE: the preview,<br/>with a new key" ==> Filings
-  Filings -- "shows the preview" --> Confirm
+  Write -- "shows the text" --> Confirm
   Confirm -- "no" --> Stop
-  Confirm == "WRITE: issue_write,<br/>add_issue_comment" ==> GitHub
+  Confirm == "WRITE: takes the key" ==> Filings
+  Filings == "WRITE: issue_write,<br/>add_issue_comment" ==> GitHub
   GitHub -- "list_issues, 100 a page" --> Sync
   Sync == "WRITE: new and changed tickets" ==> Tickets
   Chat --> Find
@@ -61,12 +61,18 @@ flowchart LR
 
 Thick arrows marked WRITE change something. Every other arrow reads or passes control. Only one write leaves WorkBot: the one to GitHub, after the person confirms.
 
-- **The preview comes first.** The tool saves exactly what it would send, whole, with a new key and the person's email, and shows it. It shows plain text, not rendered Markdown, which would hide a comment or an image's address. The confirmation sends back only the key. The server then checks that the same person is confirming, and sends what it saved. So neither the model nor the browser can change it after the person has read it.
-- **Code holds the write, not the prompt.** The chat reads web pages, and a malicious one could tell the model to file something. Confirmations also get a limit per person, like [the app's other limits](architecture.md#reliability).
-- **A key is sent once.** GitHub's tools take no key of their own. The row in `filings` says whether its preview is waiting, being sent, filed or failed, so a second click sends nothing. After a clear refusal from GitHub, such as an expired token, the person can try again.
-- **`find_ticket` reads our copy, never GitHub.** Searching stays quick, and works while GitHub is down. A ticket can take up to an hour to show, unless an admin presses Sync now.
-- **Everyone signed in can find and comment on every ticket**, as they can already read every request. Nothing that some of them mustn't see belongs in `workbot-tickets`.
-- **A ticket's text is untrusted**, like a web page's: whoever wrote it could have hidden instructions for the model in it. They can't file anything without a confirmation. But the chat's replies can link anywhere today, so a link could carry a ticket's words out when someone clicks it. Limit the chat's links, as [a request's report](architecture.md#what-delegation-costs) already does, before `find_ticket` ships.
+- **Code holds the write, not the prompt.** The chat reads web pages, and a malicious one could tell the model to file something. The tool itself shows the person the whole text, signature included, and waits for a `y` or `yes`. The model can't answer, skip the question or change the text after it. Piped input can't say yes. Text with characters a terminal doesn't show is refused, so nobody agrees to words they can't see.
+- **The person or the model names each write with a key**, such as `REQ-88`. GitHub's tools take none, so we keep a row per key in `filings`. A repeated key gets the first ticket's link, whatever the new text says. A ticket and a comment may share a key.
+- **Each write is signed.** Its last line is `Filed by WorkBot (REQ-88).` or `Commented by WorkBot (REQ-88).`, so anyone can find it on GitHub.
+- **When GitHub's answer is lost, the next try looks before it writes.** The key is taken only once the connection is open, so a failed connection doesn't use it up. Any failure after that leaves the key as unknown, even an error from GitHub, since the write may have worked. The next try reads the issues changed since then, or the ticket's comments, for the signature as the last line. It records what it finds, and writes only when there's nothing. A call that never came back counts as unknown after 5 minutes. If the look fails, nothing is written.
+- **`find_ticket` reads our copy, never GitHub.** Searching stays quick, and works while GitHub is down. It says how old the copy is, since a new ticket can take an hour to show.
+- **A ticket's text is untrusted**, like a web page's: whoever wrote it could have hidden instructions for the model in it. So `find_ticket` gives the number, title, state and link, and never the text. A title is still someone else's words.
+
+**The limits:**
+
+- Keys live in one database. A laptop and production don't share them, so each could file under the same key.
+- Someone who edits a ticket's last line before the look hides it, and someone who copies the signature as their own last line is taken for WorkBot. Both matter only after a lost answer.
+- **Before the web chat gets these tools,** it needs its own confirmation, checked on the server, a limit per person, and limits on where its replies can link, as [a request's report](architecture.md#what-delegation-costs) already has.
 
 ## What we measured
 
@@ -86,6 +92,8 @@ On 2026-12-28, from a laptop, against the real server with 5 sample tickets:
 - **A page's cursor holds the date and id of its last issue**, not a page number. So a ticket that changes between 2 pages makes the sync skip nothing: when we assigned one after reading its page, every other ticket still came, and the changed one came again at the end.
 - **Empty fields are left out.** An issue with no labels has no `labels`. Labels and assignees are lists of names, and no answer carries the issue's link, so we build it from the repository and the number.
 - **GitHub opens a session for each connection.** The client ends it on closing, which took 217 ms in one run.
+- **The write tools answer with an `id` and a `url`**, and the ticket's number is the end of the URL. An `X-MCP-Tools` header narrows the connection to the 4 tools a write uses.
+- **A new ticket shows in `list_issues` at once**, and a new comment in `issue_read`: the live test finds both right after writing them.
 - **A bad token fails on connecting**, with a 401 and "unauthorized: token authentication failed". A repository that doesn't exist connects, and then the tool answers with an error.
 
 ## Who syncs
@@ -117,4 +125,3 @@ To file as each person, we would:
 
 - **How often we may call the server.** We found no limit for it.
 - **Whether Nango's free plan asks for a card.** Its pricing page doesn't say.
-- **What to do when GitHub's answer is lost.** The issue may or may not exist by then, so sending it again could file it twice. Whoever builds the filing has to decide.

@@ -1,3 +1,6 @@
+import { createInterface } from "node:readline";
+import { PassThrough } from "node:stream";
+
 import { MockLanguageModelV4 } from "ai/test";
 import { describe, expect, it, vi } from "vitest";
 
@@ -5,6 +8,7 @@ import type { Option, Provider } from "../src/lib/providers";
 import { Session } from "../src/lib/session";
 import { systemPrompt } from "../src/lib/system-prompt";
 import {
+  confirmSend,
   describeCall,
   FlagError,
   help,
@@ -560,6 +564,19 @@ describe("describeCall", () => {
     ).toBe('calculator {"expression":"1/0"} failed: Division by zero.');
   });
 
+  it("shows what a ticket tool wrote, so its link never depends on the reply", () => {
+    expect(
+      describeCall({
+        name: "file_ticket",
+        input: { key: "REQ-88" },
+        result: "Done: filed ticket #1, https://github.com/acme/tickets/1",
+        failed: false,
+      }),
+    ).toBe(
+      'file_ticket {"key":"REQ-88"}\nDone: filed ticket #1, https://github.com/acme/tickets/1',
+    );
+  });
+
   it("cuts a long input or failure to a line, and shows a missing input as {}", () => {
     const line = describeCall({
       name: "save_note",
@@ -791,6 +808,54 @@ describe("/reply", () => {
     expect(replyLine(reply)).toBe("approved by the safety editor, $0.0343");
     expect(replyLine({ ...reply, status: "not_approved" })).toBe(
       "not approved after 2 revisions: left for a person to finish, $0.0343",
+    );
+  });
+});
+
+describe("confirmSend", () => {
+  const terminal = () => {
+    const typed = new PassThrough();
+    const input = createInterface({ input: typed, output: new PassThrough() });
+    return { typed, input };
+  };
+
+  it.each([
+    ["y", true],
+    ["yes", true],
+    [" YES ", true],
+    ["", false],
+    ["no", false],
+    ["yes please", false],
+    ["yep", false],
+  ])("takes %j as %s", async (line, agreed) => {
+    const { typed, input } = terminal();
+    const listeners = input.listenerCount("close");
+    const print = vi.fn();
+    const answer = confirmSend("The whole text\nand its end", input, print);
+
+    expect(print.mock.calls.join()).toContain("The whole text\nand its end");
+    typed.write(`${line}\n`);
+
+    expect(await answer).toBe(agreed);
+    expect(input.listenerCount("close")).toBe(listeners);
+    input.close();
+  });
+
+  it("is a no when the input closes at the question", async () => {
+    const { input } = terminal();
+    const answer = confirmSend("Text", input, vi.fn());
+
+    input.close();
+
+    expect(await answer).toBe(false);
+  });
+
+  it("is a no without a terminal, and says why", async () => {
+    const print = vi.fn();
+
+    expect(await confirmSend("Text", null, print)).toBe(false);
+    expect(print).toHaveBeenLastCalledWith(
+      "Nothing was sent: only a person at a terminal can say yes.",
     );
   });
 });

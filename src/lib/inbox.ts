@@ -2,9 +2,8 @@ import "server-only";
 
 import { z } from "zod";
 
-import { query } from "@/lib/db";
+import { query, stripRefused } from "@/lib/db";
 import { kinds } from "@/lib/document-model";
-import { stripRefused } from "@/lib/documents";
 import { mediaTypes, type Source } from "@/lib/extract";
 import { inboxStatuses, type InboxStatus } from "@/lib/inbox-options";
 import { maxUploadBytes } from "@/lib/upload";

@@ -17,10 +17,12 @@ import { styleText } from "node:util";
 
 import { anthropic, qwen } from "../src/lib/providers.ts";
 import { Session } from "../src/lib/session.ts";
+import { ticketTools } from "../src/lib/ticket-tools.ts";
 import { employeeTools } from "../src/lib/tools.ts";
 import type { ToolCall } from "../src/lib/tool.ts";
 import { withTrace } from "../src/lib/tracing.ts";
 import {
+  confirmSend,
   describeCall,
   FlagError,
   logLine,
@@ -56,7 +58,7 @@ const session = new Session({
   effort: flags.effort,
   temperature: flags.temperature,
   maxTokens: flags.maxTokens,
-  tools: employeeTools(),
+  tools: [...employeeTools(), ...ticketTools(confirm)],
 });
 
 console.log(
@@ -110,7 +112,9 @@ for await (const line of input) {
     const { stop } = await withTrace(terminal, () =>
       session.send(text, {
         text: (piece) => {
-          process.stdout.write(piece);
+          // A page can have the model write escape sequences, which could
+          // hide what confirm shows.
+          process.stdout.write(printable(piece, { keepLines: true }));
           lineStart = piece.endsWith("\n");
         },
         tool: (call) => {
@@ -199,6 +203,16 @@ async function reply(question: string): Promise<void> {
   } catch (error) {
     console.error(`\nError: ${printable((error as Error).message)}`);
   }
+}
+
+// What the ticket tools call before they send. A person can see the text and
+// answer only when both ends are a terminal that is still open.
+function confirm(preview: string): Promise<boolean> {
+  const { stdin, stdout } = process;
+  return confirmSend(
+    preview,
+    stdin.isTTY && stdout.isTTY && open ? input : null,
+  );
 }
 
 function dim(text: string): string {

@@ -72,7 +72,7 @@ flowchart LR
 - **Dashed border:** only on an engineer's machine. The terminal runs the same modules as the app, and so do the browser agent and the framework comparison, which only it starts.
 - **Thick dotted border:** built and checked in CI, but not deployed. That is the public site, which shares nothing with the app, so no arrow reaches it.
 
-Of the customer's own systems, the app reads one: every hour `sync-tickets` copies the tickets from GitHub, through its MCP server, and `/admin/tickets` shows the copy. The app writes to none of them. [Integrations](integrations.md) has the route chosen for each, and the ticket flow.
+Of the customer's own systems, the app reads one: every hour `sync-tickets` copies the tickets from GitHub, through its MCP server, and `/admin/tickets` shows the copy. The app writes to none of them. The terminal chat writes to that one: it files tickets and comments, after a person says yes. [Integrations](integrations.md) has the route chosen for each, and the ticket flow.
 
 ## Agents
 
@@ -118,7 +118,7 @@ Tokens read from the prompt cache cost a tenth of the input price on Haiku and G
 2. **The inbox** (`inbox`) keeps each uploaded file's bytes and status, so a retried step can read the file again. `notifications` is the outbox: messages are written there and shown on `/admin/inbox`, and nothing sends them yet.
 3. **People's state**: `memories` holds facts by signed-in email, and `memory_resets` when someone asked to forget. Conversations stay in the browser's `localStorage`, so the server keeps no transcripts.
 4. **Knowledge** is Markdown in `content/knowledge`, reviewed like code. `chunks` is its search index, which can be rebuilt. `notes` holds what the terminal's chat was asked to note.
-5. **Tickets**: `tickets` is our copy of the customer's GitHub issues, and `syncs` when it was last pulled. Pages read the copy, never GitHub, so they work while GitHub is down. A ticket deleted there stays here.
+5. **Tickets**: `tickets` is our copy of the customer's GitHub issues, and `syncs` when it was last pulled. Pages read the copy, never GitHub, so they work while GitHub is down. A ticket deleted there stays here. `filings` holds one row for each ticket or comment the terminal chat wrote, by its key, so none is written twice.
 6. **Operations**: `prompts` holds the chat's prompt versions, `traces` each model call's cost and outcome (errors, but never the prompt or reply), and `rate_limits` the counts all servers share.
 
 ### A chat message
@@ -369,6 +369,7 @@ flowchart TB
         Scoreboard["scoreboard.ts<br/>eval runs · frameworks · fleet"]
         GitHubMcp["github.ts: withGitHub<br/>mcp.ts: connect · withConnection"]
         Tickets["tickets.ts: pullTickets · syncTickets<br/>listTickets · findTickets · lastSync"]
+        TicketTools["ticket-tools.ts: find_ticket · file_ticket<br/>comment_on_ticket · filings.ts: writeOnce"]
       end
 
       subgraph Inngest["src/inngest"]
@@ -391,7 +392,7 @@ flowchart TB
   end
 
   subgraph External["External services"]
-    Neon[("Neon Postgres + pgvector<br/>requests · notes · memories · memory_resets<br/>chunks · reports · recordings · documents · rate_limits<br/>inbox · notifications · traces · prompts · tickets · syncs")]
+    Neon[("Neon Postgres + pgvector<br/>requests · notes · memories · memory_resets<br/>chunks · reports · recordings · documents · rate_limits<br/>inbox · notifications · traces · prompts · tickets · syncs · filings")]
     Anthropic["Anthropic API"]
     Gemini["Gemini API"]
     Cohere["Cohere cohere-transcribe-2.0"]
@@ -473,6 +474,8 @@ flowchart TB
   IFuncs -- "sync-tickets" --> Tickets
   PAdmin -- "ticket-actions.ts: Sync now" --> Tickets
   Tickets --> GitHubMcp
+  Terminal --> TicketTools --> Tickets
+  TicketTools -- "after a yes" --> GitHubMcp
   Tickets --> Neon
 
   Terminal --> Chat

@@ -275,6 +275,21 @@ export const schema: readonly string[] = [
     source text primary key,
     pulled_at timestamptz not null
   )`,
+  // The tickets and comments WorkBot wrote (src/lib/filings.ts), one row per
+  // key. `link` is null until the write is known to have worked: `claimed_at`
+  // is then when it started, or null when nobody knows how it ended. For a
+  // comment, `ticket` is the one it goes on, known from the start.
+  `create table if not exists filings (
+    source text not null,
+    kind text not null check (kind in ('ticket', 'comment')),
+    key text not null check (key ~ '^[A-Za-z0-9._-]{1,64}$'),
+    ticket integer check (ticket > 0),
+    link text,
+    created_at timestamptz not null default now(),
+    claimed_at timestamptz default now(),
+    primary key (source, kind, key),
+    check (link is null or ticket is not null)
+  )`,
   // What people tell WorkBot about themselves stays out of the database MCP
   // server's reach (mcp/database-role.sql), even though the role's default
   // privileges let it read every new table.

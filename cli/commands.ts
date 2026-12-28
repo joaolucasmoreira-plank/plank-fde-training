@@ -2,6 +2,7 @@
 // tests can run them without a terminal. Node runs this file outside Next.js,
 // so it imports by relative path.
 
+import type { Interface } from "node:readline";
 import { parseArgs } from "node:util";
 
 import type { Stopped } from "../src/lib/agent.ts";
@@ -468,13 +469,20 @@ export function replyLine({ status, dollars }: Reply): string {
 
 /**
  * A tool call as the chat shows it: the tool's name and input and, when it
- * failed, why. Input is cut at `inputLength` characters, 160 for an
- * investigation, whose calls carry whole findings and reports.
+ * failed, why. A ticket tool that writes also shows what it did, so the person
+ * has the link even when the model's reply never comes. Input is cut at
+ * `inputLength` characters, 160 for an investigation, whose calls carry whole
+ * findings and reports.
  */
 export function describeCall(call: ToolCall, inputLength = 200): string {
-  const failure = call.failed ? ` failed: ${shown(call.result)}` : "";
+  const [did] = call.result.split("\n");
+  const outcome = call.failed
+    ? ` failed: ${shown(call.result)}`
+    : ["file_ticket", "comment_on_ticket"].includes(call.name)
+      ? `\n${shown(did, 300)}`
+      : "";
   const input = shown(JSON.stringify(call.input) ?? "{}", inputLength);
-  return `${printable(call.name)} ${input}${failure}`;
+  return `${printable(call.name)} ${input}${outcome}`;
 }
 
 // At most a line's worth, so a long note or error doesn't fill the screen.
@@ -498,6 +506,34 @@ export function printable(text: string, { keepLines = false } = {}): string {
       : /[\u0000-\u001f\u007f-\u009f\u200e\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069]/g,
     (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`,
   );
+}
+
+/**
+ * Shows a person the whole text a tool would send, and asks. Only `y` or
+ * `yes`, typed after the question, agrees. Without an input, such as when the
+ * chat's text is piped in or out, nobody can both see the text and answer, so
+ * the answer is no.
+ */
+export async function confirmSend(
+  preview: string,
+  input: Interface | null,
+  print: (text: string) => void = console.log,
+): Promise<boolean> {
+  print(`\n\n${printable(preview, { keepLines: true })}\n`);
+  if (!input) {
+    print("Nothing was sent: only a person at a terminal can say yes.");
+    return false;
+  }
+  const answer = await new Promise<string>((resolve) => {
+    // Ctrl+D closes the input, and the question would never be answered.
+    const closed = () => resolve("");
+    input.once("close", closed);
+    input.question("Send this to GitHub? (yes/no) ", (line) => {
+      input.off("close", closed);
+      resolve(line);
+    });
+  });
+  return /^(y|yes)$/i.test(answer.trim());
 }
 
 /** Why a reply ended early, said after it. */

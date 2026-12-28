@@ -87,6 +87,29 @@ export async function query<T extends Row = Row>(
   return (await run(text, params)) as T[];
 }
 
+/** A NUL, or half of a surrogate pair: Postgres refuses both in `jsonb` and `text`. */
+const refused =
+  /\0|[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
+
+/**
+ * The value with the characters Postgres refuses removed from every string,
+ * and every key, in it. Nothing else changes, so a record that doesn't fit
+ * its schema still fails.
+ */
+export function stripRefused<T>(value: T): T {
+  if (typeof value === "string") return value.replace(refused, "") as T;
+  if (Array.isArray(value)) return value.map(stripRefused) as T;
+  if (value && typeof value === "object") {
+    return Object.fromEntries(
+      Object.entries(value).map(([key, item]) => [
+        key.replace(refused, ""),
+        stripRefused(item),
+      ]),
+    ) as T;
+  }
+  return value;
+}
+
 /**
  * Why a connection failed, in words. A refused connection to `localhost` is
  * an AggregateError with an empty message, holding one error per address
