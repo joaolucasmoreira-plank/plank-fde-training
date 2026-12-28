@@ -1,6 +1,6 @@
 # Decisions
 
-What we decided while building WorkBot from Day 5 to Day 26, why, and what it would take to go back. Cite one by its number, such as D8.
+What we decided while building WorkBot from Day 5 to Day 27, why, and what it would take to go back. Cite one by its number, such as D8.
 
 - A number is never reused, and never changes.
 - A decision is never deleted. When one is reversed, it stays here with "Reversed by D<n>, Day <n>" under its heading, and the new decision gets the next number.
@@ -165,3 +165,13 @@ Reversed by D16, Day 24.
 - **Measured:** A new customer took changes in 16 source files, and now takes 1. It takes 4 more when its documents need other folders or owners. A database that already has a chat prompt also needs a new version at `/admin/prompts`. [The counts](../../docs/architecture.md#the-counts) name the files.
 - **To reverse:** Medium. Put the values back in the modules and prompts that read them. Serving several customers from one deployment would be hard: every table and query would need to know the customer.
 - **Code:** [`content/customer.json`](../../content/customer.json), [`src/lib/customer.ts`](../../src/lib/customer.ts), [`src/lib/knowledge-layout.ts`](../../src/lib/knowledge-layout.ts)
+
+## D20. Tickets go through GitHub's MCP server, with our own sync
+
+- **Day:** 27
+- **Decision:** The customer's tickets are GitHub issues in a private repository. WorkBot will write them through GitHub's MCP server with one token, and only after the person confirms a preview. An Inngest function will copy them into Postgres every 15 minutes, and the chat will search that copy. Composio and Nango aren't used. Nothing is built yet.
+- **Why:** We need one system, and GitHub already serves its tools. Composio or Nango would be one more service that holds our access. Inngest and Postgres already do what Nango's sync would. The price: every ticket is filed as the token's account, not the person asking; the copy can be 15 minutes old, and keeps issues deleted on GitHub; and we maintain the sync.
+- **Principles:** It fails none of [the 7](principles.md). It comes closest on 7, boring technology: GitHub's MCP server is a new service, and the MCP client, installed for development only, becomes part of the app. It passes because nothing we run can reach a ticketing system. It passes 2, with the copy in Postgres, and 6, with the repository's name in `content/customer.json` and the token in the environment. Principle 5's security point applies: the chat reads untrusted pages and will be able to write, so code must enforce the confirmation, not the prompt.
+- **Measured:** Not yet. The comparison comes from the vendors' docs, and the ticket that builds it measures it.
+- **To reverse:** Easy today, since nothing is built. Medium after that: another ticketing system needs its own tools and sync, and the tickets already filed stay in GitHub. Look at Composio or Nango again when a second system is connected, or when people must file as themselves.
+- **Code:** None yet. [`docs/integrations.md`](../../docs/integrations.md) has the routes and the flow.

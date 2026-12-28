@@ -72,6 +72,8 @@ flowchart LR
 - **Dashed border:** only on an engineer's machine. The terminal runs the same modules as the app, and so do the browser agent and the framework comparison, which only it starts.
 - **Thick dotted border:** built and checked in CI, but not deployed. That is the public site, which shares nothing with the app, so no arrow reaches it.
 
+The app doesn't reach any of the customer's own systems yet. [Integrations](integrations.md) has the route chosen for each, and the ticket flow.
+
 ## Agents
 
 An agent here is a model that chooses its next step, or a chain of model calls that does one job.
