@@ -15,3 +15,11 @@ What each finished ticket added to WorkBot, in plain words, for someone new to t
 ## How we build it
 
 **Record the one-agent migration and the architecture principles (house rules on the fridge).** This one is for the people and coding agents who build WorkBot, so nothing changes on screen. We wrote down 7 rules for new designs, such as "use one agent, unless a test shows a second one helps", each with a check that a design passes or fails. There are also 4 questions to ask of any design, such as "What happens when a provider is down?". We also wrote down 2 big choices from the same day, with the numbers behind them and how hard it would be to change our minds: one AI now looks into requests instead of 3, and each customer's details live in one file.
+
+**Decide how WorkBot reaches each customer system (a route map before the trip).** WorkBot can't yet reach the other systems a company uses, so before building that, we wrote down the way to each one. The first will be the ticket list, kept in GitHub, a website where teams track work. The plan has 3 steps:
+
+1. **Ask:** you tell the chat what to file, and it shows you the exact ticket.
+2. **Confirm:** nothing is sent until you say yes.
+3. **Copy:** every 15 minutes, WorkBot copies new and changed tickets into its own database, so the chat can search them.
+
+Every ticket will carry the name of one shared account, not yours. The calendar, email and chat apps have a likely route too, but no date. This is only the plan: none of it is built yet.

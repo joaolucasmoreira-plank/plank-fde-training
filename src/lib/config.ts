@@ -119,6 +119,21 @@ function readCohereApiKey(): string | undefined {
   return value;
 }
 
+// GITHUB_MCP_TOKEN lets src/lib/github.ts read the customer's tickets. Unset,
+// GitHub is off. Only a fine-grained token is taken: a classic one (ghp_)
+// can't be limited to one repository.
+function readGitHubMcpToken(): string | undefined {
+  const value = process.env.GITHUB_MCP_TOKEN;
+  if (value === undefined || value === "") return undefined;
+  if (!/^github_pat_\w+$/.test(value)) {
+    // Never echo the value: it's a secret.
+    throw new Error(
+      "Invalid GITHUB_MCP_TOKEN. Expected a fine-grained personal access token, starting with github_pat_.",
+    );
+  }
+  return value;
+}
+
 // INNGEST_EVENT_KEY and INNGEST_SIGNING_KEY connect src/inngest/client.ts to
 // Inngest Cloud on Vercel. Off Vercel the client runs against the local dev
 // server (`pnpm inngest`), which needs neither. A signing key that doesn't
@@ -262,6 +277,7 @@ export const config = {
   braveSearchApiKey: readBraveSearchApiKey(),
   voyageApiKey: readVoyageApiKey(),
   cohereApiKey: readCohereApiKey(),
+  githubMcpToken: readGitHubMcpToken(),
   inngest: readInngest(),
   // ROUTES as it is: src/lib/routing.ts, which knows the tasks, checks it.
   routes: process.env.ROUTES ?? "",

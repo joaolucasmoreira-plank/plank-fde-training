@@ -72,7 +72,7 @@ flowchart LR
 - **Dashed border:** only on an engineer's machine. The terminal runs the same modules as the app, and so do the browser agent and the framework comparison, which only it starts.
 - **Thick dotted border:** built and checked in CI, but not deployed. That is the public site, which shares nothing with the app, so no arrow reaches it.
 
-The app doesn't reach any of the customer's own systems yet. [Integrations](integrations.md) has the route chosen for each, and the ticket flow.
+The app doesn't use any of the customer's own systems yet: `src/lib/github.ts` can read tickets through GitHub's MCP server, and nothing calls it. [Integrations](integrations.md) has the route chosen for each, and the ticket flow.
 
 ## Agents
 
@@ -366,6 +366,7 @@ flowchart TB
         Prompts["prompts.ts: promptOf<br/>versions · split"]
         Tracing["tracing.ts: withTrace · traced<br/>traceSummary · modelHealth · spend"]
         Scoreboard["scoreboard.ts<br/>eval runs · frameworks · fleet"]
+        GitHubMcp["github.ts: withGitHub<br/>mcp.ts: connect · withConnection"]
       end
 
       subgraph Inngest["src/inngest"]
@@ -397,6 +398,7 @@ flowchart TB
     InngestCloud["Inngest Cloud"]
     Web["Public web"]
     GitHub["GitHub: nightly eval runs<br/>(eval_scoreboard branch)"]
+    GitHubTickets["GitHub's MCP server:<br/>the customer's tickets"]
   end
 
   Visitor -. "not live yet" .-> Site
@@ -429,6 +431,7 @@ flowchart TB
   AInv --> Investigate --> Research --> Web
   Investigate --> Tools
   PAdmin --> Scoreboard --> GitHub
+  GitHubMcp --> GitHubTickets
   ARec --> Video
 
   Intake --> Providers
