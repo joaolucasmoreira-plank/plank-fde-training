@@ -46,6 +46,11 @@ describe("linkSources", () => {
     ["a longer path", "policies/remote-work-abroad"],
     ["a path inside another", "content/faq/faq-expenses"],
     ["a web address", "https://example.com/faq/faq-expenses"],
+    [
+      "a path in an address's query",
+      "https://example.com/?to=faq/faq-expenses",
+    ],
+    ["another kind of file", "faq/faq-expenses.pdf"],
     ["other inline code", "cat faq/faq-expenses"],
   ])("leaves %s as it is", (what, text) => {
     const reply = what === "other inline code" ? `\`${text}\`` : text;

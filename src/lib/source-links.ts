@@ -7,9 +7,10 @@ type Element = NonNullable<ExtraProps["node"]>;
 type Content = Element["children"][number];
 
 // A <section>/<slug> path, with the slash, `.md` and section's anchor that
-// `cat` takes too. A longer path or a web address that only holds one isn't one.
+// `cat` takes too. A longer path, a web address or another file's name that
+// only holds one isn't one.
 const PATH =
-  /(?<![\w/.:#-])\/?([a-z0-9-]+\/[a-z0-9-]+)(?:\.md)?(?:#[\w-]*)?(?![\w/-])/g;
+  /(?<![\w/.:#=-])\/?([a-z0-9-]+\/[a-z0-9-]+)(?:\.md)?(?:#[\w-]*)?(?![\w/-]|\.\w)/g;
 
 /** The text with the path of each document in `titles` as a link, named by its title. */
 function linkText(text: string, titles: DocumentTitles): Content[] {
