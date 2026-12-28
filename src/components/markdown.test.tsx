@@ -50,6 +50,20 @@ describe.each([
     expect(markup).not.toContain("evil.example");
   });
 
+  it("links the documents a reply names, beside a code block", () => {
+    const markup = renderToStaticMarkup(
+      <Component
+        text={"See faq/faq-expenses.\n\n```ts\nconst answer = 42;\n```"}
+        titles={{ "faq/faq-expenses": "Expenses" }}
+      />,
+    );
+
+    expect(markup).toMatch(
+      /href="\/knowledge\/faq\/faq-expenses"[^>]*>Expenses</,
+    );
+    expect(markup.includes("hljs")).toBe(highlights);
+  });
+
   it("opens links in a new tab", () => {
     expect(render("[docs](https://example.com)")).toContain(
       'target="_blank" rel="noopener noreferrer" href="https://example.com"',

@@ -351,7 +351,7 @@ flowchart TB
       end
 
       subgraph Core["Domain libs (src/lib)"]
-        Chat["chat.ts · reply.ts · context.ts<br/>memory.ts · conversations.ts"]
+        Chat["chat.ts · reply.ts · context.ts<br/>memory.ts · conversations.ts<br/>source-links.ts: paths → links"]
         Tools["tools.ts: customerTools / employeeTools<br/>knowledge-tools.ts: find · ls · cat · grep"]
         Intake["intake.ts → team, priority, title"]
         Investigate["investigate.ts<br/>one agent"]

@@ -2,7 +2,10 @@ import type { Metadata } from "next";
 import { Suspense } from "react";
 
 import { Conversations } from "@/components/conversations";
+import { DocumentTitlesProvider } from "@/components/document-titles";
 import { requireUser } from "@/lib/auth";
+import { customer } from "@/lib/customer";
+import { documentTitles } from "@/lib/knowledge";
 
 export const metadata: Metadata = {
   title: "Chat",
@@ -12,7 +15,11 @@ export const metadata: Metadata = {
 /** The chat and the person's saved conversations, once they're signed in. */
 async function SignedInChat() {
   const user = await requireUser("/chat");
-  return <Conversations owner={user.email} />;
+  return (
+    <DocumentTitlesProvider titles={documentTitles(customer.chatSections)}>
+      <Conversations owner={user.email} />
+    </DocumentTitlesProvider>
+  );
 }
 
 export default function ChatPage() {

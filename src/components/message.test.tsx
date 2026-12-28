@@ -5,6 +5,7 @@ import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 
+import { DocumentTitlesProvider } from "./document-titles";
 import { Message } from "./message";
 
 (
@@ -16,8 +17,8 @@ const loaded = vi.hoisted(() => ({ count: 0 }));
 vi.mock("./markdown", () => {
   loaded.count += 1;
   return {
-    ChatMarkdown: ({ text }: { text: string }) => (
-      <div data-highlighted>{text}</div>
+    ChatMarkdown: ({ text, titles }: { text: string; titles: object }) => (
+      <div data-highlighted={Object.keys(titles).join()}>{text}</div>
     ),
   };
 });
@@ -242,6 +243,60 @@ describe("Message", () => {
     });
 
     expect(host.querySelector("[data-highlighted]")).not.toBeNull();
+  });
+
+  describe("in a chat with documents", () => {
+    const titles = { "faq/faq-expenses": "Expenses: common questions" };
+    const inChat = (message: UIMessage) => (
+      <DocumentTitlesProvider titles={titles}>
+        <Message message={message} />
+      </DocumentTitlesProvider>
+    );
+    const link = 'href="/knowledge/faq/faq-expenses"';
+
+    it("links the documents WorkBot names", () => {
+      const markup = renderToStaticMarkup(
+        inChat(reply("Source: faq/faq-expenses#when-to-claim")),
+      );
+
+      expect(markup).toContain(link);
+      expect(markup).toContain(">Expenses: common questions</a>");
+      expect(markup).not.toContain("#when-to-claim");
+    });
+
+    it("links them in a reply with a fence, plain and highlighted", async () => {
+      const text = "See faq/faq-expenses.\n\n```\ncode\n```";
+
+      expect(renderToStaticMarkup(inChat(reply(text)))).toContain(link);
+      const host = document.createElement("div");
+      await act(async () => createRoot(host).render(inChat(reply(text))));
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+      expect(
+        host.querySelector('[data-highlighted="faq/faq-expenses"]'),
+      ).not.toBeNull();
+    });
+
+    it("leaves what the person types and the tool cards as they are", () => {
+      const markup = renderToStaticMarkup(
+        <>
+          {inChat({ ...reply("Read faq/faq-expenses"), role: "user" })}
+          {inChat({
+            id: "t",
+            role: "assistant",
+            parts: [
+              calculator({
+                state: "output-available",
+                output: "Path: faq/faq-expenses",
+              }),
+            ],
+          })}
+        </>,
+      );
+
+      expect(markup).not.toContain("<a ");
+    });
   });
 
   it("keeps the plain reply when the highlighter can't load", async () => {
