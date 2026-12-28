@@ -5,14 +5,8 @@ import { z } from "zod";
 
 import { customer } from "@/lib/customer";
 import { query, stripRefused } from "@/lib/db";
-import {
-  Email,
-  Invoice,
-  JobPosting,
-  Letter,
-  schemas,
-  type Kind,
-} from "@/lib/document-model";
+import { contactOf, saveContact } from "@/lib/document-contacts";
+import { DocumentRecord, schemas, type Kind } from "@/lib/document-model";
 import {
   classify,
   type DocumentModels,
@@ -35,15 +29,6 @@ import type { WebOptions } from "@/lib/web";
 // Documents filed as requests: WorkBot tells a document's kind, reads it into
 // that kind's record (src/lib/document-model.ts), files a request from the
 // record and keeps the record with it. The file itself is never kept.
-
-/** A record WorkBot read, with its kind, so the kind always names its schema. */
-export const DocumentRecord = z.discriminatedUnion("kind", [
-  z.object({ kind: z.literal("invoice"), data: Invoice }),
-  z.object({ kind: z.literal("email"), data: Email }),
-  z.object({ kind: z.literal("letter"), data: Letter }),
-  z.object({ kind: z.literal("job"), data: JobPosting }),
-]);
-export type DocumentRecord = z.infer<typeof DocumentRecord>;
 
 const saved = z.object({
   id: z.string(),
@@ -246,10 +231,10 @@ function isItemConflict(error: unknown): boolean {
 }
 
 /**
- * Files the request and saves the document read for it, in one statement,
- * so both are saved or neither is. Given an inbox item's id, the same
- * statement records the request on the item, so a retried step finds it
- * filed. Throws if either doesn't fit its schema. When the item already has
+ * Files the request and saves the document read for it, and the contact it
+ * gives, in one statement, so all are saved or none is. Given an inbox
+ * item's id, the same statement records the request on the item, so a retried
+ * step finds it filed. Throws if either doesn't fit its schema. When the item already has
  * a document, the unique index refuses the statement, request included, and
  * the first request and document come back with `created` false.
  */
@@ -262,7 +247,8 @@ export async function saveDocument(
   const { title, details, team, priority } = requestInputSchema.parse(
     stripRefused(input),
   );
-  const { kind, data } = stripRefused(DocumentRecord.parse(document));
+  const record = stripRefused(DocumentRecord.parse(document));
+  const contact = contactOf(record);
   // The objects go as text and Postgres parses them, as in recordings.ts.
   let row;
   try {
@@ -272,10 +258,11 @@ export async function saveDocument(
        values ($1, $2, $3, $4)
        returning *
      ), document as (
-       insert into documents (request_id, kind, name, data, confidence, review, item_id)
-       select id, $5, $6, $7::text::jsonb, $8::text::jsonb, $9::text::jsonb, $10::uuid
+       insert into documents (request_id, kind, name, data, confidence, review, item_id, contact_saved)
+       select id, $5, $6, $7::text::jsonb, $8::text::jsonb, $9::text::jsonb, $10::uuid, true
        from request
        returning *
+     ), contact as (${saveContact("$11", "document")}
      ), item as (
        update inbox set request_id = (select id from request), updated_at = now()
        where id = $10::uuid
@@ -288,12 +275,13 @@ export async function saveDocument(
         details,
         team,
         priority,
-        kind,
+        record.kind,
         clip(stripRefused(document.name), maxNameChars) || "Document",
-        JSON.stringify(data),
+        JSON.stringify(record.data),
         JSON.stringify(stripRefused(document.confidence)),
         JSON.stringify(stripRefused(document.review)),
         itemId,
+        contact && JSON.stringify(contact),
       ],
     );
   } catch (error) {

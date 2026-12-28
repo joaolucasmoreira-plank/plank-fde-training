@@ -5,17 +5,42 @@ How WorkBot reaches each of the customer's systems, what each ticketing route co
 Two words, used the same way throughout:
 
 - A **request** is WorkBot's own record, in our database.
-- A **ticket** is an issue in the customer's ticketing system. For now that is GitHub Issues, in the private repository `workbot-tickets`. This repository is public, so a customer's tickets can't live here.
+- A **ticket** is an issue in the customer's ticketing system. For now that is GitHub Issues, in the private repository `workbot-tickets`. This repository is public, so a customer's tickets can't live here. Since Day 28 a request is also saved as a ticket, in [one shape](#one-shape) with GitHub's.
 
 ## What is built
 
-Ticketing, on Day 27. [`src/lib/mcp.ts`](../src/lib/mcp.ts) connects to any MCP server, and [`src/lib/github.ts`](../src/lib/github.ts) to GitHub's. [`src/lib/tickets.ts`](../src/lib/tickets.ts) copies the tickets into Postgres every hour, and `/admin/tickets` shows the copy. [`src/lib/ticket-tools.ts`](../src/lib/ticket-tools.ts) gives the terminal chat 3 tools. The web chat has none of them.
+Ticketing, on Day 27. [`src/lib/mcp.ts`](../src/lib/mcp.ts) connects to any MCP server, and [`src/lib/github.ts`](../src/lib/github.ts) to GitHub's. [`src/lib/tickets.ts`](../src/lib/tickets.ts) copies the tickets into Postgres every hour, and `/admin/tickets` shows the copy. [`src/lib/ticket-tools.ts`](../src/lib/ticket-tools.ts) gives the terminal chat 4 tools. The web chat has none of them.
 
-| Tool                | What it does                               | Writes?        | What makes it safe to repeat                                     |
-| ------------------- | ------------------------------------------ | -------------- | ---------------------------------------------------------------- |
-| `find_ticket`       | Searches our copy by words                 | No             | It only reads                                                    |
-| `file_ticket`       | Files a ticket, after a person says yes    | Yes, to GitHub | One write per key. After a lost answer, it looks on GitHub first |
-| `comment_on_ticket` | Comments on a ticket, after a person's yes | Yes, to GitHub | The same, with keys of its own                                   |
+| Tool                | What it does                                      | Writes?        | What makes it safe to repeat                                     |
+| ------------------- | ------------------------------------------------- | -------------- | ---------------------------------------------------------------- |
+| `find_ticket`       | Searches our copy and WorkBot's requests by words | No             | It only reads                                                    |
+| `find_contact`      | Searches the people and companies we've met       | No             | It only reads                                                    |
+| `file_ticket`       | Files a ticket, after a person says yes           | Yes, to GitHub | One write per key. After a lost answer, it looks on GitHub first |
+| `comment_on_ticket` | Comments on a ticket, after a person's yes        | Yes, to GitHub | The same, with keys of its own                                   |
+
+## One shape
+
+Every ticket is a row in `shared_tickets`, whichever system it's from, so a tool or a rule reads one table. [`src/lib/tickets.ts`](../src/lib/tickets.ts) has the shape, and D21 in [the decisions](../brain/architecture/decisions.md) why.
+
+| Field                       | A GitHub issue                                | A WorkBot request                    |
+| --------------------------- | --------------------------------------------- | ------------------------------------ |
+| `id`                        | `github#164`                                  | `workbot#<the request's id>`         |
+| `source`                    | `github`                                      | `workbot`                            |
+| `title`, `body`             | Its title and text                            | Its title and details                |
+| `state`, `open` or `closed` | Its state                                     | `closed` when it's done, else `open` |
+| `assignee`, `labels`        | The first assignee's login, and its labels    | None                                 |
+| `team`                      | None yet: rules will set it                   | Its team                             |
+| `link`                      | Its page on GitHub                            | Its page in WorkBot, as a path       |
+| `updated_at`                | GitHub's date                                 | When the request last changed        |
+| `original`                  | The issue as GitHub gave it                   | The request's row                    |
+| `changes`                   | What rules changed. Empty: there are none yet | The same                             |
+
+- **An issue gives the same ticket listed or from a webhook,** though GitHub writes the two differently. We have no webhook address yet, only the mapping.
+- **A database trigger writes a request's ticket,** in the same transaction, so no code that changes a request can forget it.
+- **Contacts** are rows in `contacts`: the author and assignees of a GitHub ticket, `github#<login>`, and an invoice's vendor, an email's sender or a letter's writer, `document#<email>`. The same email again fills the gaps and replaces nothing. A document without an email gives a contact of its own, since two people can share a name. A login and a sender are never merged.
+- **A contact keeps only what the document says about the person,** since it stays after the request and its document are deleted.
+- **Nobody checks a contact.** Anyone who gets a document filed can name a real vendor's address with a phone of their own, and it stays if it fills a gap. `find_contact` tells the model to say so. Check a phone or an email with the vendor before you pay or reply. Only the number in a phone is kept, never other words.
+- **The limit:** `github#164` doesn't name the repository. Before you change `ticketRepository`, delete the rows of `shared_tickets` whose source is `github`. Otherwise the new repository's older issues are never copied, and a comment on an old ticket lands on the new one with its number.
 
 ## How to choose a route
 
@@ -55,7 +80,7 @@ Read on 2026-12-28. We installed neither Composio nor Nango, so nothing about th
 
 For ticketing, with prices read on 2026-12-28.
 
-**To build:** GitHub's route is 571 lines of code, without tests, blank lines or comments:
+**To build:** GitHub's route was 571 lines of code on Day 27, without tests, blank lines or comments:
 
 | Part                                                                  | Lines |
 | --------------------------------------------------------------------- | ----- |
@@ -96,7 +121,8 @@ flowchart LR
   Filings[("filings<br/>one row per key")]
   GitHub["GitHub Issues<br/>through GitHub's MCP server"]
   Sync["sync-tickets<br/>every hour"]
-  Tickets[("tickets<br/>our copy")]
+  Tickets[("shared_tickets<br/>one shape")]
+  Requests["WorkBot's requests"]
   Find["find_ticket"]
   Stop["Nothing is sent"]
 
@@ -108,6 +134,7 @@ flowchart LR
   Filings == "WRITE: issue_write,<br/>add_issue_comment" ==> GitHub
   GitHub -- "list_issues, 100 a page" --> Sync
   Sync == "WRITE: new and changed tickets" ==> Tickets
+  Requests == "WRITE: a database trigger" ==> Tickets
   Chat --> Find
   Tickets -- "reads" --> Find
 ```
@@ -118,8 +145,8 @@ Thick arrows marked WRITE change something. Every other arrow reads or passes co
 - **The person or the model names each write with a key**, such as `REQ-88`. GitHub's tools take none, so we keep a row per key in `filings`. A repeated key gets the first ticket's link, whatever the new text says. A ticket and a comment may share a key.
 - **Each write is signed.** Its last line is `Filed by WorkBot (REQ-88).` or `Commented by WorkBot (REQ-88).`, so anyone can find it on GitHub.
 - **When GitHub's answer is lost, the next try looks before it writes.** The key is taken only once the connection is open, so a failed connection doesn't use it up. Any failure after that leaves the key as unknown, even an error from GitHub, since the write may have worked. The next try reads the issues changed since then, or the ticket's comments, for the signature as the last line. It records what it finds, and writes only when there's nothing. A call that never came back counts as unknown after 5 minutes. If the look fails, nothing is written.
-- **`find_ticket` reads our copy, never GitHub.** Searching stays quick, and works while GitHub is down. It says how old the copy is, since a new ticket can take an hour to show.
-- **A ticket's text is untrusted**, like a web page's: whoever wrote it could have hidden instructions for the model in it. So `find_ticket` gives the number, title, state and link, and never the text. A title is still someone else's words.
+- **`find_ticket` reads our copy, never GitHub.** Searching stays quick, and works while GitHub is down. It says which source each ticket is from, and how old GitHub's copy is, since a new ticket can take an hour to show.
+- **A ticket's text is untrusted**, like a web page's: whoever wrote it could have hidden instructions for the model in it. So `find_ticket` gives the id, source, title, state, team and link, and never the text or the original record, and `find_contact` never the original. A title, and a contact's name, are still someone else's words.
 
 **The limits:**
 
@@ -158,7 +185,7 @@ node --env-file-if-exists=.env.local node_modules/vitest/vitest.mjs run --config
 
 ## Who syncs
 
-**We do**, with an Inngest function, [`sync-tickets`](../src/inngest/sync-tickets.ts), every hour, and with the Sync now button at `/admin/tickets`. It asks GitHub for the issues changed since 5 minutes before the newest change in our copy, 100 a page and oldest change first, and saves each page in `tickets`. So a run that stops partway starts again from the last change saved. Two pulls can run at once, since a ticket is only replaced by the same version or a newer one. Its connection can only read, set by the `X-MCP-Readonly` header.
+**We do**, with an Inngest function, [`sync-tickets`](../src/inngest/sync-tickets.ts), every hour, and with the Sync now button at `/admin/tickets`. It asks GitHub for the issues changed since 5 minutes before the newest change in our copy, 100 a page and oldest change first, and saves each page in `shared_tickets`. So a run that stops partway starts again from the last change saved. Two pulls can run at once, since a ticket is only replaced by the same version or a newer one. Its connection can only read, set by the `X-MCP-Readonly` header.
 
 - **Why every hour:** the course's reference is every 15 minutes, but each sync wakes the database on Neon, which then stays up for at least 5 minutes. We estimate that every 15 minutes would take the scheduled jobs from about 15 to 61 of the free plan's 100 compute hours a month. On the hour, `watch` has already woken it, so the sync adds almost nothing. On a paid plan, a shorter wait is a change to one line.
 - **Why 5 minutes before:** GitHub's dates stop at the second. A ticket edited twice in one second, while a pull runs, can leave the first edit in our copy under the second one's date. The next pull reads those minutes again and corrects it, unless the pull took longer than that.
@@ -182,8 +209,9 @@ To file as each person, we would:
 
 ## Turning it off, or removing it
 
-- **Off:** unset `GITHUB_MCP_TOKEN` and deploy again. `/admin/tickets` stays in the menu and says that no ticketing system is connected. `sync-tickets` still runs every hour and does nothing. A terminal without the token has no ticket tools. The rows already copied stay in the database, and nothing shows them. With the token back, the sync continues from the last change.
-- **Removed:** revert the code and the schema. The schema never drops a table, so `tickets`, `syncs` and `filings` stay in production until someone drops them by hand. Without `filings`, WorkBot forgets which keys it used. The tickets themselves stay in GitHub.
+- **Off:** unset `GITHUB_MCP_TOKEN` and deploy again. `/admin/tickets` stays in the menu and says that no ticketing system is connected. `sync-tickets` still runs every hour and does nothing. A terminal without the token keeps `find_ticket` and `find_contact`, which don't need GitHub, and can't file or comment. The rows already copied stay in the database, and `find_ticket` still finds them, saying that they may be out of date. With the token back, the sync continues from the last change.
+- **Rolled back to a version from before Day 28:** first approve or reject the documents waiting in the inbox, since that version fails to file one read by this one. `/admin/tickets` is empty until the next sync.
+- **Removed:** revert the code and the schema. The schema never drops a table, so `shared_tickets`, `contacts`, `syncs` and `filings` stay in production until someone drops them by hand, and so does the trigger on `requests`. Without `filings`, WorkBot forgets which keys it used. The tickets themselves stay in GitHub.
 
 ## Out of scope
 

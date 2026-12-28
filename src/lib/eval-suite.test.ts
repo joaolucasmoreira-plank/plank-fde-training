@@ -105,6 +105,8 @@ describe("a case's reason", () => {
   const record = JSON.stringify({
     data: {
       from: "Hannah",
+      email: null,
+      phone: null,
       to: "Olive",
       date: "2026-12-02",
       subject: null,

@@ -10,7 +10,9 @@
       "subtotal": 2400,
       "tax": 192,
       "total": 2592,
-      "terms": "Net 30"
+      "terms": "Net 30",
+      "email": "ar@harborlight.example",
+      "phone": null
     },
     "source": "golden"
   },
@@ -24,7 +26,9 @@
       "currency": "EUR",
       "subtotal": 3500,
       "tax": 665,
-      "total": 4165
+      "total": 4165,
+      "email": null,
+      "phone": null
     },
     "source": "golden",
     "smoke": true
@@ -51,7 +55,9 @@
           "amount": 49.9
         }
       ],
-      "total": 86.4
+      "total": 86.4,
+      "email": null,
+      "phone": null
     },
     "source": "golden"
   },
@@ -63,7 +69,9 @@
       "issueDate": "2026-11-20",
       "dueDate": "2026-12-20",
       "currency": "BRL",
-      "total": 5000
+      "total": 5000,
+      "email": "contato@valeverde.example",
+      "phone": null
     },
     "source": "golden"
   },
@@ -88,7 +96,9 @@
           "amount": 1560
         }
       ],
-      "total": 3605.7
+      "total": 3605.7,
+      "email": null,
+      "phone": null
     },
     "source": "golden"
   },
@@ -99,7 +109,9 @@
       "to": ["orders@workbot.example"],
       "subject": "Order #58213 arrived damaged",
       "intent": "complaint",
-      "urgency": "high"
+      "urgency": "high",
+      "email": "dana.reyes@northwindcafe.example",
+      "phone": "+1 555 0142"
     },
     "source": "golden",
     "smoke": true
@@ -111,7 +123,9 @@
       "subject": "Office closed from December 24",
       "intent": "information",
       "actions": [],
-      "urgency": "low"
+      "urgency": "low",
+      "email": "priya.shah@riverside.example",
+      "phone": null
     },
     "source": "golden"
   },
@@ -122,7 +136,9 @@
       "to": ["billing@workbot.example", "ana.costa@workbot.example"],
       "subject": "PO numbers on your invoices?",
       "intent": "question",
-      "urgency": "low"
+      "urgency": "low",
+      "email": "m.bellini@bellinifoods.example",
+      "phone": null
     },
     "source": "golden"
   },
@@ -132,7 +148,9 @@
       "from": "Harbor Light Electrical",
       "to": ["accounts@workbot.example"],
       "subject": "Past due: invoice INV-7731",
-      "urgency": "high"
+      "urgency": "high",
+      "email": "ar@harborlight.example",
+      "phone": null
     },
     "source": "golden"
   },
@@ -143,7 +161,9 @@
       "to": ["jordan.lee@workbot.example"],
       "subject": "Leave request: January 11 to 15",
       "intent": "request",
-      "urgency": "normal"
+      "urgency": "normal",
+      "email": "tomas.rivera@workbot.example",
+      "phone": null
     },
     "source": "golden"
   },
@@ -227,7 +247,9 @@
       "from": "Hannah Clarke",
       "to": "Oliver Grant",
       "date": "2026-12-02",
-      "subject": "Broken heating in Flat 3B"
+      "subject": "Broken heating in Flat 3B",
+      "email": null,
+      "phone": null
     },
     "source": "golden",
     "smoke": true
@@ -262,7 +284,9 @@
           "label": "Signature",
           "value": "R. Menon"
         }
-      ]
+      ],
+      "email": null,
+      "phone": null
     },
     "source": "golden"
   },
@@ -272,7 +296,9 @@
       "from": "Gloria Whitfield",
       "to": "WorkBot",
       "date": "2026-12-08",
-      "subject": "Update to your business account signatories"
+      "subject": "Update to your business account signatories",
+      "email": null,
+      "phone": null
     },
     "source": "golden"
   },
@@ -298,7 +324,9 @@
       "currency": "BRL",
       "subtotal": 5896,
       "tax": 506.48,
-      "total": 6402.48
+      "total": 6402.48,
+      "email": "financeiro@frigotec.example",
+      "phone": null
     },
     "source": "synthetic"
   },
@@ -311,7 +339,9 @@
       "currency": "BRL",
       "subtotal": 1039.9,
       "tax": 124.79,
-      "total": 1164.69
+      "total": 1164.69,
+      "email": "contato@tavaresefilhos.example",
+      "phone": "(19) 5555-0142"
     },
     "source": "synthetic"
   },
@@ -325,7 +355,9 @@
       "currency": "NOK",
       "subtotal": 14565,
       "tax": 3641.25,
-      "total": 18206.25
+      "total": 18206.25,
+      "email": "post@nordvikkulde.example",
+      "phone": null
     },
     "source": "synthetic"
   },
@@ -336,7 +368,9 @@
       "to": ["facturacion@molinosdelsur.example"],
       "subject": "Factura N° 48213 - cobro de flete duplicado",
       "intent": "complaint",
-      "urgency": "high"
+      "urgency": "high",
+      "email": "mcontreras@panaderialaperla.example",
+      "phone": "+56 2 5550 0142"
     },
     "source": "synthetic"
   },
@@ -347,7 +381,9 @@
       "to": ["pedidos@moinhoserradourada.example"],
       "subject": "Pedido 48213 - farinha entregue errada, produção parada",
       "intent": "complaint",
-      "urgency": "urgent"
+      "urgency": "urgent",
+      "email": "mariana.tavares@padariaaurora.example",
+      "phone": "41 5550-0147"
     },
     "source": "synthetic"
   },
@@ -357,7 +393,9 @@
       "from": "Ingrid Solheim",
       "to": ["kaare.bjorndal@fjordfor.example", "ordre@fjordfor.example"],
       "subject": "Ordre 40417 – feil pelletstørrelse levert, trenger riktig fôr før fredag",
-      "intent": "complaint"
+      "intent": "complaint",
+      "email": "ingrid.solheim@nordhavsmat.example",
+      "phone": "71 55 01 28"
     },
     "source": "synthetic"
   },
@@ -366,7 +404,9 @@
     "fields": {
       "date": "2025-03-14",
       "to": "Kari Nordby Hansen",
-      "subject": "Purring – båtplassleie 2025"
+      "subject": "Purring – båtplassleie 2025",
+      "email": "post@skjaerhalden-baat.example",
+      "phone": "69 00 12 34"
     },
     "source": "synthetic"
   },
@@ -376,7 +416,9 @@
       "date": "2025-03-07",
       "from": "Inês Carvalhais",
       "to": "Gareth Pullman",
-      "subject": "delay to consignment and revised invoice 2025/0147"
+      "subject": "delay to consignment and revised invoice 2025/0147",
+      "email": "exportacao@valedosabor.example",
+      "phone": "+351 278 555 0143"
     },
     "source": "synthetic"
   },
@@ -386,7 +428,9 @@
       "date": "2025-03-12",
       "from": "Marjatta Lehtonen",
       "to": "Tapio Rissanen",
-      "subject": "fees for the 2025 season and water meter reading"
+      "subject": "fees for the 2025 season and water meter reading",
+      "email": "treasurer@koivusaari-siirtola.example",
+      "phone": null
     },
     "source": "synthetic"
   },
@@ -396,7 +440,9 @@
       "date": "2024-10-23",
       "from": "Anna Wrzesińska",
       "to": "Zielone Wzgórza",
-      "subject": "reklamacja rozliczenia kosztów ogrzewania"
+      "subject": "reklamacja rozliczenia kosztów ogrzewania",
+      "email": "a.wrzesinska@poczta.example",
+      "phone": "600 555 014"
     },
     "source": "synthetic"
   },

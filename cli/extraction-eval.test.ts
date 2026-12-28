@@ -27,6 +27,8 @@ describe("runEval", () => {
 
   const email = {
     from: "Dana Reyes",
+    email: null,
+    phone: null,
     to: [],
     subject: "broken chairs",
     intent: "request",

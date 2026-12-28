@@ -1,0 +1,136 @@
+import { DocumentRecord } from "./document-model.ts";
+
+// The contact a document gives: an invoice's vendor, an email's sender or a
+// letter's writer. src/lib/db.ts imports this file, so it can't import that
+// one, and everything goes by relative path.
+
+type DocumentContact = {
+  name: string | null;
+  company: string | null;
+  email: string | null;
+  phone: string | null;
+  /** The part of the document about the person, as it was read, and nothing else of it. */
+  original: Record<string, string | null>;
+};
+
+const addressText = /[^\s<>()[\]",;:]+@[^\s<>()[\]",;:]+/;
+/** An address with what holds it, such as `<dana@example.com>` or Outlook's `[mailto:dana@example.com]`. */
+const heldAddress = new RegExp(
+  `[<([]*(?:mailto:)?\\s*${addressText.source}[>)\\]]*`,
+  "i",
+);
+
+/** The text on one line and at most 200 characters, or null when it's blank. */
+const tidy = (text: string | null) =>
+  text
+    ?.replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 200)
+    // The cut can leave half an emoji, which Postgres refuses.
+    .replace(/[\uD800-\uDBFF]$/, "")
+    .trimEnd() || null;
+
+/** The address in a text, in lower case, or null without a valid one of at most 254 characters. */
+function emailIn(text: string | null): string | null {
+  const found = addressText
+    .exec(text ?? "")?.[0]
+    .replace(/^'+|['.]+$/g, "")
+    .toLowerCase();
+  return found && found.length <= 254 && /^[^@]+@[^@]+\.[^@]+$/.test(found)
+    ? found
+    : null;
+}
+
+/** The phone number in a text, never its other words: a model reads contacts, and anyone can write a document. */
+const phoneIn = (text: string | null) =>
+  /[+(]*\d[\d +().\/–-]{3,36}\d/.exec(tidy(text) ?? "")?.[0] ?? null;
+
+/** The name in "Dana Reyes <dana@example.com>", without the address and the marks around both. */
+const nameIn = (from: string | null) =>
+  tidy(
+    (emailIn(from) ? from!.replace(heldAddress, "") : (from ?? ""))
+      .replace(/^[\s"',;:]+|[\s"',;:]+$/g, "")
+      .replace(/^\(([^()]*)\)$/, "$1"),
+  );
+
+/** The contact a document gives, or null for a job posting or a document that names nobody. */
+export function contactOf({
+  kind,
+  data,
+}: DocumentRecord): DocumentContact | null {
+  if (kind === "job") return null;
+  const { email, phone } = data;
+  const [who, contact] =
+    kind === "invoice"
+      ? [
+          { vendor: data.vendor },
+          { name: null, company: tidy(data.vendor), email: emailIn(email) },
+        ]
+      : [
+          { from: data.from },
+          {
+            name: nameIn(data.from),
+            company: null,
+            email: emailIn(email) ?? emailIn(data.from),
+          },
+        ];
+  // A phone alone names nobody.
+  if (!contact.name && !contact.company && !contact.email) return null;
+  return {
+    ...contact,
+    phone: phoneIn(phone),
+    original: { kind, ...who, email, phone },
+  };
+}
+
+/**
+ * SQL that saves a document's contact, given as JSON or null in the parameter
+ * `contact`. `document` is a table with the document's row. The email names
+ * the contact, so a second document from it fills the gaps and replaces
+ * nothing. Without an email, there's nothing safe to match on: two people can
+ * share a name. Then the contact is the document's own.
+ */
+export const saveContact = (contact: string, document: string) => `
+  insert into contacts (id, source, name, company, email, phone, original)
+  select 'document#' || coalesce(c.email, d.id::text), 'document',
+    c.name, c.company, c.email, c.phone,
+    c.original || jsonb_build_object('document', d.id)
+  from ${document} d, jsonb_to_record(${contact}::text::jsonb) as c (
+    name text, company text, email text, phone text, original jsonb
+  )
+  where ${contact}::text is not null
+  on conflict (id) do update set
+    name = coalesce(contacts.name, excluded.name),
+    company = coalesce(contacts.company, excluded.company),
+    phone = coalesce(contacts.phone, excluded.phone)`;
+
+/** Saves the contacts of the documents saved before contacts were kept, once each. */
+export async function copyContacts(
+  run: (
+    text: string,
+    params: readonly unknown[],
+  ) => Promise<Record<string, unknown>[]>,
+): Promise<void> {
+  const rows = await run(
+    `select id, kind, data from documents where not contact_saved
+     order by created_at, seq`,
+    [],
+  );
+  for (const { id, ...row } of rows) {
+    const record = DocumentRecord.safeParse(row);
+    if (!record.success) console.error(`Document ${id} gave no contact.`);
+    const contact = record.success ? contactOf(record.data) : null;
+    // One contact that can't be saved mustn't keep the database from opening.
+    try {
+      await run(
+        `with document as (
+           update documents set contact_saved = true
+           where id = $2::uuid and not contact_saved returning id
+         ) ${contact ? saveContact("$1", "document") : "select $1::text from document"}`,
+        [contact && JSON.stringify(contact), id],
+      );
+    } catch (error) {
+      console.error(`Couldn't save the contact of document ${id}.`, error);
+    }
+  }
+}

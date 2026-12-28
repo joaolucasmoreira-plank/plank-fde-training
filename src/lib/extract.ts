@@ -245,7 +245,7 @@ export async function extract<S extends z.ZodObject>(
   for (let attempt = 1; ; attempt++) {
     try {
       const result = await withTrace(
-        { name: "extract", prompt: "workbot/extract@1" },
+        { name: "extract", prompt: "workbot/extract@2" },
         () =>
           generateText({
             model,

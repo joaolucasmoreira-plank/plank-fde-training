@@ -2,8 +2,8 @@ import { NonRetriableError } from "inngest";
 
 import { requestProperties, trackAs } from "@/lib/analytics";
 import { config } from "@/lib/config";
-import { schemas, type Kind } from "@/lib/document-model";
-import { DocumentRecord, saveDocument, toRequest } from "@/lib/documents";
+import { DocumentRecord, schemas, type Kind } from "@/lib/document-model";
+import { saveDocument, toRequest } from "@/lib/documents";
 import {
   classify,
   extract,

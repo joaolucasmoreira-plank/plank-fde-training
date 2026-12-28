@@ -65,6 +65,8 @@ function silent() {
 
 const invoice = {
   vendor: "Acme Plumbing",
+  email: null,
+  phone: null,
   number: "INV-4411",
   issueDate: "2026-09-01",
   dueDate: "2026-10-01",
@@ -84,6 +86,7 @@ const good = JSON.stringify({
   confidence: [
     ...scores(0.95, "vendor", "number", "issueDate", "currency", "lines"),
     ...scores(0.9, "subtotal", "tax", "total", "terms"),
+    ...scores(0.95, "email", "phone"),
     ...scores(0.5, "dueDate"),
   ],
 });

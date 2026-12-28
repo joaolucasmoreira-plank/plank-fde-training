@@ -188,6 +188,8 @@ describe("measure", () => {
     async (kind, mean) => {
       const record = {
         from: "Dana",
+        email: null,
+        phone: null,
         to: [],
         subject: "Chairs",
         intent: "request",

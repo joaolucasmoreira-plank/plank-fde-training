@@ -3,6 +3,7 @@ import { ZodError } from "zod";
 
 import { notify } from "@/lib/notify";
 import { query } from "@/lib/db";
+import { schema } from "@/lib/schema";
 
 import { workRequestSchema } from "./model";
 import {
@@ -24,6 +25,7 @@ const valid = {
 
 beforeEach(async () => {
   await query("truncate requests cascade");
+  await query("truncate shared_tickets");
 });
 
 describe("createRequest", () => {
@@ -350,5 +352,70 @@ describe("deleteRequest", () => {
     expect(await deleteRequest(crypto.randomUUID())).toBeUndefined();
     expect(await deleteRequest("not-a-uuid")).toBeUndefined();
     expect(await listRequests()).toHaveLength(1);
+  });
+});
+
+describe("a request's shared ticket", () => {
+  const tickets = () =>
+    query(
+      `select id, source, title, body, state, assignee, labels, team, link,
+         original->>'priority' as priority, changes
+       from shared_tickets where source = 'workbot'`,
+    );
+
+  it("has the request's fields and team, and follows edits and the status", async () => {
+    const { id } = await createRequest(valid);
+    const ticket = {
+      id: `workbot#${id}`,
+      source: "workbot",
+      title: valid.title,
+      body: valid.details,
+      state: "open",
+      assignee: null,
+      labels: [],
+      team: "it",
+      link: `/requests/${id}`,
+      priority: "high",
+      changes: [],
+    };
+    expect(await tickets()).toEqual([ticket]);
+
+    await updateRequestStatus(id, "in_progress");
+    expect(await tickets()).toEqual([ticket]);
+
+    await updateRequestStatus(id, "done");
+    await updateRequest(id, { ...valid, title: "New", team: "finance" });
+    expect(await tickets()).toEqual([
+      { ...ticket, title: "New", team: "finance", state: "closed" },
+    ]);
+  });
+
+  it("goes when the request is deleted", async () => {
+    const { id } = await createRequest(valid);
+    await createRequest(valid);
+
+    await deleteRequest(id);
+
+    expect(await tickets()).toHaveLength(1);
+    expect(await tickets()).not.toContainEqual(
+      expect.objectContaining({ id: `workbot#${id}` }),
+    );
+  });
+
+  it("is made once for a request from before", async () => {
+    await query("drop trigger requests_shared_ticket on requests");
+    const { id } = await createRequest(valid);
+    expect(await tickets()).toEqual([]);
+    const row = () =>
+      query("select xmin::text, shared_tickets.* from shared_tickets");
+
+    for (const statement of schema) await query(statement);
+    const copied = await row();
+    expect(copied).toEqual([
+      expect.objectContaining({ id: `workbot#${id}`, team: "it" }),
+    ]);
+
+    for (const statement of schema) await query(statement);
+    expect(await row()).toEqual(copied);
   });
 });
