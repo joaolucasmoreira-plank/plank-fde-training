@@ -1,8 +1,10 @@
-import { memo, useEffect, useState, type ComponentType } from "react";
+import { memo, use, useEffect, useState, type ComponentType } from "react";
 import { getToolName, isToolUIPart, type UIMessage } from "ai";
 
+import { DocumentTitlesContext } from "@/components/document-titles";
 import { PlainMarkdown } from "@/components/plain-markdown";
 import { ToolCall } from "@/components/tool-call";
+import type { DocumentTitles } from "@/lib/source-links";
 
 /**
  * A line that may open a fenced block, with ``` or ~~~, in a list or a quote
@@ -10,7 +12,8 @@ import { ToolCall } from "@/components/tool-call";
  */
 const fence = /^[ \t>]*(?:(?:[-*+]|\d+[.)])[ \t]+)*(?:```|~~~)/m;
 
-type Highlighted = ComponentType<{ text: string }>;
+type MarkdownProps = { text: string; titles: DocumentTitles };
+type Highlighted = ComponentType<MarkdownProps>;
 let loading: Promise<Highlighted> | undefined;
 
 /** Loads the highlighter once; a failed load is tried again next time. */
@@ -29,7 +32,7 @@ function loadHighlighter(): Promise<Highlighted> {
  * Text with a fenced block: shown whole and plain at once, then highlighted
  * once the highlighter has loaded. If it can't load, the plain text stays.
  */
-function CodeText({ text }: { text: string }) {
+function CodeText({ text, titles }: MarkdownProps) {
   const [Highlighted, setHighlighted] = useState<Highlighted | null>(null);
   useEffect(() => {
     let current = true;
@@ -44,15 +47,16 @@ function CodeText({ text }: { text: string }) {
     };
   }, []);
   return Highlighted ? (
-    <Highlighted text={text} />
+    <Highlighted text={text} titles={titles} />
   ) : (
-    <PlainMarkdown text={text} />
+    <PlainMarkdown text={text} titles={titles} />
   );
 }
 
 /**
  * One message: the person's as a bubble on the right; WorkBot's as Markdown
- * for its text and a ToolCall card for each tool it called, in order.
+ * for its text, with the documents it names as links, and a ToolCall card for
+ * each tool it called, in order.
  */
 export const Message = memo(function Message({
   message,
@@ -62,6 +66,7 @@ export const Message = memo(function Message({
   /** Whether this is the reply streaming now, so its tool calls may still run. */
   live?: boolean;
 }) {
+  const titles = use(DocumentTitlesContext);
   if (message.role === "user") {
     const text = message.parts
       .map((part) => (part.type === "text" ? part.text : ""))
@@ -81,9 +86,9 @@ export const Message = memo(function Message({
         if (part.type === "text") {
           if (!part.text) return null;
           return fence.test(part.text) ? (
-            <CodeText key={index} text={part.text} />
+            <CodeText key={index} text={part.text} titles={titles} />
           ) : (
-            <PlainMarkdown key={index} text={part.text} />
+            <PlainMarkdown key={index} text={part.text} titles={titles} />
           );
         }
         if (isToolUIPart(part)) {

@@ -1,6 +1,9 @@
 import type { User } from "@/lib/auth";
+import { use } from "react";
 import { prerender } from "react-dom/static";
 import { describe, expect, it, vi } from "vitest";
+
+import { DocumentTitlesContext } from "@/components/document-titles";
 
 import AssistantPage from "./page";
 
@@ -18,7 +21,12 @@ const createChat = vi.hoisted(() =>
 vi.mock("@/components/chat", () => ({
   createChat,
   Chat: ({ chat, path }: { chat: { id: string }; path: string }) => (
-    <div data-chat data-id={chat.id} data-path={path} />
+    <div
+      data-chat
+      data-id={chat.id}
+      data-path={path}
+      data-titles={Object.keys(use(DocumentTitlesContext)).join(" ")}
+    />
   ),
 }));
 // Outside Next.js there's no prerender to hold back: io() resolves at once.
@@ -59,6 +67,14 @@ describe("/admin/assistant", () => {
     onMessages([{ id: "1", role: "user", parts: [] }]);
     vi.unstubAllGlobals();
     expect(setItem).not.toHaveBeenCalled();
+  });
+
+  it("gives the chat the documents it may read, and no others", async () => {
+    const markup = await render();
+
+    expect(markup).toMatch(/data-titles="[^"]*faq\/faq-expenses/);
+    expect(markup).toMatch(/data-titles="[^"]*policies\/customer-refunds/);
+    expect(markup).not.toMatch(/data-titles="[^"]*(manuals|people|it)\//);
   });
 
   it("opens on a new conversation on each visit", async () => {

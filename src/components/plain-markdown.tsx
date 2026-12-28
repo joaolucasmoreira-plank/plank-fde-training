@@ -2,6 +2,7 @@ import { type ComponentProps } from "react";
 import Markdown, { type Components, type ExtraProps } from "react-markdown";
 
 import { CodeBlock } from "@/components/code-block";
+import { type DocumentTitles, linkSources } from "@/lib/source-links";
 
 /** Drops the syntax-tree `node` react-markdown passes, so it isn't rendered as an attribute. */
 function domProps<P extends ExtraProps>(props: P): Omit<P, "node"> {
@@ -121,22 +122,25 @@ const components: Components = {
  * with its Copy button. Raw HTML in the reply is dropped, not rendered, and
  * react-markdown drops unsafe link URLs such as `javascript:`. With `linksTo`,
  * only links to those addresses, or to WorkBot's own pages, stay links: any
- * other shows as its text.
+ * other shows as its text. With `titles`, the path of each document in it shows
+ * as a link to the document's page.
  */
 export function PlainMarkdown({
   text,
   linksTo,
-  rehypePlugins,
+  titles = {},
+  rehypePlugins = [],
 }: {
   text: string;
   linksTo?: readonly string[];
-  rehypePlugins?: ComponentProps<typeof Markdown>["rehypePlugins"];
+  titles?: DocumentTitles;
+  rehypePlugins?: NonNullable<ComponentProps<typeof Markdown>["rehypePlugins"]>;
 }) {
   return (
     <div className="flex min-w-0 flex-col gap-3 text-sm leading-6 break-words">
       <Markdown
         components={components}
-        rehypePlugins={rehypePlugins}
+        rehypePlugins={[[linkSources, titles], ...rehypePlugins]}
         allowElement={({ tagName, properties }) =>
           tagName !== "a" ||
           linksTo === undefined ||

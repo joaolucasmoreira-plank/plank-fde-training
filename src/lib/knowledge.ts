@@ -244,6 +244,17 @@ export function listDocuments(): DocumentListing[] {
   });
 }
 
+/** The title of each document in these sections, by its path. */
+export function documentTitles(
+  sections: readonly Section[],
+): Record<string, string> {
+  return Object.fromEntries(
+    listDocuments()
+      .filter(({ section }) => sections.includes(section))
+      .map(({ path, title }) => [path, title]),
+  );
+}
+
 /** The document at a <section>/<slug> path, or null if there's none. */
 export function getDocument(
   documentPath: string,

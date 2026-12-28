@@ -1,6 +1,9 @@
 import type { User } from "@/lib/auth";
+import { use } from "react";
 import { prerender } from "react-dom/static";
 import { describe, expect, it, vi } from "vitest";
+
+import { DocumentTitlesContext } from "@/components/document-titles";
 
 import ChatPage from "./page";
 
@@ -15,7 +18,11 @@ vi.mock("@/lib/auth", () => ({ requireUser }));
 vi.mock("@/components/chat", () => ({
   createChat: ({ id }: { id: string }) => ({ id }),
   Chat: ({ chat }: { chat: { id: string } }) => (
-    <div data-chat data-id={chat.id} />
+    <div
+      data-chat
+      data-id={chat.id}
+      data-titles={Object.keys(use(DocumentTitlesContext)).join(" ")}
+    />
   ),
 }));
 // Outside Next.js there's no prerender to hold back: io() resolves at once.
@@ -35,6 +42,14 @@ describe("/chat", () => {
     expect(markup).toContain("data-chat");
     expect(markup).toContain('aria-label="Conversations"');
     expect(markup).toContain("New chat");
+  });
+
+  it("gives the chat the documents it may read, and no others", async () => {
+    const markup = await render();
+
+    expect(markup).toMatch(/data-titles="[^"]*faq\/faq-expenses/);
+    expect(markup).toMatch(/data-titles="[^"]*policies\/customer-refunds/);
+    expect(markup).not.toMatch(/data-titles="[^"]*(manuals|people|it)\//);
   });
 
   it("opens on a new conversation, with a fresh id for each visit", async () => {
