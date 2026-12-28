@@ -2,11 +2,11 @@
 
 2 tasks for agents, from Day 25: run the evals in CI, and improve the chat's prompt. They change different files, so they can be worked at the same time.
 
-Each section is a brief with the fields of the [task form](../.github/ISSUE_TEMPLATE/task.yml), and becomes one GitHub issue labeled `fleet`. [Agentic development](agentic-development.md) says how to run a fleet.
+Each section is a brief with the fields of the [task form](../../.github/ISSUE_TEMPLATE/task.yml), and becomes one GitHub issue labeled `fleet`. [Agentic development](../agentic-development.md) says how to run a fleet.
 
 ```
-node scripts/fleet.mjs file docs/eval-tasks.md --dry-run
-node scripts/fleet.mjs file docs/eval-tasks.md
+node scripts/fleet.mjs file docs/fleet/eval-tasks.md --dry-run
+node scripts/fleet.mjs file docs/fleet/eval-tasks.md
 caffeinate -i node scripts/fleet.mjs run --local 2 --cloud 0 --batch 2
 ```
 

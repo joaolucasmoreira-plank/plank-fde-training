@@ -130,7 +130,7 @@ describe("frameworkMeans", () => {
 
 it("reads the repository's own files", async () => {
   await expect(readScoreboard()).resolves.toBeInstanceOf(Array);
-  // docs/fleet.md and docs/frameworks.md give these same numbers.
+  // docs/fleet/results.md and docs/frameworks.md give these same numbers.
   expect(await readFleetNumbers()).toMatchObject({ merged: 50, reverted: 0 });
   const [langgraph] = await readFrameworkMeans();
   expect(langgraph).toMatchObject({ runs: 5, toolCalls: 16.2 });

@@ -1,0 +1,102 @@
+# Integrations
+
+How WorkBot will reach each of the customer's systems, decided on Day 27 before any code. **Nothing here is built yet.** The choice of GitHub's MCP server for tickets is D20 in [the decisions](../brain/architecture/decisions.md).
+
+Two words, used the same way throughout:
+
+- A **request** is WorkBot's own record, in our database.
+- A **ticket** is an issue in the customer's ticketing system. For now that is GitHub Issues, in the private repository `workbot-tickets`. This repository is public, so a customer's tickets can't live here.
+
+## The routes
+
+| System         | Route                                                   | What it needs                                                                                | Result                                       |
+| -------------- | ------------------------------------------------------- | -------------------------------------------------------------------------------------------- | -------------------------------------------- |
+| Ticketing      | GitHub's MCP server, and our own sync                   | A GitHub account, and a fine-grained token that reaches the issues of `workbot-tickets` only | To be measured, by the ticket that builds it |
+| Calendar       | Composio's Google Calendar tools. Not connected         | A Composio account and API key, and each person's sign-in with Google                        | From the docs                                |
+| Email and chat | Composio's Gmail, Outlook or Slack tools. Not connected | A Composio account and API key, and a sign-in for the account that sends                     | From the docs                                |
+
+- **Calendar:** we opened no calendar account, so the [reminders](../src/inngest/reminders.ts) from Day 18 keep their own schedule, every day at 9:00 UTC.
+- **Email and chat:** messages stay in [the outbox](../src/lib/notify.ts), which nothing sends from.
+- **Why Composio for these two:** Composio [runs the OAuth app](https://docs.composio.dev/toolkits/managed-auth.md) for Google Calendar, Gmail, Outlook and Slack, so we'd register none, and it keeps each person's calendar sign-in. It's the likely route, not a decision.
+
+## The options, from their docs
+
+Read on 2026-12-28. We installed neither Composio nor Nango.
+
+|               | GitHub's MCP server                                                                                                                                                                      | Composio                                                                                                                     | Nango                                                                                                                              |
+| ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| **Sign-in**   | [A token, or OAuth](https://github.com/github/github-mcp-server/blob/main/docs/policies-and-governance.md) through an app we register                                                    | [Each person connects an account](https://docs.composio.dev/docs/authentication.md). Composio keeps and refreshes the tokens | [Nango's OAuth app, our own, or a GitHub App](https://nango.dev/docs/api-integrations/github.md)                                   |
+| **Tools**     | GitHub's only. [Headers](https://github.com/github/github-mcp-server/blob/main/docs/remote-server.md#optional-headers) narrow them to issues, or to reading                              | [More than 2,000 apps](https://composio.dev/pricing), GitHub included                                                        | [Ready-made GitHub tools](https://nango.dev/docs/api-integrations/github.md), issues included                                      |
+| **Sync**      | None. It [lists issues](https://github.com/github/github-mcp-server#tools), up to 100 a page, from a date                                                                                | None that we found in [its docs](https://docs.composio.dev/llms.txt)                                                         | [Yes](https://nango.dev/docs/guides/syncs/overview.md), into Nango's cache, which our app then reads. It has one for GitHub issues |
+| **Free plan** | No price or limit named in [the README](https://github.com/github/github-mcp-server) or [the server's page](https://github.com/github/github-mcp-server/blob/main/docs/remote-server.md) | [10,000 tool calls a month, 5 connections](https://composio.dev/pricing), no card                                            | [10 connections, 10,000 tool calls and 10 compute hours of sync a month](https://nango.dev/pricing)                                |
+
+**Why GitHub's:** we need one system, and GitHub already serves its tools. Composio and Nango earn their place when there are many systems, or when each person signs in with their own account. For one system with one token, each would be another service between us and GitHub that can fail and that holds our access.
+
+## The flow
+
+```mermaid
+flowchart LR
+  Person["Person"]
+  Chat["Web chat"]
+  Write["file_ticket,<br/>comment_on_ticket"]
+  Filings[("filings<br/>one row per key")]
+  Confirm{"Person confirms<br/>the preview?"}
+  GitHub["GitHub Issues<br/>through GitHub's MCP server"]
+  Sync["sync-tickets<br/>every 15 minutes"]
+  Tickets[("tickets<br/>our copy")]
+  Find["find_ticket"]
+  Stop["Nothing is sent"]
+
+  Person --> Chat
+  Chat --> Write
+  Write == "WRITE: the preview,<br/>with a new key" ==> Filings
+  Filings -- "shows the preview" --> Confirm
+  Confirm -- "no" --> Stop
+  Confirm == "WRITE: issue_write,<br/>add_issue_comment" ==> GitHub
+  GitHub -- "list_issues, 100 a page" --> Sync
+  Sync == "WRITE: new and changed tickets" ==> Tickets
+  Chat --> Find
+  Tickets -- "reads" --> Find
+```
+
+Thick arrows marked WRITE change something. Every other arrow reads or passes control. Only one write leaves WorkBot: the one to GitHub, after the person confirms.
+
+- **The preview comes first.** The tool saves exactly what it would send, whole, with a new key and the person's email, and shows it. It shows plain text, not rendered Markdown, which would hide a comment or an image's address. The confirmation sends back only the key. The server then checks that the same person is confirming, and sends what it saved. So neither the model nor the browser can change it after the person has read it.
+- **Code holds the write, not the prompt.** The chat reads web pages, and a malicious one could tell the model to file something. Confirmations also get a limit per person, like [the app's other limits](architecture.md#reliability).
+- **A key is sent once.** GitHub's tools take no key of their own. The row in `filings` says whether its preview is waiting, being sent, filed or failed, so a second click sends nothing. After a clear refusal from GitHub, such as an expired token, the person can try again.
+- **`find_ticket` reads our copy, never GitHub.** Searching stays quick, and works while GitHub is down. A ticket can take up to 15 minutes to show.
+- **Everyone signed in can find and comment on every ticket**, as they can already read every request. Nothing that some of them mustn't see belongs in `workbot-tickets`.
+- **A ticket's text is untrusted**, like a web page's: whoever wrote it could have hidden instructions for the model in it. They can't file anything without a confirmation. But the chat's replies can link anywhere today, so a link could carry a ticket's words out when someone clicks it. Limit the chat's links, as [a request's report](architecture.md#what-delegation-costs) already does, before `find_ticket` ships.
+
+## Who syncs
+
+**We do**, with an Inngest function, `sync-tickets`, every 15 minutes. It asks GitHub for the issues changed since the newest change in our copy, 100 a page and oldest change first, and saves each page in `tickets`. So a run that stops partway starts again from the last change saved. Its connection can only read, set by the `X-MCP-Readonly` header.
+
+- **Why not Nango:** it would run the schedule and keep a cache, but we'd still copy that cache into Postgres. We already run Inngest and Postgres.
+- **Why 15 minutes:** it's the course's reference, and no measurement backs it. A shorter wait means more calls to GitHub.
+- **The limit:** asking for what changed never shows what was deleted, so a deleted issue stays in our copy.
+
+## Who a ticket is filed as
+
+Every ticket and comment is written as **the token's account, not the person who asked**. GitHub's own history can't tell two people apart. GitHub also [doesn't recommend personal tokens for production automation](https://github.com/github/github-mcp-server/blob/main/docs/policies-and-governance.md), so this suits the training project, not a real customer.
+
+To file as each person, we would:
+
+1. register an OAuth app or a GitHub App;
+2. give the MCP client an `OAuthClientProvider` in place of the token, which runs the sign-in;
+3. keep and refresh a token for each person;
+4. ask each person for a GitHub account with access to the repository.
+
+## Where the settings go
+
+- **The repository's name** varies by customer, so it goes in [`content/customer.json`](../content/customer.json).
+- **The token** is a secret, and that file reaches the browser. So the token goes in the environment, read by [`src/lib/config.ts`](../src/lib/config.ts).
+
+## What the docs didn't settle
+
+- **How many issue tools there are.** The course counts 10 of 46, and GitHub's README lists 11 for issues. Count them on the first connection.
+- **What `since` compares.** GitHub's README calls it a filter by date, without saying which date. The sync needs the date of the last change, and a list ordered by it.
+- **Whether an issue that changes between 2 pages can make the sync skip another.** That depends on how GitHub's cursor works. Until it's tested, the sync shouldn't count on oldest first alone: each run could also read again a little before the last change saved.
+- **How often we may call the server.** We found no limit for it.
+- **Whether Nango's free plan asks for a card.** Its pricing page doesn't say.
+- **What to do when GitHub's answer is lost.** The issue may or may not exist by then, so sending it again could file it twice. Whoever builds the filing has to decide.

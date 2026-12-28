@@ -2,10 +2,10 @@
 
 50 tasks for agents that work at the same time, one session each. No two change the same file, so none has to wait for another or merge with it. Reading any file is fine.
 
-Each section is a brief with the fields of the [task form](../.github/ISSUE_TEMPLATE/task.yml), and becomes one GitHub issue labeled `fleet`:
+Each section is a brief with the fields of the [task form](../../.github/ISSUE_TEMPLATE/task.yml), and becomes one GitHub issue labeled `fleet`:
 
 ```
-node scripts/fleet.mjs file docs/fleet-tasks.md --dry-run
+node scripts/fleet.mjs file docs/fleet/tasks-1.md --dry-run
 ```
 
 The line under a title names the issue the task updates, or says `new`. `Changes:` lists every file the task may change, tests included. Line numbers are those of `main` at `2a69cd8`. An agent that finds it needs another file stops and says so, and one that would change `AGENTS.md`, the README or `docs/architecture.md` proposes the wording in its pull request.

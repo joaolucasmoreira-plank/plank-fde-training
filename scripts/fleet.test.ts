@@ -109,12 +109,13 @@ function github(issues: Issue[], failAt?: string) {
   return { gh, issues, changes: () => calls.filter(([, v]) => v !== "list") };
 }
 
-const documents = readdirSync(path.join(root, "docs")).filter((name) =>
-  /^(fleet|eval)-tasks.*\.md$/.test(name),
+// Every document in the folder holds tasks, except the results.
+const documents = readdirSync(path.join(root, "docs/fleet")).filter(
+  (name) => name.endsWith(".md") && name !== "results.md",
 );
 
-describe.each(documents)("docs/%s", (name) => {
-  const tasks = read(`docs/${name}`);
+describe.each(documents)("docs/fleet/%s", (name) => {
+  const tasks = read(`docs/fleet/${name}`);
 
   it("holds whole tasks that change different files", () => {
     expect(problems(tasksIn(tasks))).toEqual([]);
@@ -137,7 +138,7 @@ describe.each(documents)("docs/%s", (name) => {
 describe("tasksIn", () => {
   it("reads a document with Windows line endings the same", () => {
     // The real one: its fields run over several lines.
-    const tasks = read("docs/fleet-tasks.md").replaceAll("\r\n", "\n");
+    const tasks = read("docs/fleet/tasks-1.md").replaceAll("\r\n", "\n");
     expect(tasksIn(tasks.replaceAll("\n", "\r\n"))).toEqual(tasksIn(tasks));
   });
 });
