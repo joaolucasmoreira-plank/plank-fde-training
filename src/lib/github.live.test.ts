@@ -23,10 +23,9 @@ it.skipIf(!config.githubMcpToken)(
 
     await withGitHub(async ({ tools, call }) => {
       console.log(`Connected and listed ${tools.length} tools in ${lap()}`);
-      const names = tools.map(({ name }) => name);
-      expect(names).toContain("list_issues");
-      expect(names).not.toContain("issue_write");
-      expect(names).not.toContain("add_issue_comment");
+      expect(tools.map(({ name }) => name)).toContain("list_issues");
+      const writes = tools.filter((tool) => !tool.annotations?.readOnlyHint);
+      expect(writes.map(({ name }) => name)).toEqual([]);
 
       const page = await call("list_issues", {
         owner: "joaolucasmoreira-plank",
