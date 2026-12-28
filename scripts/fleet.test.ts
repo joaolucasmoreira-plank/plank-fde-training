@@ -111,7 +111,7 @@ function github(issues: Issue[], failAt?: string) {
 
 // Every document in the folder holds tasks, except the results.
 const documents = readdirSync(path.join(root, "docs/fleet")).filter(
-  (name) => name !== "results.md",
+  (name) => name.endsWith(".md") && name !== "results.md",
 );
 
 describe.each(documents)("docs/fleet/%s", (name) => {
