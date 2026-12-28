@@ -1,8 +1,8 @@
 // Measures GitHub's MCP server and checks what docs/integrations.md says about
 // it, with GITHUB_MCP_TOKEN from .env.local: run with `pnpm test:live`. It only
-// reads, and is skipped without a token or a `ticketRepository`, which needs
-// at least 2 tickets that last changed at different times, one
-// with no label, and the later one edited since it was created.
+// reads, and is skipped without a token or a `ticketRepository`. Among the 100
+// tickets that changed longest ago, it needs 2 that last changed at different
+// times, one with no label, and the later one edited since it was created.
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { describe, expect, it } from "vitest";
 

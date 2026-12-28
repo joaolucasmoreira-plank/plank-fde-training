@@ -129,7 +129,7 @@ Thick arrows marked WRITE change something. Every other arrow reads or passes co
 
 ## What we measured
 
-On 2026-12-28, from a laptop, against the real server with 11 test tickets. With `GITHUB_MCP_TOKEN` in `.env.local`, and a `ticketRepository` with at least 2 tickets that changed at different times, one of them with no label and the later one edited since it was created, this prints them again and checks the first 7 notes below. It only reads:
+On 2026-12-28, from a laptop, against the real server with 11 test tickets. With `GITHUB_MCP_TOKEN` in `.env.local`, and a `ticketRepository` that has, among the 100 tickets that changed longest ago, 2 that changed at different times, one of them with no label and the later one edited since it was created, this prints them again and checks the first 7 notes below. It only reads:
 
 ```sh
 node --env-file-if-exists=.env.local node_modules/vitest/vitest.mjs run --config vitest.live.config.mts src/lib/github.live
