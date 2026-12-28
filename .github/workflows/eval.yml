@@ -40,6 +40,7 @@ on:
       - src/lib/knowledge-tools.ts
       - src/lib/knowledge.ts
       - src/lib/knowledge-layout.ts
+      - src/lib/schema.ts
       - src/lib/front-matter.ts
       - src/lib/embeddings.ts
       - src/lib/web.ts
