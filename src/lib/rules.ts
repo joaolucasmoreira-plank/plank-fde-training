@@ -222,26 +222,29 @@ export function teamOf({
 
 type Document = { kind: string | null; data: Record<string, unknown> | null };
 
-/** The rules that want a person to check a document. */
-function reviewRules({ kind, data }: Document) {
-  return rules.filter((rule) => {
-    if (rule.on !== kind || rule.do !== "review") return false;
+/** The first rule that wants a person to check a document, which decides both why and who. */
+function reviewRule({ kind, data }: Document, from: Rules) {
+  for (const rule of from) {
+    if (rule.on !== kind || rule.do !== "review") continue;
     const value = data?.[rule.field];
-    return typeof value === "number" && value > rule.when.over;
-  }) as Extract<Rules[number], { do: "review" }>[];
+    if (typeof value === "number" && value > rule.when.over) return rule;
+  }
 }
 
 /** Why the rules want a person to check a document, by field. Empty for most. */
-export function reviewReasons(document: Document): Record<string, string> {
-  return Object.fromEntries(
-    reviewRules(document).map(({ field, reason }) => [field, reason]),
-  );
+export function reviewReasons(
+  document: Document,
+  from = rules,
+): Record<string, string> {
+  const rule = reviewRule(document, from);
+  return rule ? { [rule.field]: rule.reason } : {};
 }
 
-/** The role whose holders review a document: that of the first rule that flags it and names one. */
-export function reviewerRole(document: Document): string | undefined {
-  return reviewRules(document).find(({ reviewer }) => reviewer)?.reviewer;
-}
+/** The role whose holders review a document, if the rule that flags it names one. */
+export const reviewerRole = (
+  document: Document,
+  from = rules,
+): string | undefined => reviewRule(document, from)?.reviewer;
 
 /** The fields to check: those the model was unsure of, and those the rules flag. */
 export const withReasons = (

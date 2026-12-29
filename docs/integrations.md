@@ -66,7 +66,7 @@ What has a right answer is decided by a rule, not a model. The rules are in [`co
 **To add a rule, or change one:**
 
 1. Edit `content/rules.json`. A rule has an `id`, what it's `on`, the `field`, an action in `do`, and a condition in `when` if the action takes one. Copy one that does the same thing.
-2. Put a team rule where it should be tried: the first that fits wins.
+2. Put a team or review rule where it should be tried: the first that fits wins. With 2 limits on a total, put the higher one first.
 3. Run `pnpm test src/lib/rules.test.ts`. A repeated id, a team that isn't in `content/customer.json`, or an unknown field, condition, action or reviewer fails it, and the build.
 4. Merge. New rows follow the rule at once, and saved tickets and contacts within the hour, or with Sync now. An invoice already filed isn't flagged again.
 
