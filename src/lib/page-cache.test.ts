@@ -262,12 +262,14 @@ describe("readKeptPage", () => {
 
   it("fetches the page when the database doesn't answer in 2 seconds", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-    vi.spyOn(db, "query").mockReturnValue(new Promise(() => {}));
+    const slow = vi.spyOn(db, "query").mockReturnValue(new Promise(() => {}));
     vi.spyOn(console, "error").mockImplementation(() => {});
 
     const reading = readKeptPage(url, { fetch: site("Hi"), reader: ana });
     await vi.advanceTimersByTimeAsync(2_000);
     expect(await reading).toContain("Hi");
+    // The lookup may still hold a connection, so nothing else is sent.
+    expect(slow).toHaveBeenCalledTimes(1);
   });
 });
 

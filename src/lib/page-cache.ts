@@ -153,9 +153,11 @@ export async function readKeptPage(
     return dated(copy.text, copy.fetchedAt);
   }
 
-  later(log("miss"));
+  // A query that timed out still holds its connection, so a read the database
+  // didn't answer sends no more.
+  if (rows) later(log("miss"));
   const page = await fetchPage(web);
-  later(save(page));
+  if (rows) later(save(page));
   return dated(page.text, page.fetchedAt);
 }
 

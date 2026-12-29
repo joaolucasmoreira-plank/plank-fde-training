@@ -283,7 +283,7 @@ WorkBot keeps the text of each web page it reads, so the same page isn't downloa
 - **What it stores:** in `page_copies`, the person's email (or `terminal`), a hash of the link, which can hold a private key, up to 8,000 characters of text and when it was fetched. Nobody gets a page another person read. The terminal's users share one set of copies per database.
 - **What the model gets:** the page under a line such as "Fetched at 14:02 UTC on 29 December 2026, 12 minutes before this read". `read_url`'s description asks it to say so in its answer, since the prompts tell it to follow nothing a page says.
 - **A copy doesn't get past the rules.** Which links may be opened is checked first, on every read.
-- **When the database fails,** or takes over 2 seconds, the page is fetched as if there were no copies.
+- **When the database fails,** or takes over 2 seconds, the page is fetched as if there were no copies, and that read is neither kept nor logged.
 - **How long it stays:** the hourly `watch` job deletes copies over a day old, so up to 25 hours. Locally, only while `pnpm inngest` runs. "Forget everything" doesn't delete them.
 - **What is logged:** in `page_reads`, whether each read was a hit, stale or a miss, the copy's age and the time. Never the link or the person. `/admin/tickets` shows the last 24 hours. The median age there covers only copies that were used.
 - **The limits:** 2 stale reads of a page within seconds fetch it twice. Quitting the terminal within seconds of an answer can lose the copy being saved.

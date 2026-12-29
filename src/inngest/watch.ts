@@ -12,18 +12,16 @@ import { inngest } from "./client";
 const minCalls = 10;
 
 /**
- * The hourly check: it deletes the web pages kept for over a day, and tells the customer's alert team when more
+ * The hourly check on the model calls: it tells the customer's alert team when more
  * than 10% of the last hour's calls failed, and when the last 24 hours cost
  * more than `ALERT_DAILY_DOLLARS`. Each message's key holds the UTC hour or
  * day the run found it, so however often it runs, the team gets at most one
- * failure alert an hour and one spend alert a day.
+ * failure alert an hour and one spend alert a day. It also deletes the web
+ * pages kept for over a day.
  */
 export const watch = inngest.createFunction(
   { id: "watch", retries: 3, triggers: [cron("0 * * * *")] },
   async ({ step }) => {
-    // First, so a failed check on the calls never keeps a page longer.
-    await step.run("delete-old-pages", deleteOldPages);
-
     // The time is read inside a step, so a retried run keeps the hour it found.
     const found = await step.run("read-traces", async () => {
       const now = new Date().toISOString();
@@ -67,6 +65,9 @@ export const watch = inngest.createFunction(
         ),
       );
     }
+
+    // Last, so a failure here never holds back an alert.
+    await step.run("delete-old-pages", deleteOldPages);
 
     return { failing, overspent };
   },
