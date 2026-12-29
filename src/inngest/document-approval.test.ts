@@ -477,6 +477,25 @@ describe("document-approval", () => {
     });
   });
 
+  it("has an admin approve a large invoice, however sure the model was", async () => {
+    const reading = JSON.stringify({
+      data: { ...invoice, total: 5000.01 },
+      confidence: Object.keys(invoice).map((field) => ({ field, score: 1 })),
+    });
+    small.model = scripted('{"kind":"invoice","confidence":0.98}', reading);
+
+    await engine({ real: true }).executeStep("review");
+
+    expect(await getItem(itemId)).toMatchObject({
+      status: "awaiting_review",
+      review: ["total"],
+    });
+    expect(await listRequests()).toEqual([]);
+    expect((await listNotifications())[0].message).toBe(
+      '"acme-INV-4471.pdf" needs a review. Check total. Over 5,000, so the finance lead should check it.',
+    );
+  });
+
   it("doesn't file a second request when the file step runs again", async () => {
     const { request } = await saveDocument(
       toRequest({ kind: "invoice", data: invoice }),

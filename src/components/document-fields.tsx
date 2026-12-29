@@ -51,14 +51,18 @@ function Value({ value }: { value: unknown }) {
 
 /**
  * A record WorkBot read, one labeled row per top-level field, with a Check
- * badge on the fields it was least sure of.
+ * badge on the fields it was least sure of, and on those a rule flags, with
+ * the reason.
  */
 export function DocumentFields({
   data,
   review,
+  reasons = {},
 }: {
   data: Record<string, unknown>;
   review: readonly string[];
+  /** Why a rule flagged a field, by field. */
+  reasons?: Record<string, string>;
 }) {
   return (
     <dl className="grid gap-x-4 gap-y-2 text-sm sm:grid-cols-[10rem_1fr]">
@@ -69,7 +73,7 @@ export function DocumentFields({
             {review.includes(field) && (
               <Badge
                 variant="destructive"
-                title="WorkBot wasn't sure of this field"
+                title={reasons[field] ?? "Check this against the document"}
               >
                 Check
               </Badge>
@@ -77,6 +81,9 @@ export function DocumentFields({
           </dt>
           <dd className="min-w-0 break-words">
             <Value value={value} />
+            {review.includes(field) && reasons[field] && (
+              <p className="text-muted-foreground">{reasons[field]}</p>
+            )}
           </dd>
         </div>
       ))}

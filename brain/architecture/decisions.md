@@ -162,7 +162,7 @@ Reversed by D16, Day 24.
 - **Day:** 26
 - **Decision:** `content/customer.json` holds the customer's name, teams, filing rules, alerts and the knowledge sections the web chat reads. Server code and prompts read it from there. One deployment serves one customer.
 - **Why:** Each new customer was a copy of the code with its own changes, and every later change had to be merged into it. A wrong file fails the build and names the problem. The price: the whole file reaches the browser, so it can't hold a secret, and a team that still has requests can't be removed or renamed.
-- **Measured:** A new customer took changes in 16 source files, and now takes 1. It takes 4 more when its documents need other folders or owners. A database that already has a chat prompt also needs a new version at `/admin/prompts`. [The counts](../../docs/architecture.md#the-counts) name the files.
+- **Measured:** A new customer took changes in 16 source files, and now takes 2, with [the rules](#d22-rules-clean-what-has-a-right-answer) since Day 28. It takes 4 more when its documents need other folders or owners. A database that already has a chat prompt also needs a new version at `/admin/prompts`. [The counts](../../docs/architecture.md#the-counts) name the files.
 - **To reverse:** Medium. Put the values back in the modules and prompts that read them. Serving several customers from one deployment would be hard: every table and query would need to know the customer.
 - **Code:** [`content/customer.json`](../../content/customer.json), [`src/lib/customer.ts`](../../src/lib/customer.ts), [`src/lib/knowledge-layout.ts`](../../src/lib/knowledge-layout.ts)
 
@@ -192,3 +192,14 @@ Reversed by D16, Day 24.
 - **Principles:** It fails none of [the 7](principles.md).
 - **To reverse:** Medium: drop the trigger, the 2 tables and `documents.contact_saved` by hand, since the schema never drops one, and read GitHub again into `tickets`.
 - **Code:** [`src/lib/schema.ts`](../../src/lib/schema.ts), [`src/lib/tickets.ts`](../../src/lib/tickets.ts), [`src/lib/document-contacts.ts`](../../src/lib/document-contacts.ts), [`src/lib/contacts.ts`](../../src/lib/contacts.ts). [`docs/integrations.md`](../../docs/integrations.md#one-shape) has the shape.
+
+## D22. Rules clean what has a right answer
+
+- **Day:** 28
+- **Decision:** Phones, a contact's company, a GitHub ticket's team and the check on large invoices are decided by 7 rules in `content/rules.json`, as each row is saved. No model decides them. A row's `changes` keeps what each rule changed, with the value before it.
+- **Why:** The same input must always give the same answer, for free, and a person must be able to see why. A prompt gives neither. The price: a rule knows only its words, so a title that says "bill" and not "invoice" gets no team.
+- **Where it stops:** A rule never guesses a phone's country, never reads a ticket's text, and never replaces a company a document gave or a request's team.
+- **How an edited rule reaches old rows:** The hourly sync applies the rules to every saved ticket and contact again, starting from the value before each change.
+- **Principles:** It fails none of [the 7](principles.md). For 6, configuration, a new customer now edits 2 files, not 1, since the rules name its teams.
+- **To reverse:** Easy: empty the file, and the next sync puts every contact's phone and company back and takes the teams away. Invoices already flagged stay flagged.
+- **Code:** [`content/rules.json`](../../content/rules.json), [`src/lib/rules.ts`](../../src/lib/rules.ts), [`src/lib/tickets.ts`](../../src/lib/tickets.ts), [`src/lib/document-contacts.ts`](../../src/lib/document-contacts.ts). [`docs/integrations.md`](../../docs/integrations.md#the-rules) says how to add one.

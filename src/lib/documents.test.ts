@@ -264,6 +264,21 @@ describe("ingest", () => {
     expect(await listDocuments(request.id)).toEqual([document]);
   });
 
+  it("files a large invoice at once, with its total to check", async () => {
+    const large = JSON.parse(read);
+    large.data.total = 5000.01;
+    const { request, document } = await ingest(
+      { kind: "text", text: "A large invoice." },
+      "large.pdf",
+      both(
+        scripted('{"kind":"invoice","confidence":0.9}', JSON.stringify(large)),
+      ),
+    );
+
+    expect(request.status).toBe("open");
+    expect(document.review).toEqual(["dueDate", "total"]);
+  });
+
   it.each([
     ["none", '{"kind":"none","confidence":0.9}'],
     ["a kind at 0.4", '{"kind":"letter","confidence":0.4}'],
@@ -532,7 +547,7 @@ describe("a document's contact", () => {
       name: null,
       company: "Acme Supplies Co.",
       email: "ar@acme.example",
-      phone: "+1 207 555 0142",
+      phone: "+12075550142",
       original: {
         kind: "invoice",
         vendor: "Acme Supplies Co.",
@@ -540,7 +555,14 @@ describe("a document's contact", () => {
         phone: "+1 207 555 0142",
         document: document.id,
       },
-      changes: [],
+      changes: [
+        {
+          rule: "phone-format",
+          field: "phone",
+          before: "+1 207 555 0142",
+          after: "+12075550142",
+        },
+      ],
     };
     expect(await contacts()).toEqual([contact]);
 
@@ -550,7 +572,7 @@ describe("a document's contact", () => {
     expect(await contacts()).toEqual([contact]);
   });
 
-  it("is one row per email: new details fill the gaps and replace nothing", async () => {
+  it("is one row per email: new details fill the gaps, and replace only a guess", async () => {
     await save({ kind: "email", data: email });
     await save({
       kind: "invoice",
@@ -566,9 +588,22 @@ describe("a document's contact", () => {
         id: "document#dana@example.com",
         name: "Dana Reyes",
         company: "Acme Supplies Co.",
-        phone: "+1 207 555 0142",
+        phone: "+12075550142",
+        // The company a rule guessed is gone, and so is its record.
+        changes: [expect.objectContaining({ rule: "phone-format" })],
         original: expect.objectContaining({ kind: "email" }),
       }),
+    ]);
+  });
+
+  it("never lets a guess, or a later document, replace a company a document gave", async () => {
+    const from = { ...invoice, email: "dana@example.com" };
+    await save({ kind: "invoice", data: from });
+    await save({ kind: "email", data: email });
+    await save({ kind: "invoice", data: { ...from, vendor: "Other Co." } });
+
+    expect(await contacts()).toEqual([
+      expect.objectContaining({ company: "Acme Supplies Co." }),
     ]);
   });
 

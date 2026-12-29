@@ -11,6 +11,7 @@ import {
   UnfitDocumentError,
 } from "@/lib/extract";
 import { modelFor } from "@/lib/routing";
+import { reviewReasons, withReasons } from "@/lib/rules";
 import { fileOf, getItem, updateItem } from "@/lib/inbox";
 import { notify } from "@/lib/notify";
 import { getRequest } from "@/lib/requests/store";
@@ -20,7 +21,7 @@ import { inngest } from "./client";
 import { documentReceived, documentReviewed } from "./events";
 
 // Day 17's pipeline as a durable workflow: tell the document's kind, read it,
-// ask a reviewer when a field is doubtful, then file the request with the
+// ask a reviewer when a field is doubtful or a rule flags one, then file the request with the
 // record and tell the uploader. Each step reads the file from the inbox and
 // writes its outcome to the item, and returns only a small, serializable
 // result, since Inngest saves it to replay the run.
@@ -110,9 +111,14 @@ export const documentApproval = inngest.createFunction(
 
     const read = await step.run("extract", async () => {
       const file = await fileOf(itemId);
-      const { data, confidence, review } = await withTrace(charged, () =>
+      const {
+        data,
+        confidence,
+        review: unsure,
+      } = await withTrace(charged, () =>
         extract(file, schemas[kind], modelFor("extract")),
       );
+      const review = withReasons(unsure, reviewReasons({ kind, data }));
       await updateItem(itemId, {
         status: "extracted",
         kind,
@@ -132,10 +138,14 @@ export const documentApproval = inngest.createFunction(
           );
         }
         const item = await updateItem(itemId, { status: "awaiting_review" });
+        const reasons = Object.values(reviewReasons({ kind, data }));
         for (const reviewer of config.adminEmails) {
           await notify(
             reviewer,
-            `"${item.name}" needs a review. Check ${read.review.join(", ")}.`,
+            [
+              `"${item.name}" needs a review. Check ${read.review.join(", ")}.`,
+              ...reasons,
+            ].join(" "),
             "/admin/inbox",
             `${itemId}:review:${reviewer}`,
           );

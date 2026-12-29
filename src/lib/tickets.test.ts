@@ -10,6 +10,7 @@ import { createRequest } from "@/lib/requests/store";
 import { schema } from "@/lib/schema";
 
 import {
+  applyRules,
   findTickets,
   freshness,
   lastSync,
@@ -119,6 +120,12 @@ const log = () =>
 /** A time some seconds ago, as GitHub writes it. */
 const ago = (seconds: number) =>
   new Date(Date.now() - seconds * 1000).toISOString().replace(/\.\d+/, "");
+const fromLabel = {
+  rule: "team-from-label",
+  field: "team",
+  before: null,
+  after: "finance",
+};
 const numberOf = ({ id }: { id: string }) => Number(id.split("#")[1]);
 const numbers = async () => (await listTickets()).map(numberOf);
 
@@ -164,6 +171,7 @@ describe("pullTickets", () => {
       assignee: null,
       labels: [],
       team: null,
+      changes: [],
       link: "https://github.com/acme/tickets/issues/3",
       updatedAt: "2026-12-28T10:30:00Z",
     });
@@ -658,6 +666,8 @@ describe("ticketOf", () => {
       state: "closed",
       assignee: "bo",
       labels: ["finance"],
+      team: "finance",
+      changes: [fromLabel],
       link: "https://github.com/acme/tickets/issues/7",
       updatedAt: "2026-12-28T10:00:00Z",
       people: ["Ana", "bo"],
@@ -713,7 +723,11 @@ describe("ticketOf", () => {
       query("select xmin::text, shared_tickets.* from shared_tickets");
     await saveTickets([ticketOf(listed, source)]);
     const [saved] = await row();
-    expect(saved).toMatchObject({ team: null, changes: [], original: listed });
+    expect(saved).toMatchObject({
+      team: "finance",
+      changes: [fromLabel],
+      original: listed,
+    });
 
     await saveTickets([ticketOf(delivered, source)]);
 
@@ -743,22 +757,122 @@ describe("ticketOf", () => {
     );
   });
 
-  it("keeps a team and changes set here when GitHub's ticket changes", async () => {
-    await saveTickets([ticketOf(listed, source)]);
-    await query(
-      `update shared_tickets set team = 'finance', changes = '["a rule"]'`,
-    );
+  it("works its team out again when its title changes, and records it once", async () => {
+    const saved = () =>
+      query("select team, changes from shared_tickets") as Promise<
+        { team: string | null; changes: { rule: string }[] }[]
+      >;
+    const save = (title: string, minute: number) =>
+      saveTickets([
+        ticketOf(
+          issue(1, {
+            title,
+            body: "Refund the invoice",
+            updated_at: `2026-12-28T11:0${minute}:00Z`,
+          }),
+          source,
+        ),
+      ]);
 
-    await saveTickets([
-      ticketOf(
-        { ...listed, title: "New", updated_at: "2026-12-28T11:00:00Z" },
-        source,
-      ),
+    await save("Printer jams", 1);
+    await save("Printer jams", 2);
+    expect(await saved()).toEqual([
+      {
+        team: "operations",
+        changes: [
+          {
+            rule: "team-operations",
+            field: "team",
+            before: null,
+            after: "operations",
+          },
+        ],
+      },
     ]);
 
-    expect(
-      await query("select title, team, changes from shared_tickets"),
-    ).toEqual([{ title: "New", team: "finance", changes: ["a rule"] }]);
+    await save("Customer waits", 3);
+    expect(await saved()).toMatchObject([
+      { team: "support", changes: [{ rule: "team-support" }] },
+    ]);
+
+    await save("Something else", 4);
+    expect(await saved()).toEqual([{ team: null, changes: [] }]);
+  });
+});
+
+describe("rows from before the rules", () => {
+  /** Has every ticket look as it did before the rules. */
+  const forget = () =>
+    query("update shared_tickets set team = null, changes = '[]'");
+  const teams = () =>
+    query("select id, team, changes from shared_tickets order by id");
+
+  beforeEach(async () => {
+    issues = [issue(1, { title: "Refund late" }), issue(2)];
+    await pull();
+  });
+
+  it("get their team from a reconciliation, which counts nothing as missed", async () => {
+    const ruled = await teams();
+    expect(ruled[0]).toMatchObject({ team: "finance" });
+    await forget();
+
+    await runReconcile();
+
+    expect(await teams()).toEqual(ruled);
+    expect(await log()).toEqual([]);
+  });
+
+  it("get the rules from the sync, once, and a request keeps its team", async () => {
+    await createRequest({
+      title: "Pay the invoice",
+      details: "It's due.",
+      team: "people",
+    });
+    const ruled = await teams();
+    await forget();
+    await query(
+      "update shared_tickets set team = 'people' where source = 'workbot'",
+    );
+    await query(
+      `insert into contacts (id, source, email, phone, original)
+       values ('document#a@acme.example', 'document', 'a@acme.example',
+         '(209) 555-0147', '{"kind": "email"}')`,
+    );
+    const rows = async () => [
+      ...(await query("select xmin::text, * from shared_tickets order by id")),
+      ...(await query("select xmin::text, * from contacts")),
+    ];
+
+    await applyRules();
+
+    expect(await teams()).toEqual(ruled);
+    expect(await log()).toEqual([]);
+    expect(await query("select company, phone, changes from contacts")).toEqual(
+      [
+        {
+          company: "Acme",
+          phone: "+12095550147",
+          changes: [
+            {
+              rule: "phone-format",
+              field: "phone",
+              before: "(209) 555-0147",
+              after: "+12095550147",
+            },
+            {
+              rule: "company-from-email",
+              field: "company",
+              before: null,
+              after: "Acme",
+            },
+          ],
+        },
+      ],
+    );
+    const saved = await rows();
+    await applyRules();
+    expect(await rows()).toEqual(saved);
   });
 });
 
@@ -811,7 +925,7 @@ describe("tickets from before they had one shape", () => {
     ).toEqual([]);
   });
 
-  it("replace an older version, keep its team, and are read again by the next pull", async () => {
+  it("replace an older version, and are read again by the next pull", async () => {
     await pull();
     await query(
       `update shared_tickets set team = 'it', updated_at = '2026-12-28T10:05:00Z'
@@ -843,7 +957,7 @@ describe("tickets from before they had one shape", () => {
     });
     await pull();
     expect(await row()).toMatchObject([
-      { title: "Newest", team: "it", unread: false },
+      { title: "Newest", team: null, unread: false },
     ]);
   });
 

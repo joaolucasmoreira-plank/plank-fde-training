@@ -232,6 +232,7 @@ describe("find_contact", () => {
       source: "document",
       name: "Ana Reyes",
       company: "Acme",
+      companyGuessed: false,
       email: "ana@acme.example",
       phone: "555",
     };
@@ -245,6 +246,58 @@ describe("find_contact", () => {
     expect(await run("find_contact", { words: "rules" })).toBe(
       "No contact has all those words.",
     );
+  });
+});
+
+describe("find_contact by phone", () => {
+  const find = async (words: string) => {
+    const answer = await run("find_contact", { words });
+    return answer.startsWith("[")
+      ? JSON.parse(answer).map(({ name }: { name: string }) => name)
+      : [];
+  };
+  beforeEach(() =>
+    query(
+      `insert into contacts (id, source, name, company, email, phone, original) values
+         ('document#1', 'document', 'Dana', null, null, '+12095550147', '{}'),
+         ('document#2', 'document', 'Rui', null, null, '41 5550-0147', '{}'),
+         ('document#3', 'document', null, '1234567 Canada', null, null, '{}'),
+         ('document#4', 'document', 'Kit', null, null, '+442079460958', '{}'),
+         ('document#5', 'document', 'Lia', null, null, '+39 (0)6 1234 5678', '{}'),
+         ('document#6', 'document', 'Max', null, '7654321@example.com', '+12125551234', '{}')`,
+    ),
+  );
+
+  it.each([
+    "2095550147",
+    "+12095550147",
+    "+1 (209) 555-0147",
+    "209.555.0147",
+    "209 555 0147",
+    "Dana 209-555-0147",
+    "Dana (209-555-0147)",
+    "(209) 555 0147 dana",
+  ])("finds %s", async (words) => {
+    expect(await find(words)).toEqual(["Dana"]);
+  });
+
+  it("finds one kept as written, and a company with a number for a name", async () => {
+    expect(await find("4155500147")).toEqual(["Rui"]);
+    expect(await find("+44 (0)20 7946 0958")).toEqual(["Kit"]);
+    expect(await find("+39 (0)6 1234 5678")).toEqual(["Lia"]);
+    expect(await find("1234567 Canada")).toEqual([null]);
+  });
+
+  it("doesn't take the digits in an email for a phone", async () => {
+    expect(await find("7654321@example.com")).toEqual(["Max"]);
+    expect(await find("2125551234@example.com")).toEqual([]);
+    expect(await find("max@2125551234.example")).toEqual([]);
+    expect(await find("7654321@example.com 212-555-1234")).toEqual(["Max"]);
+  });
+
+  it("needs every word beside it, and every digit", async () => {
+    expect(await find("Rui 209 555 0147")).toEqual([]);
+    expect(await find("209 555 0148")).toEqual([]);
   });
 });
 

@@ -8,6 +8,7 @@ import { likePatterns, query, stripRefused } from "./db.ts";
 import { copyContacts } from "./document-contacts.ts";
 import { withGitHub } from "./github.ts";
 import type { Connection } from "./mcp.ts";
+import { Change, cleanContact, teamOf } from "./rules.ts";
 
 // Every ticket in one shape, in the `shared_tickets` table: the customer's
 // GitHub issues, which a pull here copies, and WorkBot's own requests, which a
@@ -25,8 +26,10 @@ export const Ticket = z.object({
   state: z.enum(["open", "closed"]),
   assignee: z.string().nullable(),
   labels: z.array(z.string()),
-  /** The team it's for: a request's own, and none yet for a GitHub issue. */
+  /** The team it's for: a request's own, or the one a rule gives a GitHub issue. */
   team: z.string().nullable(),
+  /** What the rules changed. */
+  changes: z.array(Change),
   link: z.string(),
   /** When it last changed at its source, as an ISO string in UTC. */
   updatedAt: z.string(),
@@ -91,8 +94,8 @@ const Page = z.object({
 
 /**
  * The ticket an issue of `repository` is, listed or from a webhook, with the
- * issue itself as `original` and its author and assignees as `people`. Throws
- * when the issue lacks a field a ticket needs.
+ * issue itself as `original`, its author and assignees as `people`, and the team
+ * the rules give it. Throws when the issue lacks a field a ticket needs.
  */
 export function ticketOf(issue: unknown, repository: string) {
   const original = Issue.parse(issue);
@@ -100,16 +103,19 @@ export function ticketOf(issue: unknown, repository: string) {
   const assigned = (assignees ?? []).map((person) =>
     typeof person === "string" ? { login: person } : person,
   );
+  const title = plainTitle(original.title).trim() || "Untitled";
+  const labels = (original.labels ?? []).map((label) =>
+    typeof label === "string" ? label : label.name,
+  );
   return {
     id: `github#${number}`,
     number,
-    title: plainTitle(original.title).trim() || "Untitled",
+    title,
     body: (original.body ?? "").replace(invisible, ""),
     state: original.state.toLowerCase(),
     assignee: assigned[0]?.login ?? null,
-    labels: (original.labels ?? []).map((label) =>
-      typeof label === "string" ? label : label.name,
-    ),
+    labels,
+    ...teamOf({ title, labels }),
     link: `https://github.com/${repository}/issues/${number}`,
     updatedAt: original.updated_at,
     original,
@@ -167,11 +173,11 @@ type Via = "webhook" | "pull" | "reconciliation";
 /**
  * Saves GitHub tickets, and their people as contacts. A version older than the
  * saved one is dropped, and one that says the same changes nothing. Two edits
- * in one second share a date, so the one saved last wins. The team and the
- * rules' changes aren't GitHub's, so they stay as they are.
+ * in one second share a date, so the one saved last wins.
  *
  * With `arrival`, each ticket that is new to the copy, or says something new,
- * is logged with its lag. A comment only moves the date, so it isn't. A change
+ * is logged with its lag. A comment only moves the date, and an edited rule only
+ * the team, so neither is. A change
  * from before `missedBefore` is logged as missed.
  */
 export async function saveTickets(
@@ -189,24 +195,26 @@ export async function saveTickets(
        on conflict (id) do nothing
      ), saved as (
        insert into shared_tickets as saved
-         (id, source, title, body, state, assignee, labels, link, updated_at, original)
-       select id, 'github', title, body, state, assignee, labels, link, "updatedAt", original
+         (id, source, title, body, state, assignee, labels, team, changes, link, updated_at, original)
+       select id, 'github', title, body, state, assignee, labels, team, changes, link, "updatedAt", original
        from jsonb_to_recordset($1::text::jsonb) as page (
          id text, title text, body text, state text, assignee text,
-         labels jsonb, link text, "updatedAt" timestamptz, original jsonb
+         labels jsonb, team text, changes jsonb, link text, "updatedAt" timestamptz, original jsonb
        )
        on conflict (id) do update set
          title = excluded.title, body = excluded.body, state = excluded.state,
          assignee = excluded.assignee, labels = excluded.labels,
+         team = excluded.team, changes = excluded.changes,
          link = excluded.link, updated_at = excluded.updated_at,
          original = excluded.original
        where saved.updated_at <= excluded.updated_at and (
          saved.original is null or
          (saved.title, saved.body, saved.state, saved.assignee, saved.labels,
-           saved.link, saved.updated_at)
+           saved.team, saved.changes, saved.link, saved.updated_at)
          is distinct from
          (excluded.title, excluded.body, excluded.state, excluded.assignee,
-           excluded.labels, excluded.link, excluded.updated_at)
+           excluded.labels, excluded.team, excluded.changes, excluded.link,
+           excluded.updated_at)
        )
        returning saved.*
      )
@@ -375,6 +383,64 @@ export async function mapRequests(): Promise<void> {
 /** Saves again the contact of every document. */
 export const mapContacts = () => copyContacts(query, { all: true });
 
+const Ruled = z.object({ id: z.string(), changes: z.array(Change) });
+const RuledTicket = Ruled.extend({
+  title: z.string(),
+  labels: z.array(z.string()),
+  team: z.string().nullable(),
+});
+const RuledContact = Ruled.extend({
+  company: z.string().nullable(),
+  email: z.string().nullable(),
+  phone: z.string().nullable(),
+});
+
+/**
+ * Applies the rules to every GitHub ticket and document's contact already
+ * saved, so those from before a rule, or before its last edit, follow it too.
+ * One that changes meanwhile is left for the next time.
+ */
+export async function applyRules(): Promise<void> {
+  const [tickets, contacts] = await Promise.all([
+    query(
+      `select id, title, labels, team, changes from shared_tickets
+       where source = 'github'`,
+    ),
+    query(
+      `select id, company, email, phone, changes from contacts
+       where source = 'document'`,
+    ),
+  ]);
+  /** The rows the rules change, each with what it was. */
+  const changed = <T extends object>(rows: T[], apply: (row: T) => object) =>
+    JSON.stringify(
+      rows
+        .map((was) => ({ was, now: { ...was, ...apply(was) } }))
+        .filter(({ was, now }) => JSON.stringify(was) !== JSON.stringify(now)),
+    );
+  await query(
+    `update shared_tickets as saved
+     set team = now->>'team', changes = now->'changes'
+     from jsonb_to_recordset($1::text::jsonb) as c (was jsonb, now jsonb)
+     where saved.id = was->>'id' and saved.title = was->>'title'
+       and saved.labels = was->'labels'`,
+    [changed(z.array(RuledTicket).parse(tickets), teamOf)],
+  );
+  await query(
+    `update contacts as saved
+     set company = now->>'company', phone = now->>'phone', changes = now->'changes'
+     from jsonb_to_recordset($1::text::jsonb) as c (was jsonb, now jsonb)
+     where saved.id = was->>'id'
+       and (saved.company, saved.phone, saved.changes)
+         is not distinct from (was->>'company', was->>'phone', was->'changes')`,
+    [
+      changed(z.array(RuledContact).parse(contacts), (contact) =>
+        cleanContact(contact, contact.changes),
+      ),
+    ],
+  );
+}
+
 /** What a webhook says happened to an issue: a deleted or transferred one leaves the copy, and any other is saved. */
 export async function receiveIssue(
   action: string,
@@ -395,7 +461,7 @@ export async function receiveIssue(
   await saveTickets([ticket], filled ? { via: "webhook" } : undefined);
 }
 
-const columns = `id, source, title, state, assignee, labels, team, link,
+const columns = `id, source, title, state, assignee, labels, team, changes, link,
   ${utc("updated_at")} as "updatedAt"`;
 
 /** The 100 most recently changed tickets, from every source, newest first. */

@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
   syncTickets: vi.fn(),
   mapRequests: vi.fn(),
   mapContacts: vi.fn(),
+  applyRules: vi.fn(),
   reconcile: vi.fn(),
 }));
 vi.mock("next/cache", () => ({ refresh: mocks.refresh }));
@@ -21,9 +22,10 @@ it("syncs the tickets, the requests and the contacts", async () => {
   expect(mocks.syncTickets).toHaveBeenCalledOnce();
   expect(mocks.mapRequests).toHaveBeenCalledOnce();
   expect(mocks.mapContacts).toHaveBeenCalledOnce();
+  expect(mocks.applyRules).toHaveBeenCalledOnce();
 });
 
-it("maps the requests and the contacts even when GitHub is down", async () => {
+it("maps the requests and the contacts, and applies the rules, even when GitHub is down", async () => {
   const log = vi.spyOn(console, "error").mockImplementation(() => {});
   mocks.syncTickets.mockRejectedValueOnce(new Error("unauthorized"));
 
@@ -31,6 +33,7 @@ it("maps the requests and the contacts even when GitHub is down", async () => {
 
   expect(mocks.mapRequests).toHaveBeenCalledOnce();
   expect(mocks.mapContacts).toHaveBeenCalledOnce();
+  expect(mocks.applyRules).toHaveBeenCalledOnce();
   log.mockRestore();
 });
 

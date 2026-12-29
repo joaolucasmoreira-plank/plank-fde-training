@@ -3,6 +3,7 @@ import { readAt } from "@/components/request-recordings";
 import { Badge } from "@/components/ui/badge";
 import type { Kind } from "@/lib/document-model";
 import type { StoredDocument } from "@/lib/documents";
+import { reviewReasons } from "@/lib/rules";
 
 const kindLabels: Record<Kind, string> = {
   invoice: "Invoice",
@@ -53,7 +54,11 @@ export function RequestDocuments({
               </time>
             </p>
           </div>
-          <DocumentFields data={document.data} review={document.review} />
+          <DocumentFields
+            data={document.data}
+            review={document.review}
+            reasons={reviewReasons(document)}
+          />
         </article>
       ))}
     </section>

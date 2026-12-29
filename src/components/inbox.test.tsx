@@ -119,7 +119,7 @@ describe("Inbox", () => {
     await item("waiting.pdf", {
       status: "awaiting_review",
       kind: "invoice",
-      data: { total: 2592, dueDate: null },
+      data: { total: 9000, dueDate: null },
       review: ["total", "dueDate"],
     });
     await item("filed.pdf", {
@@ -135,7 +135,8 @@ describe("Inbox", () => {
     const waiting = row(markup, "waiting.pdf")!;
     expect(waiting).toContain("Invoice");
     expect(waiting).toContain("Needs review");
-    expect(waiting).toContain("Total:</span> 2,592");
+    expect(waiting).toContain("Total:</span> 9,000");
+    expect(waiting).toContain("Over 5,000, so the finance lead should");
     expect(waiting).toContain("Due date:</span> Not given");
     expect(waiting).toContain(">Approve<");
     expect(waiting).toContain(">Reject<");

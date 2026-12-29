@@ -294,7 +294,8 @@ export const schema: readonly string[] = [
   // GitHub issue, `github#<number>`, or a request, `workbot#<its id>`.
   // `updated_at` is when it last changed there. `original` is the source's own
   // record, or null for a ticket copied before it was kept, until the next
-  // pull. `changes` lists what rules changed. There are no rules yet.
+  // pull. `changes` lists what rules changed. The rules are
+  // in content/rules.json.
   `create table if not exists shared_tickets (
     id text primary key,
     source text not null check (source in ('github', 'workbot')),
