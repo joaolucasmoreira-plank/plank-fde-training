@@ -118,7 +118,7 @@ Tokens read from the prompt cache cost a tenth of the input price on Haiku and G
 2. **The inbox** (`inbox`) keeps each uploaded file's bytes and status, so a retried step can read the file again. `notifications` is the outbox: messages are written there and shown on `/admin/inbox`, and nothing sends them yet.
 3. **People's state**: `memories` holds facts by signed-in email, and `memory_resets` when someone asked to forget. Conversations stay in the browser's `localStorage`, so the server keeps no transcripts.
 4. **Knowledge** is Markdown in `content/knowledge`, reviewed like code. `chunks` is its search index, which can be rebuilt. `notes` holds what the terminal's chat was asked to note.
-5. **Tickets and contacts**: `shared_tickets` holds the customer's GitHub issues and WorkBot's requests in one shape, [described in Integrations](integrations.md#one-shape). A trigger keeps a request's ticket in step, `syncs` says when GitHub's were last pulled and reconciled, and `ticket_log` how late each change arrived. Pages read the copy, never GitHub, so they work while GitHub is down. A ticket deleted there leaves the copy too. `contacts` holds the people and companies on GitHub's tickets and in documents, and outlives both. [Rules](integrations.md#the-rules), not a model, clean both as they're saved, and `changes` keeps what they changed. `tickets`, the table from before, stays empty. `filings` holds one row for each ticket or comment the terminal chat wrote, by its key, so none is written twice.
+5. **Tickets and contacts**: `shared_tickets` holds the customer's GitHub issues and WorkBot's requests in one shape, [described in Integrations](integrations.md#one-shape). A trigger keeps a request's ticket in step, `syncs` says when GitHub's were last pulled and reconciled, and `ticket_log` how late each change arrived. Pages read the copy, never GitHub, so they work while GitHub is down. A ticket deleted there leaves the copy too. `contacts` holds the people and companies on GitHub's tickets and in documents, and outlives both. [Rules](integrations.md#the-rules), not a model, clean both as they're saved, and `changes` keeps what they changed. `tickets`, the table from before, stays empty. `filings` holds one row for each ticket or comment the terminal chat wrote, by its key, so none is written twice. `page_copies` holds the web pages each person had WorkBot read, for a day, and `page_reads` how each read went, [described in Integrations](integrations.md#the-web-pages-we-keep).
 6. **Operations**: `prompts` holds the chat's prompt versions, `traces` each model call's cost and outcome (errors, but never the prompt or reply), and `rate_limits` the counts all servers share.
 
 ### A chat message
@@ -356,7 +356,7 @@ flowchart TB
         Tools["tools.ts: customerTools / employeeTools<br/>knowledge-tools.ts: find · ls · cat · grep"]
         Intake["intake.ts → team, priority, title"]
         Investigate["investigate.ts<br/>one agent"]
-        Research["research.ts · web.ts · scrape.ts"]
+        Research["research.ts · web.ts · scrape.ts<br/>page-cache.ts: readKeptPage · pageReads"]
         ResearchAgent["research-agent.ts<br/>one agent for 3 frameworks"]
         Docs["documents.ts: ingest<br/>extract.ts · document-model.ts<br/>classify → fittingKind → toRequest"]
         Video["video.ts: ffmpeg frames → notes → timeline"]
@@ -395,7 +395,7 @@ flowchart TB
   end
 
   subgraph External["External services"]
-    Neon[("Neon Postgres + pgvector<br/>requests · notes · memories · memory_resets<br/>chunks · reports · recordings · documents · rate_limits<br/>inbox · notifications · traces · prompts · shared_tickets · contacts · syncs · ticket_log · filings")]
+    Neon[("Neon Postgres + pgvector<br/>requests · notes · memories · memory_resets<br/>chunks · reports · recordings · documents · rate_limits<br/>inbox · notifications · traces · prompts · shared_tickets · contacts · syncs · ticket_log · page_copies · page_reads · filings")]
     Anthropic["Anthropic API"]
     Gemini["Gemini API"]
     Cohere["Cohere cohere-transcribe-2.0"]
@@ -474,6 +474,7 @@ flowchart TB
   IFuncs --> Docs
   IFuncs --> Neon
   IFuncs -- "watch" --> Tracing
+  IFuncs -- "watch" --> Research
   RHook --> Tickets
   IFuncs -- "sync-tickets, reconcile-tickets" --> Tickets
   PAdmin -- "ticket-actions.ts: Sync now" --> Tickets

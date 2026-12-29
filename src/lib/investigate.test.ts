@@ -1,6 +1,7 @@
 import { MockLanguageModelV4 } from "ai/test";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
+import { query } from "./db";
 import { outOfTime, type AgentLimits } from "./agent.ts";
 import type { Browser } from "./browser-agent.ts";
 import {
@@ -333,6 +334,50 @@ describe("what it may open", () => {
       [true, expect.stringContaining("404")],
     ]);
     expect(stopped).toBe("answered");
+  });
+
+  it("uses the reader's copy of a page it was given or found", async () => {
+    const [given, found] = ["https://a.example/1", "https://b.example/2"];
+    await query("truncate page_copies");
+    await query(
+      `insert into page_copies values
+         ('ana@example.com', encode(sha256(convert_to($1, 'UTF8')), 'hex'), 'Given copy', now()),
+         ('ana@example.com', encode(sha256(convert_to($2, 'UTF8')), 'hex'), 'Found copy', now())`,
+      [given, found],
+    );
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        Response.json({
+          web: { results: [{ title: "T", url: found, description: "S" }] },
+        }),
+      ),
+    );
+    const fetch = vi.fn<typeof globalThis.fetch>();
+
+    const { log } = await investigate(
+      `What does ${given} say?`,
+      scripted([
+        reply(call("web_search", { query: "more" })),
+        reply(call("read_url", { url: given })),
+        reply(call("read_url", { url: found })),
+        reply(say("Done.")),
+      ]),
+      {
+        ...noWeb,
+        braveSearchApiKey: "BSA-test",
+        fetch,
+        reader: { person: "ana@example.com" },
+      },
+    );
+    vi.unstubAllGlobals();
+
+    const read = log.flatMap((entry) =>
+      entry.kind === "tool" && entry.name === "read_url" ? [entry.result] : [],
+    );
+    expect(read[0]).toContain("Given copy");
+    expect(read[1]).toContain("Found copy");
+    expect(fetch).not.toHaveBeenCalled();
   });
 
   it("reads only the first 10 pages the question names", async () => {

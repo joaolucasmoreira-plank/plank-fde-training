@@ -201,7 +201,9 @@ describe("chatTools' read_url", () => {
       },
     ]);
 
-    await expect(read("https://example.com/refunds")).resolves.toBe("Refunds");
+    await expect(read("https://example.com/refunds")).resolves.toMatch(
+      /^\[Fetched at .+\n\nRefunds$/,
+    );
   });
 
   it("refuses a link the user didn't write, or one with data added", async () => {
@@ -264,7 +266,9 @@ describe("chatTools' read_url", () => {
       { id: "m3", role: "user", parts: [{ type: "text", text: "Read it." }] },
     ]);
 
-    await expect(read("https://example.com/found")).resolves.toBe("Found");
+    await expect(read("https://example.com/found")).resolves.toMatch(
+      /\n\nFound$/,
+    );
   });
 
   it("reads a link web_search found earlier in this reply", async () => {
@@ -292,7 +296,7 @@ describe("chatTools' read_url", () => {
     await tools.web_search.execute!({ query: "refunds" }, options);
     await expect(
       tools.read_url.execute!({ url: "https://example.com/new" }, options),
-    ).resolves.toBe("New");
+    ).resolves.toMatch(/\n\nNew$/);
   });
 });
 

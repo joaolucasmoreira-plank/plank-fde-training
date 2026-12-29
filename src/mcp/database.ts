@@ -167,16 +167,16 @@ export async function writeAccess(query: Query): Promise<string[]> {
 }
 
 /**
- * What the role `query` runs as can read of what people told WorkBot: one
- * sentence for each of `memories` and `memory_resets` it can select from, in
+ * What the role `query` runs as can read of people's own data: one sentence
+ * for each of `memories`, `memory_resets` and `page_copies` it can select from, in
  * any column. Counts every role it is a member of, even one it doesn't
- * inherit from, since it could switch to it. Empty when it can read neither,
+ * inherit from, since it could switch to it. Empty when it can read none,
  * or when the tables don't exist.
  */
-export async function memoryAccess(query: Query): Promise<string[]> {
+export async function privateAccess(query: Query): Promise<string[]> {
   const rows = await query(
     `select format('It can read public.%s.', t.name) as reason
-     from (values ('memories'), ('memory_resets')) as t(name)
+     from (values ('memories'), ('memory_resets'), ('page_copies')) as t(name)
      where to_regclass('public.' || t.name) is not null
        and exists (
          select from pg_roles r

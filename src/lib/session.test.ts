@@ -599,7 +599,7 @@ describe("a session's links", () => {
 
     await session.send("Read https://typed.example/a, please", events);
 
-    expect(answers[0]).toBe("read https://typed.example/a");
+    expect(answers[0]).toMatch(/\n\nread https:\/\/typed\.example\/a$/);
     expect(answers[1]).toContain("Read only links the user wrote");
   });
 
@@ -614,8 +614,8 @@ describe("a session's links", () => {
     await session.send("Read the first result", events);
 
     expect(answers).toEqual([
-      "read https://found.example/a",
-      "read https://found.example/a",
+      expect.stringMatching(/\n\nread https:\/\/found\.example\/a$/),
+      expect.stringMatching(/\n\nread https:\/\/found\.example\/a$/),
     ]);
   });
 

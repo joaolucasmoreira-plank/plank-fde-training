@@ -51,6 +51,8 @@ try {
 
 // Who every model call here is charged to.
 const terminal = { tenant: "terminal" };
+// Whose copies of web pages it reads.
+const reader = { person: terminal.tenant };
 
 const session = new Session({
   provider: providers[flags.provider],
@@ -58,7 +60,7 @@ const session = new Session({
   effort: flags.effort,
   temperature: flags.temperature,
   maxTokens: flags.maxTokens,
-  tools: [...employeeTools(), ...ticketTools(confirm)],
+  tools: [...employeeTools({ reader }), ...ticketTools(confirm)],
 });
 
 console.log(
@@ -176,6 +178,7 @@ async function investigation(question: string): Promise<void> {
         (entry) =>
           console.log(dim(printable(logLine(entry), { keepLines: true }))),
         {
+          reader,
           browser: async (start) =>
             (await import("../src/lib/browser-agent.ts")).chromeBrowser(start),
         },

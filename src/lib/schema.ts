@@ -406,13 +406,35 @@ export const schema: readonly string[] = [
   )`,
   `create index if not exists ticket_log_created_at_idx
     on ticket_log (created_at)`,
-  // What people tell WorkBot about themselves stays out of the database MCP
+  // The web pages each person had WorkBot read (src/lib/page-cache.ts), as
+  // text, for a day. A link can hold a private key, so only its hash is kept.
+  `create table if not exists page_copies (
+    person text not null,
+    url_hash text not null,
+    text text not null,
+    fetched_at timestamptz not null,
+    primary key (person, url_hash)
+  )`,
+  // How each read of a page went: `hit` for a fresh copy, `stale` for an old
+  // one, with its age in seconds, and `miss` for none. Never which page, or
+  // whose.
+  `create table if not exists page_reads (
+    id bigint generated always as identity primary key,
+    outcome text not null check (outcome in ('hit', 'stale', 'miss')),
+    age integer check (age >= 0),
+    created_at timestamptz not null default now(),
+    check ((outcome = 'miss') = (age is null))
+  )`,
+  `create index if not exists page_reads_created_at_idx
+    on page_reads (created_at)`,
+  // What people tell WorkBot about themselves, and the pages they had it
+  // read, stay out of the database MCP
   // server's reach (mcp/database-role.sql), even though the role's default
   // privileges let it read every new table.
   `do $$
   begin
     if exists (select from pg_roles where rolname = 'workbot_readonly') then
-      revoke all on memories, memory_resets from workbot_readonly;
+      revoke all on memories, memory_resets, page_copies from workbot_readonly;
     end if;
   end
   $$`,

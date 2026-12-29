@@ -95,7 +95,8 @@ Both are one Vercel project, and some things are shared:
 
 ### Alerts
 
-Every hour, the `watch` function checks the model calls and writes to the
+Every hour, the `watch` function deletes the web pages kept for over a day,
+checks the model calls and writes to the
 outbox of the `alertTeam` in `content/customer.json`, at the bottom of `/admin/inbox`, when:
 
 - more than 10% of the last hour's calls failed, out of at least 10. It says so
@@ -124,6 +125,7 @@ In Postgres:
 | A copy of the customer's GitHub tickets, with GitHub's own record of each and its people's logins                                                                                       | `shared_tickets`                                 | When it's deleted on GitHub, or by the next nightly check                                                                        |
 | A copy of each request as a ticket, with its original record                                                                                                                            | `shared_tickets`                                 | Until the request is deleted                                                                                                     |
 | Contacts: names, companies, emails and phones of people on GitHub's tickets and in documents, with what the source said about each, even after the request and its document are deleted | `contacts`                                       | Not deleted. A rule's change keeps the value before it. One deleted by hand comes back within the hour while its document exists |
+| The text of the web pages each person had WorkBot read, by email                                                                                                                        | `page_copies`                                    | About a day                                                                                                                      |
 | Who made each model call, by email, and its cost, never what was asked or answered                                                                                                      | `traces`                                         | Not deleted                                                                                                                      |
 | How often each person used a limited feature, by email, and sign-in attempts, by email and IP address                                                                                   | `rate_limits`                                    | Until their next use; sign-in attempts, until the next attempt by anyone once their 10 minutes are over                          |
 

@@ -22,16 +22,17 @@ import type { Embedder } from "./embeddings.ts";
 import { knowledgeTools } from "./knowledge-tools.ts";
 import { listDocuments, type DocumentListing } from "./knowledge.ts";
 import { findModel, requestCost, type Usage as CallUsage } from "./models.ts";
+import { readKeptPage, sayWhenFetched, type Reader } from "./page-cache.ts";
 import { tool, type Tool } from "./tool.ts";
 import {
   linksIn,
-  readUrl,
+  readUrlFor,
   sameLink,
   webSearch,
   writtenLinks,
 } from "./tools.ts";
 import { withTrace } from "./tracing.ts";
-import { readPage, type SearchResult, type WebOptions } from "./web.ts";
+import { type SearchResult, type WebOptions } from "./web.ts";
 
 type Model = Exclude<LanguageModel, string>;
 
@@ -121,6 +122,8 @@ export type InvestigateOptions = {
   browser?: (start: string) => Promise<Browser>;
   /** For tests only: the fetch the question's pages are read with. */
   fetch?: WebOptions["fetch"];
+  /** Whose copies of web pages the run uses. Without one, it fetches every page. */
+  reader?: Reader;
   /** Adds web_search when set: the configured key unless another is passed. */
   braveSearchApiKey?: string | null;
   /**
@@ -399,9 +402,13 @@ function webTools(
   {
     browser,
     fetch,
+    reader,
     signal,
-  }: Pick<InvestigateOptions, "browser" | "fetch"> & { signal: AbortSignal },
+  }: Pick<InvestigateOptions, "browser" | "fetch" | "reader"> & {
+    signal: AbortSignal;
+  },
 ): Tool[] {
+  const readUrl = readUrlFor(reader);
   const pages = new Map<string, Promise<string>>();
   let count = 0;
   for (const forms of writtenLinks(question)) {
@@ -410,7 +417,7 @@ function webTools(
     if (links.size === 0) continue;
     if (++count > maxNamedPages) break;
     for (const link of links) {
-      const page = readPage(link, { signal, fetch });
+      const page = readKeptPage(link, { signal, fetch, reader });
       // A page that fails says so when read_url asks for it, if it ever does.
       page.catch(() => {});
       pages.set(link, page);
@@ -437,8 +444,7 @@ function webTools(
   const tools: Tool[] = [
     tool({
       ...readUrl,
-      description:
-        "Reads a web page and returns its text, cut short when it's long. It reads only links the question names or web_search found in this run.",
+      description: `Reads a web page and returns its text, cut short when it's long. It reads only links the question names or web_search found in this run. ${sayWhenFetched}`,
       run: async (input, context) => {
         const link = allowed(input.url);
         if (named.has(link) && !pages.has(link)) {
@@ -572,9 +578,10 @@ function webTools(
           const couldNot = `The browser could not finish (${result.outcome}: ${result.result}).`;
           if (run.spent()) return `${couldNot} The dollar limit was reached.`;
           try {
-            const text = await readPage(link, { signal, fetch });
+            const text = await readKeptPage(link, { signal, fetch, reader });
             // Such as a page that only JavaScript fills: nothing to cite.
-            if (text.replace("[The page was cut short.]", "").trim() === "")
+            const said = text.slice(text.indexOf("]") + 1);
+            if (said.replace("[The page was cut short.]", "").trim() === "")
               throw new Error("the page has no text");
             run.read.add(link);
             return `${couldNot} The page's text instead:\n\n${text}`;

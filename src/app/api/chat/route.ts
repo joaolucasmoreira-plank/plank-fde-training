@@ -63,7 +63,10 @@ export async function POST(request: Request) {
   if (!checked.ok) return invalid(checked.issues);
 
   // read_url reads only links from this conversation, in full.
-  const tools = chatTools(customerTools(), checked.messages);
+  const tools = chatTools(
+    customerTools({ reader: { person: user.email, keepAlive: after } }),
+    checked.messages,
+  );
 
   // Whose the summary's, the reply's and the memory's calls are.
   const charged = { tenant: user.email, keepAlive: after };

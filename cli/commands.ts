@@ -333,7 +333,10 @@ export function runInvestigation(
   session: Session,
   output: InvestigationOutput,
   options: Partial<
-    Pick<InvestigateOptions, "braveSearchApiKey" | "embedder" | "browser">
+    Pick<
+      InvestigateOptions,
+      "braveSearchApiKey" | "embedder" | "browser" | "reader"
+    >
   > & { model?: Parameters<typeof investigate>[1] } = {},
 ): Promise<Investigation> {
   const { model, ...rest } = options;

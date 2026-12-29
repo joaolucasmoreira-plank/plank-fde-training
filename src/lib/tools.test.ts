@@ -88,7 +88,9 @@ describe("the tools", () => {
         new Response("<p>Hi</p>", { headers: { "content-type": "text/html" } }),
     );
 
-    expect(await readUrl.run({ url: "https://example.com/" })).toBe("Hi");
+    expect(await readUrl.run({ url: "https://example.com/" })).toMatch(
+      /^\[Fetched at .+\n\nHi$/,
+    );
     expect(undiciFetch).toHaveBeenCalledTimes(1);
   });
 
@@ -303,7 +305,7 @@ describe("limitedReadUrl", () => {
       await limitedReadUrl(allowed).run({
         url: "https://EXAMPLE.com/policy#top",
       }),
-    ).toBe("Hi");
+    ).toMatch(/\n\nHi$/);
   });
 
   it("refuses any other link without fetching it", async () => {
@@ -328,10 +330,15 @@ describe("limitedReadUrl", () => {
 
     links.add(sameLink("https://example.com/later")!);
 
-    expect(await read.run({ url: "https://example.com/later" })).toBe("Later");
+    expect(await read.run({ url: "https://example.com/later" })).toMatch(
+      /\n\nLater$/,
+    );
   });
 
-  it("tells the model which links it reads", () => {
+  it("tells the model which links it reads, and to say when a page was fetched", () => {
+    expect(limitedReadUrl(allowed).description).toContain(
+      "must say when it was fetched",
+    );
     expect(limitedReadUrl(allowed).description).toContain(
       "only links the user wrote in this conversation or that web_search found",
     );
@@ -358,8 +365,34 @@ describe("limitLinks", () => {
       limited.run({ url: "https://found.example/a" }),
     ).rejects.toThrow("Ask the user for the link.");
     expect(await searching.run({})).toBe(found);
-    expect(await limited.run({ url: "https://found.example/a" })).toBe("Found");
+    expect(await limited.run({ url: "https://found.example/a" })).toMatch(
+      /\n\nFound$/,
+    );
     expect(other).toBe(calculator);
+  });
+
+  it.each([
+    ["customer", customerTools],
+    ["employee", employeeTools],
+  ])("keeps the reader's copies in the %s tools", async (_, toolsFor) => {
+    await query("truncate page_copies");
+    undiciFetch.mockImplementation(async () => new Response("Kept"));
+    const saved: Promise<void>[] = [];
+    const reader = {
+      person: "ana@example.com",
+      keepAlive: (work: Promise<void>) => void saved.push(work),
+    };
+    const read = limitLinks(
+      toolsFor({ reader, embedder: undefined }),
+      new Set(["https://example.com/a"]),
+    ).find(({ name }) => name === "read_url")!;
+
+    await read.run({ url: "https://example.com/a" });
+    await Promise.all(saved);
+    await read.run({ url: "https://example.com/a" });
+    await Promise.all(saved);
+
+    expect(undiciFetch).toHaveBeenCalledTimes(1);
   });
 
   it("takes the links of a search's answer, and none from anything else", () => {

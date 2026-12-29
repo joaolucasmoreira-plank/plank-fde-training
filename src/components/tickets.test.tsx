@@ -28,7 +28,9 @@ const text = (markup: string) =>
 
 beforeEach(async () => {
   vi.useFakeTimers({ now: new Date("2026-12-28T15:00:00Z"), toFake: ["Date"] });
-  await query("truncate shared_tickets, contacts, syncs, ticket_log");
+  await query(
+    "truncate shared_tickets, contacts, syncs, ticket_log, page_reads",
+  );
 });
 afterEach(() => {
   vi.useRealTimers();
@@ -70,6 +72,17 @@ describe("Tickets", () => {
     expect(page).toContain("0 tickets 0 contacts");
     expect(page).toContain("— Nothing logged in 7 days");
     expect(page).toContain("— Hasn&#x27;t run in the last day");
+    expect(page).toContain("Page cache — No pages read in 24 hours");
+  });
+
+  it("shows how often a kept page was used, and how old it was", async () => {
+    await query(
+      `insert into page_reads (outcome, age) values
+         ('miss', null), ('hit', 60), ('hit', 720), ('stale', 7200)`,
+    );
+    expect(text(await render())).toContain(
+      "Page cache 50% hits 4 reads, 1 stale, median age 12 min, in 24 hours",
+    );
   });
 
   it("lists the tickets, and when they were last pulled", async () => {

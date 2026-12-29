@@ -3,6 +3,7 @@ import { cron } from "inngest";
 import { config } from "@/lib/config";
 import { customer } from "@/lib/customer";
 import { notify } from "@/lib/notify";
+import { deleteOldPages } from "@/lib/page-cache";
 import { traceTotals } from "@/lib/tracing";
 
 import { inngest } from "./client";
@@ -15,7 +16,8 @@ const minCalls = 10;
  * than 10% of the last hour's calls failed, and when the last 24 hours cost
  * more than `ALERT_DAILY_DOLLARS`. Each message's key holds the UTC hour or
  * day the run found it, so however often it runs, the team gets at most one
- * failure alert an hour and one spend alert a day.
+ * failure alert an hour and one spend alert a day. It also deletes the web
+ * pages kept for over a day.
  */
 export const watch = inngest.createFunction(
   { id: "watch", retries: 3, triggers: [cron("0 * * * *")] },
@@ -63,6 +65,9 @@ export const watch = inngest.createFunction(
         ),
       );
     }
+
+    // Last, so a failure here never holds back an alert.
+    await step.run("delete-old-pages", deleteOldPages);
 
     return { failing, overspent };
   },

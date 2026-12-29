@@ -324,16 +324,19 @@ describe("the memories table", () => {
     // The schema runs every time the app opens the database.
     for (const statement of schema) await query(statement);
 
-    const [{ memories, resets, requests }] = await query<{
+    const [{ memories, resets, pages, requests }] = await query<{
       memories: boolean;
       resets: boolean;
+      pages: boolean;
       requests: boolean;
     }>(`select
       has_table_privilege('workbot_readonly', 'memories', 'select') as memories,
       has_table_privilege('workbot_readonly', 'memory_resets', 'select') as resets,
+      has_table_privilege('workbot_readonly', 'page_copies', 'select') as pages,
       has_table_privilege('workbot_readonly', 'requests', 'select') as requests`);
     expect(memories).toBe(false);
     expect(resets).toBe(false);
+    expect(pages).toBe(false);
     expect(requests).toBe(true);
   });
 });

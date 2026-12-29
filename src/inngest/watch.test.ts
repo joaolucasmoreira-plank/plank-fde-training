@@ -44,6 +44,39 @@ const run = () =>
   }).execute();
 
 describe("watch", () => {
+  it("deletes the web pages kept for over a day", async () => {
+    await query("truncate page_copies");
+    await query(
+      `insert into page_copies values
+         ('ana@example.com', 'https://a.example/', 'Old', now() - interval '25 hours'),
+         ('ana@example.com', 'https://b.example/', 'Kept', now())`,
+    );
+
+    await run();
+
+    expect(await query("select text from page_copies")).toEqual([
+      { text: "Kept" },
+    ]);
+  });
+
+  it("still alerts when the old pages can't be deleted", async () => {
+    await traces(1, { dollars: 6 });
+    const real = db.query;
+    const failing = vi
+      .spyOn(db, "query")
+      .mockImplementation((text, params) =>
+        text.includes("page_copies")
+          ? Promise.reject(new Error("lock timeout"))
+          : real(text, params),
+      );
+
+    const { error } = await run();
+    failing.mockRestore();
+
+    expect(error).toBeDefined();
+    expect(await listNotifications()).toHaveLength(1);
+  });
+
   it("alerts operations about both the failures and the spend", async () => {
     await traces(9, { dollars: 0.5 });
     await traces(2, { ok: false });
