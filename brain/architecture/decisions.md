@@ -214,3 +214,14 @@ Reversed by D16, Day 24.
 - **Principles:** It fails none of [the 7](principles.md): it adds 2 tables, and no service or package.
 - **To reverse:** Easy: have `read_url` call `readPage` again, and drop the 2 tables by hand.
 - **Code:** [`src/lib/page-cache.ts`](../../src/lib/page-cache.ts), [`src/lib/tools.ts`](../../src/lib/tools.ts), [`src/inngest/watch.ts`](../../src/inngest/watch.ts). [`docs/integrations.md`](../../docs/integrations.md#the-web-pages-we-keep) has the ages and what is stored.
+
+## D24. Roles are in our own table
+
+- **Day:** 28
+- **Decision:** Who holds each role, starting with the finance lead, is in our `roles` table, given by an admin at `/admin/settings`. The list of roles is in `content/customer.json`, and a rule in `content/rules.json` names the role that reviews what it flags. Only an admin can hold one, and while nobody does, every admin reviews.
+- **Why not a variable:** `ADMIN_EMAILS` changes only with a deployment, and doesn't say who gave what or when. It still decides who is an admin, so nobody can lock everyone out from a page.
+- **Why not Neon Auth:** It holds the accounts, and someone can be given a role before their first sign-in. The workflows also need the holders' emails with nobody signed in, and one query in our database gives them.
+- **The price:** It directs work and leaves a name, but it's no barrier between admins, since any admin can take the role. Removing a role deletes its row, so the page shows who holds it now, not who did.
+- **Principles:** It fails none of [the 7](principles.md): it adds 1 table, and another role needs no code.
+- **To reverse:** Easy: remove `reviewer` from the rule, and every admin reviews again. Then remove the card, and drop the table by hand.
+- **Code:** [`src/lib/roles.ts`](../../src/lib/roles.ts), [`src/lib/role-actions.ts`](../../src/lib/role-actions.ts), [`src/components/roles-card.tsx`](../../src/components/roles-card.tsx), [`src/lib/rules.ts`](../../src/lib/rules.ts). [`docs/architecture.md`](../../docs/architecture.md#roles) says how to add one.

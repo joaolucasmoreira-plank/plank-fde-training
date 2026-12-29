@@ -42,6 +42,11 @@ describe("parseRules", () => {
       [{ ...finance, when: { titleHas: ["Credit note"] } }],
       "0.when.titleHas.0: Use one lowercase word",
     ],
+    [
+      "a reviewer that isn't a role in the customer's file",
+      [{ ...invoice, reviewer: "ceo" }],
+      '0.reviewer: There is no role "ceo"',
+    ],
     ["no list", {}, "the file: "],
   ])("refuses %s", (_, contents, problem) => {
     expect(() => parseRules(contents)).toThrow("content/rules.json is wrong.");

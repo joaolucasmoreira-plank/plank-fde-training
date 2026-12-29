@@ -9,6 +9,7 @@ import {
   updateRequest,
   updateRequestStatus,
 } from "@/lib/requests/store";
+import { giveRole } from "@/lib/roles";
 
 import { config } from "@/lib/config";
 
@@ -28,7 +29,7 @@ vi.mock("@/lib/config", async (importOriginal) => {
 });
 
 beforeEach(async () => {
-  await query("truncate requests, inbox, notifications cascade");
+  await query("truncate requests, inbox, notifications, roles cascade");
 });
 
 /** An inbox item waiting for a review since `hours` ago. */
@@ -106,6 +107,19 @@ describe("reminders", () => {
         message: expect.stringContaining('"Replace the office printer"'),
         link: `/requests/${stale.id}`,
       }),
+    ]);
+  });
+
+  it("reminds only the finance leads of a large invoice", async () => {
+    const large = await waiting("large.pdf", 25);
+    await updateItem(large.id, { kind: "invoice", data: { total: 9000 } });
+    await query("update inbox set updated_at = now() - interval '25 hours'");
+    await giveRole("grace@example.com", "finance-lead", "ada@example.com");
+
+    expect((await run()).result).toEqual({ reminded: 1, checkedIn: 0 });
+
+    expect((await listNotifications()).map((n) => n.recipient)).toEqual([
+      "grace@example.com",
     ]);
   });
 

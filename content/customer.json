@@ -42,6 +42,7 @@
       "helpsEmployees": false
     }
   ],
+  "roles": [{ "id": "finance-lead", "name": "finance lead" }],
   "defaultTeam": "operations",
   "alertTeam": "operations",
   "exampleMatter": { "matter": "HR matters", "team": "people" },

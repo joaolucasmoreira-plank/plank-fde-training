@@ -8,6 +8,7 @@ import { listDocuments, saveDocument, toRequest } from "@/lib/documents";
 import { getItem, receive, updateItem } from "@/lib/inbox";
 import { listNotifications, notify } from "@/lib/notify";
 import { listRequests } from "@/lib/requests/store";
+import { giveRole } from "@/lib/roles";
 
 import { documentApproval, markFailed } from "./document-approval";
 
@@ -73,7 +74,7 @@ const sure = Object.fromEntries(Object.keys(invoice).map((key) => [key, 0.95]));
 let itemId: string;
 
 beforeEach(async () => {
-  await query("truncate requests, inbox, notifications cascade");
+  await query("truncate requests, inbox, notifications, roles cascade");
   trackAs.mockClear();
   ({ id: itemId } = await receive({
     name: "acme-INV-4471.pdf",
@@ -491,8 +492,35 @@ describe("document-approval", () => {
       review: ["total"],
     });
     expect(await listRequests()).toEqual([]);
-    expect((await listNotifications())[0].message).toBe(
+    const notes = await listNotifications();
+    expect(notes.map(({ recipient }) => recipient)).toEqual(reviewers.emails);
+    expect(notes[0].message).toBe(
       '"acme-INV-4471.pdf" needs a review. Check total. Over 5,000, so the finance lead should check it.',
+    );
+  });
+
+  it("tells only the finance leads of a large invoice, even with other fields in doubt", async () => {
+    await giveRole("grace@example.com", "finance-lead", "ada@example.com");
+    const data = { ...invoice, total: 9000 };
+
+    await engine({
+      read: { data, confidence: sure, review: ["dueDate", "total"] },
+    }).executeStep("review");
+
+    expect((await listNotifications()).map((n) => n.recipient)).toEqual([
+      "grace@example.com",
+    ]);
+  });
+
+  it("tells every admin of a doubtful document that isn't large", async () => {
+    await giveRole("grace@example.com", "finance-lead", "ada@example.com");
+
+    await engine({
+      read: { data: invoice, confidence: sure, review: ["dueDate"] },
+    }).executeStep("review");
+
+    expect((await listNotifications()).map((n) => n.recipient)).toEqual(
+      reviewers.emails,
     );
   });
 

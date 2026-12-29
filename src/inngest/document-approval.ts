@@ -1,7 +1,6 @@
 import { NonRetriableError } from "inngest";
 
 import { requestProperties, trackAs } from "@/lib/analytics";
-import { config } from "@/lib/config";
 import { DocumentRecord, schemas, type Kind } from "@/lib/document-model";
 import { saveDocument, toRequest } from "@/lib/documents";
 import {
@@ -15,6 +14,7 @@ import { reviewReasons, withReasons } from "@/lib/rules";
 import { fileOf, getItem, updateItem } from "@/lib/inbox";
 import { notify } from "@/lib/notify";
 import { getRequest } from "@/lib/requests/store";
+import { heldRoles, reviewersOf } from "@/lib/roles";
 import { withTrace } from "@/lib/tracing";
 
 import { inngest } from "./client";
@@ -132,14 +132,15 @@ export const documentApproval = inngest.createFunction(
     let data: Record<string, unknown> = read.data;
     if (read.review.length > 0) {
       await step.run("ask-for-review", async () => {
-        if (config.adminEmails.length === 0) {
+        const { emails } = reviewersOf({ kind, data }, await heldRoles());
+        if (emails.length === 0) {
           throw new NonRetriableError(
             "Nobody can review it: ADMIN_EMAILS names no one.",
           );
         }
         const item = await updateItem(itemId, { status: "awaiting_review" });
         const reasons = Object.values(reviewReasons({ kind, data }));
-        for (const reviewer of config.adminEmails) {
+        for (const reviewer of emails) {
           await notify(
             reviewer,
             [

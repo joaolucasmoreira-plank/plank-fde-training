@@ -65,6 +65,13 @@ const Rule = z.discriminatedUnion(
       field: z.literal("total"),
       when: z.strictObject({ over: z.number().nonnegative() }),
       do: z.literal("review"),
+      /** The role whose holders review it. Without one, any admin does. */
+      reviewer: z
+        .enum(
+          customer.roles.map((role) => role.id),
+          { error: ({ input }) => `There is no role "${input}"` },
+        )
+        .optional(),
       /** Why, as a sentence the reviewer reads. */
       reason: z.string().trim().min(1),
     }),
@@ -213,23 +220,27 @@ export function teamOf({
   return { team: null, changes: [] };
 }
 
-/** Why the rules want a person to check a document, by field. Empty for most. */
-export function reviewReasons({
-  kind,
-  data,
-}: {
-  kind: string | null;
-  data: Record<string, unknown> | null;
-}): Record<string, string> {
-  const reasons: Record<string, string> = {};
-  for (const rule of rules) {
-    if (rule.on !== kind || rule.do !== "review") continue;
+type Document = { kind: string | null; data: Record<string, unknown> | null };
+
+/** The rules that want a person to check a document. */
+function reviewRules({ kind, data }: Document) {
+  return rules.filter((rule) => {
+    if (rule.on !== kind || rule.do !== "review") return false;
     const value = data?.[rule.field];
-    if (typeof value === "number" && value > rule.when.over) {
-      reasons[rule.field] = rule.reason;
-    }
-  }
-  return reasons;
+    return typeof value === "number" && value > rule.when.over;
+  }) as Extract<Rules[number], { do: "review" }>[];
+}
+
+/** Why the rules want a person to check a document, by field. Empty for most. */
+export function reviewReasons(document: Document): Record<string, string> {
+  return Object.fromEntries(
+    reviewRules(document).map(({ field, reason }) => [field, reason]),
+  );
+}
+
+/** The role whose holders review a document: that of the first rule that flags it and names one. */
+export function reviewerRole(document: Document): string | undefined {
+  return reviewRules(document).find(({ reviewer }) => reviewer)?.reviewer;
 }
 
 /** The fields to check: those the model was unsure of, and those the rules flag. */

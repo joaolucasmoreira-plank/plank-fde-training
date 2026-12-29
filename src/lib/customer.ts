@@ -36,6 +36,16 @@ const customerSchema = z
       .refine((teams) => teams.some((team) => team.helpsEmployees), {
         error: "At least one team must help employees",
       }),
+    /** What an admin can be made responsible for, at /admin/settings. */
+    roles: z.array(
+      z.strictObject({
+        id: z
+          .string()
+          .regex(/^[a-z]+(-[a-z]+)*$/, "Use words like finance-lead"),
+        /** To follow "the": "finance lead". */
+        name: text,
+      }),
+    ),
     /** Gets what fits no other team. */
     defaultTeam: z.string(),
     /** Hears when model calls fail or cost too much. */
@@ -73,6 +83,16 @@ const customerSchema = z
           code: "custom",
           path: ["teams", index, "id"],
           message: `The team "${id}" is named twice`,
+        });
+      }
+    });
+    const roles = customer.roles.map(({ id }) => id);
+    roles.forEach((id, index) => {
+      if (roles.indexOf(id) !== index) {
+        context.addIssue({
+          code: "custom",
+          path: ["roles", index, "id"],
+          message: `The role "${id}" is named twice`,
         });
       }
     });

@@ -220,7 +220,7 @@ describe("the database MCP server", () => {
 
       expect(isError).toBe(true);
       expect(text).toContain(
-        "The tables are: chunks, contacts, documents, filings, inbox, memories, memory_resets, notes, notifications, page_copies, page_reads, prompts, rate_limits, recordings, reports, requests, shared_tickets, syncs, ticket_log, tickets, traces.",
+        "The tables are: chunks, contacts, documents, filings, inbox, memories, memory_resets, notes, notifications, page_copies, page_reads, prompts, rate_limits, recordings, reports, requests, roles, shared_tickets, syncs, ticket_log, tickets, traces.",
       );
       expect(await query("select id from requests")).toHaveLength(1);
     });
@@ -253,6 +253,7 @@ describe("the database MCP server", () => {
         "recordings",
         "reports",
         "requests",
+        "roles",
         "shared_tickets",
         "syncs",
         "ticket_log",
@@ -273,6 +274,7 @@ describe("the database MCP server", () => {
       "It can read public.memories.",
       "It can read public.memory_resets.",
       "It can read public.page_copies.",
+      "It can read public.roles.",
     ];
 
     beforeEach(async () => {
@@ -281,6 +283,7 @@ describe("the database MCP server", () => {
         create table memories (id serial primary key, fact text, secret text);
         create table memory_resets (id serial primary key);
         create table page_copies (id serial primary key);
+        create table roles (email text, role text);
         create table notes (id serial primary key);
         create role reader;
         grant usage on schema public to reader;
@@ -324,6 +327,12 @@ describe("the database MCP server", () => {
       expect(await privateAccess(as(db))).toEqual([readable[2]]);
     });
 
+    it("names who holds each role", async () => {
+      await db.exec("grant select on roles to reader; set role reader");
+
+      expect(await privateAccess(as(db))).toEqual([readable[3]]);
+    });
+
     it("counts pg_read_all_data", async () => {
       await db.exec("grant pg_read_all_data to reader; set role reader");
 
@@ -342,7 +351,7 @@ describe("the database MCP server", () => {
     });
 
     it("accepts a database without the tables", async () => {
-      await db.exec("drop table memories, memory_resets, page_copies");
+      await db.exec("drop table memories, memory_resets, page_copies, roles");
       await db.exec("set role reader");
 
       expect(await privateAccess(as(db))).toEqual([]);

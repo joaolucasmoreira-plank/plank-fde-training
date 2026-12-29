@@ -25,6 +25,7 @@ import { listInbox, type InboxItem } from "@/lib/inbox";
 import { uploadDocuments } from "@/lib/inbox-actions";
 import type { InboxStatus } from "@/lib/inbox-options";
 import { latestNotifications } from "@/lib/notify";
+import { heldRoles, reviewersOf, type HeldRole } from "@/lib/roles";
 import { reviewReasons } from "@/lib/rules";
 import { maxInboxFiles } from "@/lib/upload";
 
@@ -47,6 +48,21 @@ function ToCheck({ item }: { item: InboxItem }) {
       ))}
     </ul>
   );
+}
+
+/** Approve and Reject for a reviewer of the item, and who it waits for to anyone else. */
+function Review({
+  item,
+  email,
+  held,
+}: {
+  item: InboxItem;
+  email: string;
+  held: HeldRole[];
+}) {
+  const { emails, role } = reviewersOf(item, held);
+  if (emails.includes(email)) return <ReviewButtons id={item.id} />;
+  return <p className="text-muted-foreground">Waiting for the {role}</p>;
 }
 
 /** Each status's label and badge colours. */
@@ -98,11 +114,12 @@ const running = new Set<InboxStatus>(["received", "extracted"]);
  * goes to sign in, or gets the not-found page.
  */
 export async function Inbox() {
-  await requireAdmin("/admin/inbox");
+  const { email } = await requireAdmin("/admin/inbox");
   await connection();
-  const [items, outbox] = await Promise.all([
+  const [items, outbox, held] = await Promise.all([
     listInbox(),
     latestNotifications(),
+    heldRoles(),
   ]);
 
   return (
@@ -178,7 +195,7 @@ export async function Inbox() {
                     {item.status === "awaiting_review" ? (
                       <div className="flex flex-wrap items-start justify-between gap-2">
                         <ToCheck item={item} />
-                        <ReviewButtons id={item.id} />
+                        <Review item={item} email={email} held={held} />
                       </div>
                     ) : (
                       <ToCheck item={item} />

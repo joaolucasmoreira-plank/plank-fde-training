@@ -65,3 +65,11 @@ You can see it all at `/admin/tickets`, which now lists the contacts too. It isn
 **Have the chat give a document's path as its source (a shelf number, not just a book title).** When WorkBot answers from the company's documents, it's now told to say where each one is, such as `policies/customer-refunds`, and not only what it's called. When no document covers your question, it's told to say so and name a team to ask instead. We gave the old and the new instructions the same 35 test questions, 5 times each: the score went from 0.94 to 0.99 out of 1.
 
 **Link the chat's sources to their documents (a bookmark you can press).** When WorkBot says which document an answer came from, you now see its title as a link, such as "Expenses: common questions", instead of a long address. Click it, and the document opens in a new tab, so your chat stays where it was. It works in the chat and in the admins' assistant, for the 19 documents the chat can read, and in conversations you saved before. The link opens the top of the document, not the exact part WorkBot read.
+
+**Keep web pages for an hour, and say how old they are (milk with a date on it).** When you give WorkBot a link, it now keeps the text of that page for a while, with the time it got it. Ask about the same page again and it takes the kept one instead of going back to the site. The answer tells you when the page was fetched, such as "17:22 UTC on 29 December 2026", so you know how fresh it is.
+
+- **Under an hour old:** WorkBot uses the kept page.
+- **Between an hour and a day old:** it still uses it, so you don't wait, and gets a new one for next time.
+- **Over a day old, or never read:** it gets the page first, then answers. Old pages are thrown away every hour.
+
+The pages you had it read are yours: nobody else gets them, even with the same link. This works in the web chat, in `pnpm chat` and when WorkBot investigates a request. At `/admin/tickets`, a card shows how many pages were read in the last 24 hours and how often a kept one was used.
