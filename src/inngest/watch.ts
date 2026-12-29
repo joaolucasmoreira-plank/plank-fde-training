@@ -3,6 +3,7 @@ import { cron } from "inngest";
 import { config } from "@/lib/config";
 import { customer } from "@/lib/customer";
 import { notify } from "@/lib/notify";
+import { deleteOldPages } from "@/lib/page-cache";
 import { traceTotals } from "@/lib/tracing";
 
 import { inngest } from "./client";
@@ -11,7 +12,7 @@ import { inngest } from "./client";
 const minCalls = 10;
 
 /**
- * The hourly check on the model calls: it tells the customer's alert team when more
+ * The hourly check: it deletes the web pages kept for over a day, and tells the customer's alert team when more
  * than 10% of the last hour's calls failed, and when the last 24 hours cost
  * more than `ALERT_DAILY_DOLLARS`. Each message's key holds the UTC hour or
  * day the run found it, so however often it runs, the team gets at most one
@@ -20,6 +21,9 @@ const minCalls = 10;
 export const watch = inngest.createFunction(
   { id: "watch", retries: 3, triggers: [cron("0 * * * *")] },
   async ({ step }) => {
+    // First, so a failed check on the calls never keeps a page longer.
+    await step.run("delete-old-pages", deleteOldPages);
+
     // The time is read inside a step, so a retried run keeps the hour it found.
     const found = await step.run("read-traces", async () => {
       const now = new Date().toISOString();

@@ -9,7 +9,7 @@ import {
   databaseServer,
   MAX_ANSWER,
   MAX_ROWS,
-  memoryAccess,
+  privateAccess,
   type Query,
   SAMPLE_ROWS,
   writeAccess,
@@ -220,7 +220,7 @@ describe("the database MCP server", () => {
 
       expect(isError).toBe(true);
       expect(text).toContain(
-        "The tables are: chunks, contacts, documents, filings, inbox, memories, memory_resets, notes, notifications, prompts, rate_limits, recordings, reports, requests, shared_tickets, syncs, ticket_log, tickets, traces.",
+        "The tables are: chunks, contacts, documents, filings, inbox, memories, memory_resets, notes, notifications, page_copies, page_reads, prompts, rate_limits, recordings, reports, requests, shared_tickets, syncs, ticket_log, tickets, traces.",
       );
       expect(await query("select id from requests")).toHaveLength(1);
     });
@@ -246,6 +246,8 @@ describe("the database MCP server", () => {
         "memory_resets",
         "notes",
         "notifications",
+        "page_copies",
+        "page_reads",
         "prompts",
         "rate_limits",
         "recordings",
@@ -260,7 +262,7 @@ describe("the database MCP server", () => {
     });
   });
 
-  describe("memoryAccess", () => {
+  describe("privateAccess", () => {
     let db: PGlite;
     const as =
       (database: PGlite): Query =>
@@ -270,6 +272,7 @@ describe("the database MCP server", () => {
     const readable = [
       "It can read public.memories.",
       "It can read public.memory_resets.",
+      "It can read public.page_copies.",
     ];
 
     beforeEach(async () => {
@@ -277,6 +280,7 @@ describe("the database MCP server", () => {
       await db.exec(`
         create table memories (id serial primary key, fact text, secret text);
         create table memory_resets (id serial primary key);
+        create table page_copies (id serial primary key);
         create table notes (id serial primary key);
         create role reader;
         grant usage on schema public to reader;
@@ -291,13 +295,13 @@ describe("the database MCP server", () => {
     it("finds nothing for a role that can't read them", async () => {
       await db.exec("set role reader");
 
-      expect(await memoryAccess(as(db))).toEqual([]);
+      expect(await privateAccess(as(db))).toEqual([]);
     });
 
     it("names a table the role can select", async () => {
       await db.exec("grant select on memories to reader; set role reader");
 
-      expect(await memoryAccess(as(db))).toEqual([readable[0]]);
+      expect(await privateAccess(as(db))).toEqual([readable[0]]);
     });
 
     it("counts a grant on only some columns", async () => {
@@ -305,19 +309,25 @@ describe("the database MCP server", () => {
         "grant select (fact) on memories to reader; set role reader",
       );
 
-      expect(await memoryAccess(as(db))).toEqual([readable[0]]);
+      expect(await privateAccess(as(db))).toEqual([readable[0]]);
     });
 
     it("counts a grant to public", async () => {
       await db.exec("grant select on memory_resets to public; set role reader");
 
-      expect(await memoryAccess(as(db))).toEqual([readable[1]]);
+      expect(await privateAccess(as(db))).toEqual([readable[1]]);
+    });
+
+    it("names the web pages people had WorkBot read", async () => {
+      await db.exec("grant select on page_copies to reader; set role reader");
+
+      expect(await privateAccess(as(db))).toEqual([readable[2]]);
     });
 
     it("counts pg_read_all_data", async () => {
       await db.exec("grant pg_read_all_data to reader; set role reader");
 
-      expect(await memoryAccess(as(db))).toEqual(readable);
+      expect(await privateAccess(as(db))).toEqual(readable);
     });
 
     it("counts a role it's a member of, even without inheriting", async () => {
@@ -328,14 +338,14 @@ describe("the database MCP server", () => {
         set role reader;
       `);
 
-      expect(await memoryAccess(as(db))).toEqual([readable[0]]);
+      expect(await privateAccess(as(db))).toEqual([readable[0]]);
     });
 
     it("accepts a database without the tables", async () => {
-      await db.exec("drop table memories; drop table memory_resets");
+      await db.exec("drop table memories, memory_resets, page_copies");
       await db.exec("set role reader");
 
-      expect(await memoryAccess(as(db))).toEqual([]);
+      expect(await privateAccess(as(db))).toEqual([]);
     });
   });
 

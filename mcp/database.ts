@@ -17,7 +17,7 @@ import postgres from "postgres";
 
 import {
   databaseServer,
-  memoryAccess,
+  privateAccess,
   writeAccess,
 } from "../src/mcp/database.ts";
 
@@ -74,7 +74,7 @@ let reasons: string[];
 let secrets: string[];
 try {
   reasons = await writeAccess(query);
-  secrets = await memoryAccess(query);
+  secrets = await privateAccess(query);
 } catch (error) {
   await sql.end();
   fail(
@@ -96,7 +96,7 @@ if (secrets.length > 0) {
   await sql.end();
   fail(
     [
-      "The database MCP server won't start: the role in MCP_DATABASE_URL can read what people told WorkBot about themselves, and it must not.",
+      "The database MCP server won't start: the role in MCP_DATABASE_URL can read people's own data, and it must not.",
       ...secrets.map((reason) => `- ${reason}`),
       "mcp/database-role.sql creates a role that can't.",
     ].join("\n"),

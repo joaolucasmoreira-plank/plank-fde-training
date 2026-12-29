@@ -13,8 +13,9 @@ import {
 } from "./knowledge-tools.ts";
 import { sections } from "./knowledge.ts";
 import { saveNote } from "./notes.ts";
+import { readKeptPage, sayWhenFetched, type Reader } from "./page-cache.ts";
 import { tool, type Tool } from "./tool.ts";
-import { readPage, searchWeb } from "./web.ts";
+import { searchWeb } from "./web.ts";
 
 export const calculator = tool({
   name: "calculator",
@@ -26,15 +27,19 @@ export const calculator = tool({
   run: async ({ expression }) => String(evaluate(expression)),
 });
 
-export const readUrl = tool({
-  name: "read_url",
-  description:
-    "Reads a web page and returns its text. Call it when the user gives you a link, or when you need what a specific page says, such as a search result you want to read in full.",
-  input: z.object({
-    url: z.string().describe("The page's http or https URL."),
-  }),
-  run: ({ url }, { signal } = {}) => readPage(url, { signal }),
-});
+/** read_url, which uses and keeps the reader's copies when there is one. */
+export const readUrlFor = (reader?: Reader) =>
+  tool({
+    name: "read_url",
+    description: `Reads a web page and returns its text. Call it when the user gives you a link, or when you need what a specific page says, such as a search result you want to read in full. ${sayWhenFetched}`,
+    input: z.object({
+      url: z.string().describe("The page's http or https URL."),
+    }),
+    run: ({ url }, { signal } = {}) => readKeptPage(url, { signal, reader }),
+  });
+
+/** read_url with no known reader: every read fetches the page. */
+export const readUrl = readUrlFor();
 
 /**
  * The http and https links in a text. Punctuation after a link may end the
@@ -108,11 +113,13 @@ export function sameLink(link: string): string | undefined {
  * the model to read a URL of its own, with the conversation in its query,
  * can't make it fetch that URL.
  */
-export function limitedReadUrl(allowed: ReadonlySet<string>) {
+export function limitedReadUrl(
+  allowed: ReadonlySet<string>,
+  reading: Tool = readUrl,
+) {
   return tool({
     ...readUrl,
-    description:
-      "Reads a web page and returns its text. It reads only links the user wrote in this conversation or that web_search found in it. Call it when the user gives you a link, or for a search result you want to read in full.",
+    description: `Reads a web page and returns its text. It reads only links the user wrote in this conversation or that web_search found in it. Call it when the user gives you a link, or for a search result you want to read in full. ${sayWhenFetched}`,
     run: async (input, context) => {
       const link = sameLink(input.url);
       if (link === undefined || !allowed.has(link)) {
@@ -120,7 +127,7 @@ export function limitedReadUrl(allowed: ReadonlySet<string>) {
           "Read only links the user wrote in this conversation or that web_search found in it. Ask the user for the link.",
         );
       }
-      return readUrl.run(input, context);
+      return reading.run(input, context);
     },
   });
 }
@@ -166,7 +173,8 @@ export function limitLinks(
   allowed: Set<string>,
 ): Tool[] {
   return tools.map((definition): Tool => {
-    if (definition.name === readUrl.name) return limitedReadUrl(allowed);
+    if (definition.name === readUrl.name)
+      return limitedReadUrl(allowed, definition);
     if (definition.name !== searchName) return definition;
     return {
       ...definition,
@@ -218,12 +226,16 @@ export function webSearch(apiKey: string) {
  */
 export function employeeTools({
   braveSearchApiKey = config.braveSearchApiKey,
+  reader,
   ...knowledge
-}: { braveSearchApiKey?: string | null } & KnowledgeToolOptions = {}): Tool[] {
+}: {
+  braveSearchApiKey?: string | null;
+  reader?: Reader;
+} & KnowledgeToolOptions = {}): Tool[] {
   const tools: Tool[] = [
     ...knowledgeTools(sections, knowledge),
     calculator,
-    readUrl,
+    readUrlFor(reader),
     saveNoteTool,
   ];
   if (braveSearchApiKey) tools.push(webSearch(braveSearchApiKey));
@@ -235,6 +247,13 @@ export function employeeTools({
  * customer sections, the calculator and page reading. No notes, which would
  * write to WorkBot's database, and no web search.
  */
-export function customerTools(knowledge: KnowledgeToolOptions = {}): Tool[] {
-  return [...knowledgeTools(customerSections, knowledge), calculator, readUrl];
+export function customerTools({
+  reader,
+  ...knowledge
+}: { reader?: Reader } & KnowledgeToolOptions = {}): Tool[] {
+  return [
+    ...knowledgeTools(customerSections, knowledge),
+    calculator,
+    readUrlFor(reader),
+  ];
 }

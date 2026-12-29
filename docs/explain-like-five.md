@@ -51,6 +51,15 @@ Each ticket gets a short name, such as `REQ-88`, written in its last line. Ask a
 
 Admins can see it at `/admin/tickets`: how many tickets and contacts there are, how late changes usually arrive, and what the last day's counts found. Two buttons, Sync now and Reconcile now, run the round and the count right away. The table now lists WorkBot's own requests next to GitHub's tickets, but only the requests show a team for now.
 
+**Clean tickets, contacts and invoices with rules (a mail room with a checklist).** Before anything is put away, WorkBot now tidies it by following 7 written rules, with no AI and no guessing by mood: the same thing always gets the same answer. The rules live in one file, `content/rules.json`, and each change is noted with the rule that made it and what was there before.
+
+- **Phones** are written one way, so `(209) 555-0147` becomes `+12095550147`. You can search for a number however you type it. If WorkBot can't tell which country a number is from, it leaves it alone.
+- **Companies** are filled in from the email address when a contact has none: someone at `brightline-retail.example` is from Brightline Retail. The page says "(a guess)" beside it, and a later document that names the company replaces it.
+- **Teams** are given to GitHub's tickets, by a label or by a word in the title. "Invoice" goes to finance, "customer" to support and "printer" to operations. A ticket with none of the words gets no team.
+- **Large invoices**, over 5,000, get a Check mark that says why. In the inbox, they wait for an admin to say yes. Sent from the new-request page, they are filed at once, with the mark on.
+
+You can see it all at `/admin/tickets`, which now lists the contacts too. It isn't perfect: it reads only the invoice's total, and it doesn't convert money, so 5,001 of any currency counts as large.
+
 ## The chat
 
 **Have the chat give a document's path as its source (a shelf number, not just a book title).** When WorkBot answers from the company's documents, it's now told to say where each one is, such as `policies/customer-refunds`, and not only what it's called. When no document covers your question, it's told to say so and name a team to ask instead. We gave the old and the new instructions the same 35 test questions, 5 times each: the score went from 0.94 to 0.99 out of 1.

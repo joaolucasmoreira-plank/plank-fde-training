@@ -6,6 +6,7 @@ import path from "node:path";
 
 import { refresh } from "next/cache";
 import { redirect } from "next/navigation";
+import { after } from "next/server";
 import { z } from "zod";
 
 import { requestProperties, track } from "@/lib/analytics";
@@ -286,6 +287,7 @@ export async function investigateRequest(
       investigation = await withTrace({ tenant: user.email }, () =>
         investigate(question, modelFor("research"), {
           limits: { time: pageInvestigationTime },
+          reader: { person: user.email, keepAlive: after },
           onSpend: (model, usage) => {
             spent += costOf(model, usage);
           },

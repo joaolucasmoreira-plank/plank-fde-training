@@ -203,3 +203,14 @@ Reversed by D16, Day 24.
 - **Principles:** It fails none of [the 7](principles.md). For 6, configuration, a new customer now edits 2 files, not 1, since the rules name its teams.
 - **To reverse:** Easy: empty the file, and the next sync puts every contact's phone and company back and takes the teams away. Invoices already flagged stay flagged.
 - **Code:** [`content/rules.json`](../../content/rules.json), [`src/lib/rules.ts`](../../src/lib/rules.ts), [`src/lib/tickets.ts`](../../src/lib/tickets.ts), [`src/lib/document-contacts.ts`](../../src/lib/document-contacts.ts). [`docs/integrations.md`](../../docs/integrations.md#the-rules) says how to add one.
+
+## D23. Web pages are kept per person, for a day
+
+- **Day:** 28
+- **Decision:** WorkBot keeps the text of each page it reads, in Postgres, apart for each person. Under an hour old, a copy is used. Up to a day old, it's used while a new one is fetched. The model is told when the page was fetched, and tells the person.
+- **Why:** The same page was downloaded on every question, and nobody could tell how fresh an answer was.
+- **Why per person:** A link can hold a private key, and one person's page must never reach another. For the same reason, only a hash of the link is saved. The price: 2 people who read the same page download it twice.
+- **Why the date comes with the page:** `read_url`'s answer carries it and its description asks the model to say it, so both chats and investigations say it with no change to a prompt.
+- **Principles:** It fails none of [the 7](principles.md): it adds 2 tables, and no service or package.
+- **To reverse:** Easy: have `read_url` call `readPage` again, and drop the 2 tables by hand.
+- **Code:** [`src/lib/page-cache.ts`](../../src/lib/page-cache.ts), [`src/lib/tools.ts`](../../src/lib/tools.ts), [`src/inngest/watch.ts`](../../src/inngest/watch.ts). [`docs/integrations.md`](../../docs/integrations.md#the-web-pages-we-keep) has the ages and what is stored.

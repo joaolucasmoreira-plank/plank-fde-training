@@ -44,6 +44,21 @@ const run = () =>
   }).execute();
 
 describe("watch", () => {
+  it("deletes the web pages kept for over a day", async () => {
+    await query("truncate page_copies");
+    await query(
+      `insert into page_copies values
+         ('ana@example.com', 'https://a.example/', 'Old', now() - interval '25 hours'),
+         ('ana@example.com', 'https://b.example/', 'Kept', now())`,
+    );
+
+    await run();
+
+    expect(await query("select text from page_copies")).toEqual([
+      { text: "Kept" },
+    ]);
+  });
+
   it("alerts operations about both the failures and the spend", async () => {
     await traces(9, { dollars: 0.5 });
     await traces(2, { ok: false });

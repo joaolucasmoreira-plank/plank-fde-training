@@ -8,6 +8,7 @@ import { TableCell, TableRow } from "@/components/ui/table";
 import { UtcTime } from "@/components/utc-time";
 import { requireAdmin } from "@/lib/auth";
 import { listContacts } from "@/lib/contacts";
+import { pageReads } from "@/lib/page-cache";
 import { reconcileNow, syncNow } from "@/lib/ticket-actions";
 import {
   freshness,
@@ -38,19 +39,21 @@ function duration(seconds: number): string {
 
 /**
  * The customer's tickets and WorkBot's requests, the newest change first,
- * with the rules that changed each, and the contacts, under how many there are, how far behind GitHub the copy runs, and the
- * buttons that bring it up to date. Admins only: anyone else goes to sign in,
+ * with the rules that changed each, and the contacts, under how many there are,
+ * how far behind GitHub the copy runs, how often a kept web page was used, and
+ * the buttons that bring the copy up to date. Admins only: anyone else goes to sign in,
  * or gets the not-found page.
  */
 export async function Tickets() {
   await requireAdmin("/admin/tickets");
   await connection();
   const source = ticketSource();
-  const [tickets, contacts, pulledAt, copy] = await Promise.all([
+  const [tickets, contacts, pulledAt, copy, pages] = await Promise.all([
     listTickets(),
     listContacts(),
     source ? lastSync(source) : null,
     freshness(),
+    pageReads(),
   ]);
 
   const nothingFound = copy.missed + copy.gone === 0 && !copy.reconciled;
@@ -73,6 +76,15 @@ export async function Tickets() {
       nothingFound
         ? "Hasn't run in the last day"
         : `${copy.gone} gone, in the last day`,
+    ],
+    [
+      "Page cache",
+      pages.reads === 0
+        ? none
+        : `${Math.round((100 * pages.hits) / pages.reads)}% hits`,
+      pages.reads === 0
+        ? "No pages read in 24 hours"
+        : `${counted(pages.reads, "read")}, ${pages.stale} stale, median age ${pages.age === null ? none : duration(pages.age)}, in 24 hours`,
     ],
   ] as const;
 

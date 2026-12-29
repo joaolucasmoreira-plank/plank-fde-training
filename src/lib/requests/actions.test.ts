@@ -17,6 +17,8 @@ import {
   vi,
 } from "vitest";
 
+import { after } from "next/server";
+
 import { query } from "@/lib/db";
 import { ingest } from "@/lib/documents";
 import { BadAnswerError, UnfitDocumentError } from "@/lib/extract";
@@ -108,7 +110,10 @@ vi.mock("@/lib/reports", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/reports")>();
   return { ...actual, saveReport: vi.fn(actual.saveReport) };
 });
-vi.mock("next/server", () => ({ connection: async () => {} }));
+vi.mock("next/server", () => ({
+  after: vi.fn(),
+  connection: async () => {},
+}));
 // ffmpeg runs for real; the model calls give back what each test says.
 vi.mock("@/lib/video", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/video")>()),
@@ -666,6 +671,7 @@ describe("investigateRequest", () => {
       { modelId: "research" },
       {
         limits: { time: pageInvestigationTime },
+        reader: { person: "ana@example.com", keepAlive: after },
         onSpend: expect.any(Function),
       },
     );

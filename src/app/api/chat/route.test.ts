@@ -94,7 +94,10 @@ const usage = {
   outputTokens: { total: 5, text: 5, reasoning: undefined },
 };
 
-function fakeModel() {
+function fakeModel(
+  toolName = "calculator",
+  input: object = { expression: "6 * 7" },
+) {
   return new MockLanguageModelV4({
     doStream: [
       {
@@ -103,8 +106,8 @@ function fakeModel() {
             {
               type: "tool-call",
               toolCallId: "call-1",
-              toolName: "calculator",
-              input: '{"expression":"6 * 7"}',
+              toolName,
+              input: JSON.stringify(input),
             },
             {
               type: "finish",
@@ -232,6 +235,26 @@ describe("/api/chat", () => {
         toolCallId: "call-1",
         output: "42",
       }),
+    );
+  });
+
+  it("POST reads the signed-in person's copy of a page, and says when it was fetched", async () => {
+    const link = "https://example.com/prices";
+    await query("truncate page_copies");
+    await query(
+      `insert into page_copies values
+         ($1, encode(sha256(convert_to($2, 'UTF8')), 'hex'), 'Widgets: $5', now())`,
+      [ana.email, link],
+    );
+    anthropic.model = fakeModel("read_url", { url: link });
+
+    const text = `What does ${link} say?`;
+    const message = { id: "m1", role: "user", parts: [{ type: "text", text }] };
+    await (await post({ ...valid, messages: [message] })).text();
+
+    const model = anthropic.model as MockLanguageModelV4;
+    expect(JSON.stringify(model.doStreamCalls[1].prompt)).toMatch(
+      /\[Fetched at \d\d:\d\d UTC on .+Widgets: \$5/,
     );
   });
 
