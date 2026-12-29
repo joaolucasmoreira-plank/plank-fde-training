@@ -147,7 +147,7 @@ function TicketRow({ ticket }: { ticket: Ticket }) {
         {ticket.labels.join(", ") || none}
       </TableCell>
       <TableCell className="text-muted-foreground">
-        <UtcTime iso={ticket.updatedAt} seconds />
+        <UtcTime iso={ticket.updatedAt} />
       </TableCell>
     </TableRow>
   );

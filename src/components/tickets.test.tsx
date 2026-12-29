@@ -94,10 +94,10 @@ describe("Tickets", () => {
 
     expect(page).toContain("Last pulled 13:17:52 UTC");
     expect(page).toContain(
-      "#2 Boxes short — closed ana finance, urgent 13:13:17 UTC",
+      "#2 Boxes short — closed ana finance, urgent 13:13 UTC",
     );
-    expect(page).toContain("#1 Printer — open — — 27 Dec, 09:05:00 UTC");
-    expect(page).toContain("request A request finance open — — 14:00:00 UTC");
+    expect(page).toContain("#1 Printer — open — — 27 Dec, 09:05 UTC");
+    expect(page).toContain("request A request finance open — — 14:00 UTC");
     expect(page).toContain("3 tickets");
     expect(markup).toContain('href="/requests/1"');
     expect(page.indexOf("#2")).toBeLessThan(page.indexOf("#1"));

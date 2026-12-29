@@ -436,6 +436,23 @@ describe("reconcileTickets", () => {
     expect(await freshness()).toMatchObject({ gone: 0, reconciled: false });
   });
 
+  it("drops nothing when it can't record that it finished", async () => {
+    await pull();
+    issues = [issue(2), issue(3)];
+    await query(
+      "alter table syncs add constraint refuse check (reconciled_at is null)",
+    );
+
+    try {
+      await expect(runReconcile()).rejects.toThrow("refuse");
+    } finally {
+      await query("alter table syncs drop constraint refuse");
+    }
+
+    expect(await numbers()).toHaveLength(3);
+    expect(await log()).toEqual([]);
+  });
+
   it("drops nothing when GitHub lists no issues at all", async () => {
     await pull();
     issues = [];

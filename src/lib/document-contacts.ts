@@ -109,7 +109,8 @@ export const saveContact = (contact: string, document: string) => `
 
 /**
  * Saves the contacts of the documents saved before contacts were kept, or of
- * every document with `all`. A contact that's already there stays as it is.
+ * every document with `all`, which throws in the end if one couldn't be saved.
+ * A contact that's already there stays as it is.
  */
 export async function copyContacts(
   run: (
@@ -123,6 +124,7 @@ export async function copyContacts(
      order by created_at, seq`,
     [all],
   );
+  let failed = 0;
   for (const { id, ...row } of rows) {
     const record = DocumentRecord.safeParse(row);
     if (!record.success) console.error(`Document ${id} gave no contact.`);
@@ -140,6 +142,10 @@ export async function copyContacts(
       );
     } catch (error) {
       console.error(`Couldn't save the contact of document ${id}.`, error);
+      failed++;
     }
+  }
+  if (all && failed > 0) {
+    throw new Error(`Couldn't save the contacts of ${failed} documents.`);
   }
 }

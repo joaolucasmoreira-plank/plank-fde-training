@@ -246,21 +246,16 @@ async function pulledSince(repository: string): Promise<string | null> {
   return row?.since ?? null;
 }
 
-/** Records a read that reached the end, by the time it started: what changed later may not be in it. */
-async function recordPull(
-  repository: string,
-  startedAt: string,
-  { reconciled = false } = {},
-): Promise<void> {
-  await query(
-    `insert into syncs (source, pulled_at, reconciled_at)
-     values ($1, $2, case when $3::boolean then now() end)
-     on conflict (source) do update set
-       pulled_at = greatest(syncs.pulled_at, excluded.pulled_at),
-       reconciled_at = coalesce(excluded.reconciled_at, syncs.reconciled_at)`,
-    [repository, startedAt, reconciled],
-  );
-}
+/**
+ * SQL that records a read that reached the end, of the repository in $1, by the
+ * time in $2, when it started: what changed later may not be in it.
+ */
+const recordPull = (reconciledAt: "now()" | "null") => `
+  insert into syncs (source, pulled_at, reconciled_at)
+  values ($1, $2::timestamptz, ${reconciledAt})
+  on conflict (source) do update set
+    pulled_at = greatest(syncs.pulled_at, excluded.pulled_at),
+    reconciled_at = coalesce(excluded.reconciled_at, syncs.reconciled_at)`;
 
 /**
  * Pulls what changed since the last complete pull, or everything the first
@@ -282,7 +277,7 @@ export async function pullTickets(
     await saveTickets(page, since ? { via: "pull" } : undefined);
     count += page.length;
   }
-  await recordPull(repository, startedAt);
+  await query(recordPull("null"), [repository, startedAt]);
   return count;
 }
 
@@ -325,18 +320,23 @@ export async function reconcileTickets(
   }
 
   const gone = await query(
-    // One saved again since the start, such as by the webhook, stays.
-    `with gone as (
+    // One saved again since the start, such as by the webhook, stays. One
+    // statement, so a failure drops nothing.
+    `with done as (${recordPull("now()")}
+     ), gone as (
        delete from shared_tickets
-       using jsonb_to_recordset($1::text::jsonb) as unread (id text, version timestamptz)
+       using jsonb_to_recordset($3::text::jsonb) as unread (id text, version timestamptz)
        where shared_tickets.id = unread.id and updated_at = version
        returning shared_tickets.id
      )
      insert into ticket_log (ticket, via, event)
      select id, 'reconciliation', 'gone' from gone returning ticket`,
-    [JSON.stringify(copied.filter(({ id }) => !read.has(id)))],
+    [
+      repository,
+      startedAt,
+      JSON.stringify(copied.filter(({ id }) => !read.has(id))),
+    ],
   );
-  await recordPull(repository, startedAt, { reconciled: true });
   return { read: read.size, gone: gone.length };
 }
 
