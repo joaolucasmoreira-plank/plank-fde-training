@@ -114,8 +114,10 @@ export type Change = z.infer<typeof Change>;
  */
 function internationalPhone(phone: string): string | null {
   if (/^\(?\+[\d\s().–-]+$/.test(phone)) {
-    // Some write the 0 you dial at home, as in +44 (0)20 7946 0958.
-    const digits = phone.replace("(0)", "").replace(/\D/g, "");
+    // Whether to dial a 0 written as (0) depends on the country: Italy keeps
+    // it, the United Kingdom drops it.
+    if (phone.includes("(0)")) return null;
+    const digits = phone.replace(/\D/g, "");
     return /^(1[2-9]\d{2}[2-9]\d{6}|[2-9]\d{7,14})$/.test(digits)
       ? `+${digits}`
       : null;

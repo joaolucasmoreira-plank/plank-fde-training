@@ -26,8 +26,12 @@ export type Contact = z.infer<typeof Contact>;
 const columns = `id, source, name, company, email, phone,
   changes @> '[{"field": "company"}]' as "companyGuessed"`;
 
-/** A phone typed in a search, with what people put between its digits. */
-const typedPhone = /(?<![\p{L}\d])[+(]*\d[\d\s().\/–-]{5,}\d(?![\p{L}\d])/u;
+/**
+ * A phone typed in a search, with what people put between its digits. The
+ * digits in an email aren't one.
+ */
+const typedPhone =
+  /(?<![\p{L}\d]|@\S*)[+(]*\d[\d\s().\/–-]{5,}\d(?![\p{L}\d]|\S*@)/u;
 
 /**
  * The first 20 contacts, by name, that have every one of the words in their
@@ -36,13 +40,13 @@ const typedPhone = /(?<![\p{L}\d])[+(]*\d[\d\s().\/–-]{5,}\d(?![\p{L}\d])/u;
  */
 export async function findContacts(words: string): Promise<Contact[]> {
   const typed = typedPhone.exec(words)?.[0] ?? "";
-  // As the rules write it: without the 0 you dial at home, in +44 (0)20.
+  // Without the 0 that some write, as in +44 (0)20, here and in what is saved.
   const digits = typed.replace("(0)", "").replace(/\D/g, "");
   // Fewer digits are searched as a word: too many phones would have them.
   const phone = digits.length >= 7 ? typed : null;
   const others = phone
     ? words
-        .replace(phone, " ")
+        .replace(typedPhone, " ")
         // What is left of the marks around it, such as a closing bracket.
         .replace(/(?<!\S)[^\p{L}\p{N}\s]+(?!\S)/gu, " ")
     : words;
@@ -56,7 +60,7 @@ export async function findContacts(words: string): Promise<Contact[]> {
      )
      and (
        $2::text is null
-       or regexp_replace(phone, '\\D', '', 'g') like '%' || $3::text || '%'
+       or regexp_replace(replace(phone, '(0)', ''), '\\D', '', 'g') like '%' || $3::text || '%'
        -- A company's name can hold a number too.
        or concat_ws(' ', name, company, email, phone) like '%' || $2::text || '%'
      )
