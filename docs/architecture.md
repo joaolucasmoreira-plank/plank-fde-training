@@ -21,8 +21,8 @@ flowchart LR
     Steps["/api/inngest<br/>workflow steps"]
   end
 
-  Engine["Workflow engine and queue<br/>Inngest: document-approval,<br/>reminders, sync-tickets, watch"]
-  DB[("Postgres + pgvector<br/>Neon: 16 tables")]
+  Engine["Workflow engine and queue<br/>Inngest: document-approval,<br/>reminders, sync-tickets,<br/>reconcile-tickets, watch"]
+  DB[("Postgres + pgvector<br/>Neon: 19 tables")]
   MCP["MCP servers<br/>database, posthog"]
 
   subgraph Models["Models"]
@@ -72,7 +72,7 @@ flowchart LR
 - **Dashed border:** only on an engineer's machine. The terminal runs the same modules as the app, and so do the browser agent and the framework comparison, which only it starts.
 - **Thick dotted border:** built and checked in CI, but not deployed. That is the public site, which shares nothing with the app, so no arrow reaches it.
 
-Of the customer's own systems, the app reads one: every hour `sync-tickets` copies the tickets from GitHub, through its MCP server, and `/admin/tickets` shows the copy. The app writes to none of them. The terminal chat (`pnpm chat`) writes to that one. On top of the knowledge base, notes and web pages, it has 4 tools for these: `find_ticket` and `find_contact` search Postgres, and `file_ticket` and `comment_on_ticket` write to GitHub after a person says yes. [Integrations](integrations.md) has the route chosen for each system, what ticketing costs, and the ticket flow.
+Of the customer's own systems, the app reads one, GitHub's tickets, into a copy that `/admin/tickets` shows. GitHub sends each change to `/api/github-webhook`; every hour `sync-tickets` pulls what changed, through GitHub's MCP server; and every night `reconcile-tickets` reads every issue. The app writes to none of them. The terminal chat (`pnpm chat`) writes to that one. On top of the knowledge base, notes and web pages, it has 4 tools for these: `find_ticket` and `find_contact` search Postgres, and `file_ticket` and `comment_on_ticket` write to GitHub after a person says yes. [Integrations](integrations.md) has the route chosen for each system, what ticketing costs, and the ticket flow.
 
 ## Agents
 
@@ -118,7 +118,7 @@ Tokens read from the prompt cache cost a tenth of the input price on Haiku and G
 2. **The inbox** (`inbox`) keeps each uploaded file's bytes and status, so a retried step can read the file again. `notifications` is the outbox: messages are written there and shown on `/admin/inbox`, and nothing sends them yet.
 3. **People's state**: `memories` holds facts by signed-in email, and `memory_resets` when someone asked to forget. Conversations stay in the browser's `localStorage`, so the server keeps no transcripts.
 4. **Knowledge** is Markdown in `content/knowledge`, reviewed like code. `chunks` is its search index, which can be rebuilt. `notes` holds what the terminal's chat was asked to note.
-5. **Tickets and contacts**: `shared_tickets` holds the customer's GitHub issues and WorkBot's requests in one shape, [described in Integrations](integrations.md#one-shape). A trigger keeps a request's ticket in step, and `syncs` says when GitHub's were last pulled. Pages read the copy, never GitHub, so they work while GitHub is down. A ticket deleted there stays here. `contacts` holds the people and companies on GitHub's tickets and in documents, and outlives both. `tickets`, the table from before, stays empty. `filings` holds one row for each ticket or comment the terminal chat wrote, by its key, so none is written twice.
+5. **Tickets and contacts**: `shared_tickets` holds the customer's GitHub issues and WorkBot's requests in one shape, [described in Integrations](integrations.md#one-shape). A trigger keeps a request's ticket in step, `syncs` says when GitHub's were last pulled and reconciled, and `ticket_log` how late each change arrived. Pages read the copy, never GitHub, so they work while GitHub is down. A ticket deleted there leaves the copy too. `contacts` holds the people and companies on GitHub's tickets and in documents, and outlives both. `tickets`, the table from before, stays empty. `filings` holds one row for each ticket or comment the terminal chat wrote, by its key, so none is written twice.
 6. **Operations**: `prompts` holds the chat's prompt versions, `traces` each model call's cost and outcome (errors, but never the prompt or reply), and `rate_limits` the counts all servers share.
 
 ### A chat message
@@ -348,6 +348,7 @@ flowchart TB
         RGen["/generate"]
         RHealth["/health"]
         RInngest["/inngest"]
+        RHook["/github-webhook"]
       end
 
       subgraph Core["Domain libs (src/lib)"]
@@ -368,7 +369,7 @@ flowchart TB
         Tracing["tracing.ts: withTrace · traced<br/>traceSummary · modelHealth · spend"]
         Scoreboard["scoreboard.ts<br/>eval runs · frameworks · fleet"]
         GitHubMcp["github.ts: withGitHub<br/>mcp.ts: connect · withConnection"]
-        Tickets["tickets.ts: pullTickets · syncTickets<br/>ticketOf · saveTickets · listTickets · findTickets"]
+        Tickets["tickets.ts: syncTickets · reconcile · receiveIssue<br/>ticketOf · saveTickets · listTickets · findTickets"]
         Contacts["contacts.ts: findContacts<br/>document-contacts.ts: contactOf"]
         TicketTools["ticket-tools.ts: find_ticket · find_contact<br/>file_ticket · comment_on_ticket · filings.ts: writeOnce"]
       end
@@ -376,7 +377,7 @@ flowchart TB
       subgraph Inngest["src/inngest"]
         IClient["client.ts (workbot)"]
         IEvents["events.ts: document/received<br/>document/reviewed · reminders/requested<br/>tickets/sync.requested"]
-        IFuncs["functions.ts: document-approval · reminders · sync-tickets · watch<br/>inbox.ts · notify.ts"]
+        IFuncs["functions.ts: document-approval · reminders · sync-tickets · reconcile-tickets · watch<br/>inbox.ts · notify.ts"]
       end
     end
   end
@@ -393,7 +394,7 @@ flowchart TB
   end
 
   subgraph External["External services"]
-    Neon[("Neon Postgres + pgvector<br/>requests · notes · memories · memory_resets<br/>chunks · reports · recordings · documents · rate_limits<br/>inbox · notifications · traces · prompts · shared_tickets · contacts · syncs · filings")]
+    Neon[("Neon Postgres + pgvector<br/>requests · notes · memories · memory_resets<br/>chunks · reports · recordings · documents · rate_limits<br/>inbox · notifications · traces · prompts · shared_tickets · contacts · syncs · ticket_log · filings")]
     Anthropic["Anthropic API"]
     Gemini["Gemini API"]
     Cohere["Cohere cohere-transcribe-2.0"]
@@ -472,7 +473,8 @@ flowchart TB
   IFuncs --> Docs
   IFuncs --> Neon
   IFuncs -- "watch" --> Tracing
-  IFuncs -- "sync-tickets" --> Tickets
+  RHook --> Tickets
+  IFuncs -- "sync-tickets, reconcile-tickets" --> Tickets
   PAdmin -- "ticket-actions.ts: Sync now" --> Tickets
   Tickets --> GitHubMcp
   Terminal --> TicketTools --> Tickets

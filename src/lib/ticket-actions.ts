@@ -4,19 +4,47 @@ import { refresh } from "next/cache";
 
 import { requireAdmin } from "@/lib/auth";
 import { reasonOf } from "@/lib/db";
-import { syncTickets } from "@/lib/tickets";
+import {
+  mapContacts,
+  mapRequests,
+  reconcile,
+  syncTickets,
+} from "@/lib/tickets";
 
-/** Pulls the tickets now, without waiting for the scheduled sync. Admins only. */
+/** Syncs the tickets and contacts now, without waiting for the scheduled run. Admins only. */
 export async function syncNow(): Promise<{ error?: string }> {
   await requireAdmin("/admin/tickets");
-  try {
+  return attempt("Syncing the tickets", "WorkBot couldn't sync.", async () => {
+    // First what doesn't need GitHub, so it runs even while GitHub is down.
+    await mapRequests();
+    await mapContacts();
     await syncTickets();
+  });
+}
+
+/** Reconciles the copy with GitHub now, without waiting for the night. Admins only. */
+export async function reconcileNow(): Promise<{ error?: string }> {
+  await requireAdmin("/admin/tickets");
+  return attempt(
+    "Reconciling the tickets",
+    "WorkBot couldn't reconcile, so it dropped nothing.",
+    reconcile,
+  );
+}
+
+async function attempt(
+  what: string,
+  failure: string,
+  work: () => Promise<unknown>,
+): Promise<{ error?: string }> {
+  try {
+    await work();
     return {};
   } catch (error) {
-    console.error("Pulling the tickets failed:", reasonOf(error));
-    return { error: "WorkBot couldn't pull the tickets. Try again." };
+    console.error(`${what} failed:`, reasonOf(error));
+    return { error: `${failure} Try again.` };
   } finally {
-    // After a failure too: the pages saved before it are in the copy.
+    // After a failure too: what was saved before it is in the copy.
     refresh();
   }
 }

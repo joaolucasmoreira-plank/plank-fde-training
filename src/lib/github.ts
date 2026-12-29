@@ -3,12 +3,30 @@
 
 import "server-only";
 
+import { createHmac, timingSafeEqual } from "node:crypto";
+
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 
 import { config } from "./config.ts";
 import { type Connection, withConnection } from "./mcp.ts";
 
 const server = new URL("https://api.githubcopilot.com/mcp/");
+
+/**
+ * Whether GitHub signed this body: `signature` is its `X-Hub-Signature-256`
+ * header, an HMAC of the bytes as they were sent. Compared in constant time,
+ * so the answer's timing gives nothing away.
+ */
+export function signedByGitHub(
+  body: Buffer,
+  signature: string | null,
+  secret: string,
+): boolean {
+  const digest = createHmac("sha256", secret).update(body).digest("hex");
+  const expected = Buffer.from(`sha256=${digest}`);
+  const given = Buffer.from(signature ?? "");
+  return given.length === expected.length && timingSafeEqual(given, expected);
+}
 
 /**
  * Runs `fn` on a connection that has only GitHub's issue tools that read, or,

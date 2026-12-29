@@ -1,47 +1,88 @@
+import { RefreshCw, ScanSearch } from "lucide-react";
 import { connection } from "next/server";
 
+import { AdminCards, AdminSection } from "@/components/admin-section";
 import { SyncButton } from "@/components/sync-button";
 import { Badge } from "@/components/ui/badge";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
+import { TableCell, TableRow } from "@/components/ui/table";
 import { UtcTime } from "@/components/utc-time";
 import { requireAdmin } from "@/lib/auth";
-import { lastSync, listTickets, ticketSource } from "@/lib/tickets";
+import { reconcileNow, syncNow } from "@/lib/ticket-actions";
+import {
+  freshness,
+  lastSync,
+  listTickets,
+  type Ticket,
+  ticketSource,
+} from "@/lib/tickets";
+
+const none = "—";
+const counted = (count: number, thing: string) =>
+  `${count.toLocaleString("en-US")} ${thing}${count === 1 ? "" : "s"}`;
+
+/** A time in the largest unit it fills: 2 s, 1 min, 3 h. */
+function duration(seconds: number): string {
+  if (seconds < 60) return `${Math.round(seconds)} s`;
+  if (seconds < 3600) return `${Math.round(seconds / 60)} min`;
+  return `${Math.round(seconds / 3600)} h`;
+}
 
 /**
- * Our copy of the customer's tickets, the newest change first, under a button
- * that pulls them now and the time of the last complete pull. Admins only:
- * anyone else goes to sign in, or gets the not-found page.
+ * The customer's tickets and WorkBot's requests, the newest change first,
+ * under how many there are, how far behind GitHub the copy runs, and the
+ * buttons that bring it up to date. Admins only: anyone else goes to sign in,
+ * or gets the not-found page.
  */
 export async function Tickets() {
   await requireAdmin("/admin/tickets");
   await connection();
   const source = ticketSource();
-  if (!source) {
-    return (
-      <Empty
-        title="No ticketing system is connected"
-        hint="WorkBot needs a GitHub repository and a token to copy its tickets."
-      />
-    );
-  }
-  const [tickets, pulledAt] = await Promise.all([
+  const [tickets, pulledAt, copy] = await Promise.all([
     listTickets(),
-    lastSync(source),
+    source ? lastSync(source) : null,
+    freshness(),
   ]);
+
+  const nothingFound = copy.missed + copy.gone === 0 && !copy.reconciled;
+  const cards = [
+    [
+      "In the one shape",
+      counted(copy.tickets, "ticket"),
+      counted(copy.contacts, "contact"),
+    ],
+    [
+      "Behind by webhook, median",
+      copy.webhook === null ? none : duration(copy.webhook),
+      copy.webhook === null && copy.pull === null
+        ? "Nothing logged in 7 days"
+        : `${copy.pull === null ? "nothing" : duration(copy.pull)} by pull, in 7 days`,
+    ],
+    [
+      "Reconciliation found",
+      nothingFound ? none : `${copy.missed} missed`,
+      nothingFound
+        ? "Hasn't run in the last day"
+        : `${copy.gone} gone, in the last day`,
+    ],
+  ] as const;
 
   return (
     <>
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-        <SyncButton />
+        <SyncButton action={syncNow} busy="Syncing…">
+          <RefreshCw aria-hidden />
+          Sync now
+        </SyncButton>
+        {source && (
+          <SyncButton action={reconcileNow} busy="Reconciling…">
+            <ScanSearch aria-hidden />
+            Reconcile now
+          </SyncButton>
+        )}
         <p className="text-sm text-muted-foreground tabular-nums">
-          {pulledAt ? (
+          {!source ? (
+            "No ticketing system is connected, so only requests are here."
+          ) : pulledAt ? (
             <>
               Last pulled <UtcTime iso={pulledAt} seconds />
             </>
@@ -51,64 +92,63 @@ export async function Tickets() {
         </p>
       </div>
 
+      <AdminCards cards={cards} />
+
       {tickets.length === 0 ? (
-        <Empty
-          title="No tickets yet"
-          hint="Tickets show up here after a sync finds them."
-        />
+        <div className="flex flex-col items-center gap-1 rounded-lg border border-dashed px-6 py-12 text-center">
+          <p className="font-medium">No tickets yet</p>
+          <p className="text-sm text-muted-foreground">
+            Requests show up here as people file them, and tickets after a sync.
+          </p>
+        </div>
       ) : (
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>Ticket</TableHead>
-              <TableHead>State</TableHead>
-              <TableHead>Assignee</TableHead>
-              <TableHead>Labels</TableHead>
-              <TableHead>Changed</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {tickets.map((ticket) => (
-              <TableRow key={ticket.id}>
-                <TableCell className="min-w-56 whitespace-normal">
-                  <span className="font-mono text-xs text-muted-foreground">
-                    #{ticket.id.split("#")[1]}
-                  </span>{" "}
-                  <a
-                    href={ticket.link}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="underline-offset-4 hover:underline"
-                  >
-                    {ticket.title}
-                  </a>
-                </TableCell>
-                <TableCell>
-                  <Badge variant="secondary">{ticket.state}</Badge>
-                </TableCell>
-                <TableCell className="text-muted-foreground">
-                  {ticket.assignee ?? "—"}
-                </TableCell>
-                <TableCell className="whitespace-normal text-muted-foreground">
-                  {ticket.labels.join(", ")}
-                </TableCell>
-                <TableCell className="text-muted-foreground tabular-nums">
-                  <UtcTime iso={ticket.updatedAt} seconds />
-                </TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
+        <AdminSection
+          id="tickets"
+          title="Tickets"
+          columns={["Ticket", "Team", "State", "Assignee", "Labels", "Changed"]}
+        >
+          {tickets.map((ticket) => (
+            <TicketRow key={ticket.id} ticket={ticket} />
+          ))}
+        </AdminSection>
       )}
     </>
   );
 }
 
-function Empty({ title, hint }: { title: string; hint: string }) {
+function TicketRow({ ticket }: { ticket: Ticket }) {
+  const github = ticket.source === "github";
   return (
-    <div className="flex flex-col items-center gap-1 rounded-lg border border-dashed px-6 py-12 text-center">
-      <p className="font-medium">{title}</p>
-      <p className="text-sm text-muted-foreground">{hint}</p>
-    </div>
+    <TableRow>
+      <TableCell className="min-w-56 whitespace-normal">
+        <span className="font-mono text-xs text-muted-foreground">
+          {github ? `#${ticket.id.split("#")[1]}` : "request"}
+        </span>{" "}
+        <a
+          href={ticket.link}
+          {...(github && { target: "_blank", rel: "noreferrer" })}
+          className="underline-offset-4 hover:underline"
+        >
+          {ticket.title}
+        </a>
+      </TableCell>
+      <TableCell className="text-muted-foreground">
+        {ticket.team ?? none}
+      </TableCell>
+      <TableCell>
+        <Badge variant={ticket.state === "open" ? "default" : "secondary"}>
+          {ticket.state}
+        </Badge>
+      </TableCell>
+      <TableCell className="text-muted-foreground">
+        {ticket.assignee ?? none}
+      </TableCell>
+      <TableCell className="whitespace-normal text-muted-foreground">
+        {ticket.labels.join(", ") || none}
+      </TableCell>
+      <TableCell className="text-muted-foreground">
+        <UtcTime iso={ticket.updatedAt} />
+      </TableCell>
+    </TableRow>
   );
 }

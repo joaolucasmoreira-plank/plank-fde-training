@@ -5,7 +5,10 @@ import { Tickets } from "@/components/tickets";
 import { query } from "@/lib/db";
 
 vi.mock("next/server", () => ({ connection: vi.fn(async () => {}) }));
-vi.mock("@/lib/ticket-actions", () => ({ syncNow: vi.fn() }));
+vi.mock("@/lib/ticket-actions", () => ({
+  syncNow: vi.fn(),
+  reconcileNow: vi.fn(),
+}));
 
 const requireAdmin = vi.hoisted(() => vi.fn(async () => {}));
 vi.mock("@/lib/auth", () => ({ requireAdmin }));
@@ -25,7 +28,7 @@ const text = (markup: string) =>
 
 beforeEach(async () => {
   vi.useFakeTimers({ now: new Date("2026-12-28T15:00:00Z"), toFake: ["Date"] });
-  await query("truncate shared_tickets, syncs");
+  await query("truncate shared_tickets, contacts, syncs, ticket_log");
 });
 afterEach(() => {
   vi.useRealTimers();
@@ -41,13 +44,20 @@ describe("Tickets", () => {
     expect(requireAdmin).toHaveBeenLastCalledWith("/admin/tickets");
   });
 
-  it("says so when no ticketing system is connected", async () => {
+  it("says so when no ticketing system is connected, and still syncs", async () => {
     ticketSource.mockReturnValueOnce(undefined);
+    await query(
+      `insert into shared_tickets
+         (id, source, title, body, state, link, updated_at)
+       values ('workbot#1', 'workbot', 'A request', '', 'open', '/requests/1', now())`,
+    );
 
     const markup = await render();
 
     expect(markup).toContain("No ticketing system is connected");
-    expect(markup).not.toContain("Sync now");
+    expect(markup).toContain("A request");
+    expect(markup).toContain("Sync now");
+    expect(markup).not.toContain("Reconcile now");
   });
 
   it("offers the first pull", async () => {
@@ -55,21 +65,25 @@ describe("Tickets", () => {
 
     expect(page).toContain("Sync now");
     expect(page).toContain("Not pulled yet");
+    expect(page).toContain("Reconcile now");
     expect(page).toContain("No tickets yet");
+    expect(page).toContain("0 tickets 0 contacts");
+    expect(page).toContain("— Nothing logged in 7 days");
+    expect(page).toContain("— Hasn&#x27;t run in the last day");
   });
 
   it("lists the tickets, and when they were last pulled", async () => {
     await query(
       `insert into shared_tickets
-         (id, source, title, body, state, assignee, labels, link, updated_at)
+         (id, source, title, body, state, assignee, labels, link, updated_at, team)
        values
        ('github#2', 'github', 'Boxes short', '', 'closed', 'ana',
          '["finance", "urgent"]', 'https://github.com/acme/tickets/issues/2',
-         '2026-12-28T13:13:17Z'),
+         '2026-12-28T13:13:17Z', null),
        ('github#1', 'github', 'Printer', '', 'open', null, '[]',
-         'https://github.com/acme/tickets/issues/1', '2026-12-27T09:05:00Z'),
+         'https://github.com/acme/tickets/issues/1', '2026-12-27T09:05:00Z', null),
        ('workbot#1', 'workbot', 'A request', '', 'open', null, '[]',
-         '/requests/1', '2026-12-28T14:00:00Z')`,
+         '/requests/1', '2026-12-28T14:00:00Z', 'finance')`,
     );
     await query(
       "insert into syncs values ('acme/tickets', '2026-12-28T13:17:52Z')",
@@ -80,11 +94,36 @@ describe("Tickets", () => {
 
     expect(page).toContain("Last pulled 13:17:52 UTC");
     expect(page).toContain(
-      "#2 Boxes short closed ana finance, urgent 13:13:17 UTC",
+      "#2 Boxes short — closed ana finance, urgent 13:13 UTC",
     );
-    expect(page).toContain("#1 Printer open — 27 Dec, 09:05:00 UTC");
-    expect(page).not.toContain("A request");
+    expect(page).toContain("#1 Printer — open — — 27 Dec, 09:05 UTC");
+    expect(page).toContain("request A request finance open — — 14:00 UTC");
+    expect(page).toContain("3 tickets");
+    expect(markup).toContain('href="/requests/1"');
     expect(page.indexOf("#2")).toBeLessThan(page.indexOf("#1"));
     expect(markup).toContain('href="https://github.com/acme/tickets/issues/2"');
+  });
+
+  it("shows the median lags and what the reconciliation found", async () => {
+    vi.useRealTimers();
+    await query(
+      `insert into ticket_log (ticket, via, event, lag) values
+         ('github#1', 'webhook', 'saved', 2), ('github#1', 'pull', 'saved', 2400),
+         ('github#1', 'reconciliation', 'missed', 9)`,
+    );
+
+    const page = text(await render());
+
+    expect(page).toContain("2 s 40 min by pull, in 7 days");
+    expect(page).toContain("1 missed 0 gone, in the last day");
+  });
+
+  it("tells a reconciliation that found nothing from none", async () => {
+    vi.useRealTimers();
+    await query(
+      "insert into syncs (source, pulled_at, reconciled_at) values ('acme/tickets', now(), now())",
+    );
+
+    expect(text(await render())).toContain("0 missed 0 gone, in the last day");
   });
 });

@@ -4,6 +4,8 @@ Rules for every route under `src/app/api/`. Scaffold new routes with `/api-route
 
 The one exception is `/api/inngest`: Inngest's SDK writes its handler (`serve` from `inngest/next`), so it has no `types.ts`, no sign-in and no rate limit. The engine calls it, never a person: on Vercel the SDK checks each call's signature with `INNGEST_SIGNING_KEY`, a sync included (`enableUnauthedSync: false`), and refuses every call without the key; off Vercel it runs in development mode for the local dev server. Its test checks only what the app serves and that unsigned calls are refused.
 
+`/api/github-webhook` is called by GitHub, never a person, so the signature GitHub puts on the raw body takes the place of the sign-in, and it has no rate limit. It reads the body with `readCapped`, checks the signature before it parses anything, and answers 204 to a delivery that isn't about a ticket.
+
 ## A route is a folder with three files
 
 `src/app/api/<name>/`, with `<name>` in kebab-case:

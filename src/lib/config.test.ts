@@ -410,6 +410,25 @@ describe("config.githubMcpToken", () => {
   });
 });
 
+describe("config.githubWebhookSecret", () => {
+  it("is undefined when empty, and read when it's long enough", async () => {
+    vi.stubEnv("GITHUB_WEBHOOK_SECRET", "");
+    expect((await loadConfig()).githubWebhookSecret).toBeUndefined();
+
+    vi.stubEnv("GITHUB_WEBHOOK_SECRET", "s".repeat(32));
+    expect((await loadConfig()).githubWebhookSecret).toBe("s".repeat(32));
+  });
+
+  it("refuses a short secret, without showing it", async () => {
+    vi.stubEnv("GITHUB_WEBHOOK_SECRET", "hunter2-short");
+
+    const error = await loadConfig().catch((error) => error);
+
+    expect(String(error)).toContain("Invalid GITHUB_WEBHOOK_SECRET");
+    expect(String(error)).not.toContain("hunter2");
+  });
+});
+
 describe("config.inngest", () => {
   it("leaves both keys unset when they're empty", async () => {
     vi.stubEnv("INNGEST_EVENT_KEY", "");

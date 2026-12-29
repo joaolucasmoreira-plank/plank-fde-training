@@ -593,6 +593,26 @@ describe("a document's contact", () => {
     expect(await contacts()).toHaveLength(2);
   });
 
+  it("saves the other contacts when one can't be saved, and says so only with all", async () => {
+    await save({ kind: "invoice", data: invoice });
+    await save({ kind: "letter", data: { ...letter, from: "Dana" } });
+    await query("truncate contacts");
+    const logged = vi.spyOn(console, "error").mockReturnValue();
+    const run: typeof query = (text, params = []) =>
+      String(params[0]).includes("Acme")
+        ? Promise.reject(new Error("refused"))
+        : query(text, params);
+
+    await expect(copyContacts(run, { all: true })).rejects.toThrow(
+      "Couldn't save the contacts of 1 documents.",
+    );
+
+    expect((await contacts()).map(({ name }) => name)).toEqual(["Dana"]);
+    await query("update documents set contact_saved = false");
+    await expect(copyContacts(run)).resolves.toBeUndefined();
+    logged.mockRestore();
+  });
+
   it("is saved once for documents from before, which still open", async () => {
     const before: Partial<Invoice> = { ...invoice };
     delete before.email;
@@ -609,6 +629,17 @@ describe("a document's contact", () => {
 
     await copyContacts(query);
     await copyContacts(query);
+    expect(logged).toHaveBeenCalledOnce();
+
+    // Every document again leaves a contact as it is, and brings back a lost one.
+    const saved = () => query("select xmin::text, contacts.* from contacts");
+    const [first] = await saved();
+    logged.mockClear();
+    await copyContacts(query, { all: true });
+    expect(await saved()).toEqual([first]);
+    await query("truncate contacts");
+    logged.mockClear();
+    await copyContacts(query, { all: true });
 
     // The letter's record is broken, which is logged and stops nothing.
     expect(logged).toHaveBeenCalledOnce();

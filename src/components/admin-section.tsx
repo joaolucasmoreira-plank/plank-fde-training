@@ -9,18 +9,19 @@ import {
   TableRow,
 } from "@/components/ui/table";
 
-/** A row of cards, each a label over its number. */
+/** A row of cards, each a label over its number, with a line under it if there's a hint. */
 export function AdminCards({
   cards,
 }: {
-  cards: readonly (readonly [label: string, value: ReactNode])[];
+  cards: readonly (readonly [label: string, value: ReactNode, hint?: string])[];
 }) {
   return (
     <dl className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-      {cards.map(([label, value]) => (
+      {cards.map(([label, value, hint]) => (
         <Card key={label} className="gap-1 px-(--card-spacing)">
           <dt className="text-sm text-muted-foreground">{label}</dt>
           <dd className="text-2xl font-semibold tabular-nums">{value}</dd>
+          {hint && <dd className="text-sm text-muted-foreground">{hint}</dd>}
         </Card>
       ))}
     </dl>
