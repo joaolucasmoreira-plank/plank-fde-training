@@ -1,4 +1,5 @@
 import { DocumentRecord } from "./document-model.ts";
+import { type Change, cleanContact } from "./rules.ts";
 
 // The contact a document gives: an invoice's vendor, an email's sender or a
 // letter's writer. src/lib/db.ts imports this file, so it can't import that
@@ -9,6 +10,8 @@ type DocumentContact = {
   company: string | null;
   email: string | null;
   phone: string | null;
+  /** What the rules changed in it. */
+  changes: Change[];
   /** The part of the document about the person, as it was read, and nothing else of it. */
   original: Record<string, string | null>;
 };
@@ -53,7 +56,7 @@ const nameIn = (from: string | null) =>
       .replace(/^\(([^()]*)\)$/, "$1"),
   );
 
-/** The contact a document gives, or null for a job posting or a document that names nobody. */
+/** The contact a document gives, after the rules, or null for a job posting or a document that names nobody. */
 export function contactOf({
   kind,
   data,
@@ -78,33 +81,52 @@ export function contactOf({
   if (!contact.name && !contact.company && !contact.email) return null;
   return {
     ...contact,
-    phone: phoneIn(phone),
+    ...cleanContact({ ...contact, phone: phoneIn(phone) }),
     original: { kind, ...who, email, phone },
   };
 }
 
+/** Whether a rule guessed the company, in SQL. */
+const guessed = (row: string) => `${row}.changes @> '[{"field": "company"}]'`;
+/** Whether the new document's company is the one to keep: it fills a gap, or replaces a guess. */
+const takesCompany = `(excluded.company is not null and (
+  contacts.company is null or (${guessed("contacts")} and not ${guessed("excluded")})
+))`;
+
 /**
  * SQL that saves a document's contact, given as JSON or null in the parameter
  * `contact`. `document` is a table with the document's row. The email names
- * the contact, so a second document from it fills the gaps and replaces
- * nothing. Without an email, there's nothing safe to match on: two people can
+ * the contact, so a second document from it fills the gaps, and
+ * replaces only a company a rule guessed. Without an email, there's nothing safe to match on: two people can
  * share a name. Then the contact is the document's own.
  */
 export const saveContact = (contact: string, document: string) => `
-  insert into contacts (id, source, name, company, email, phone, original)
+  insert into contacts (id, source, name, company, email, phone, changes, original)
   select 'document#' || coalesce(c.email, d.id::text), 'document',
-    c.name, c.company, c.email, c.phone,
+    c.name, c.company, c.email, c.phone, c.changes,
     c.original || jsonb_build_object('document', d.id)
   from ${document} d, jsonb_to_record(${contact}::text::jsonb) as c (
-    name text, company text, email text, phone text, original jsonb
+    name text, company text, email text, phone text, changes jsonb,
+    original jsonb
   )
   where ${contact}::text is not null
   on conflict (id) do update set
     name = coalesce(contacts.name, excluded.name),
-    company = coalesce(contacts.company, excluded.company),
-    phone = coalesce(contacts.phone, excluded.phone)
+    company = case when ${takesCompany} then excluded.company else contacts.company end,
+    phone = coalesce(contacts.phone, excluded.phone),
+    -- Each value keeps the record of its own change.
+    changes = (
+      select coalesce(jsonb_agg(change), '[]') from (
+        select change from jsonb_array_elements(contacts.changes) as change
+        where not (change->>'field' = 'company' and ${takesCompany})
+        union all
+        select change from jsonb_array_elements(excluded.changes) as change
+        where case change->>'field'
+          when 'company' then ${takesCompany} else contacts.phone is null end
+      ) as kept
+    )
   where (contacts.name is null and excluded.name is not null)
-    or (contacts.company is null and excluded.company is not null)
+    or ${takesCompany}
     or (contacts.phone is null and excluded.phone is not null)`;
 
 /**

@@ -232,6 +232,7 @@ describe("find_contact", () => {
       source: "document",
       name: "Ana Reyes",
       company: "Acme",
+      companyGuessed: false,
       email: "ana@acme.example",
       phone: "555",
     };
@@ -245,6 +246,48 @@ describe("find_contact", () => {
     expect(await run("find_contact", { words: "rules" })).toBe(
       "No contact has all those words.",
     );
+  });
+});
+
+describe("find_contact by phone", () => {
+  const find = async (words: string) => {
+    const answer = await run("find_contact", { words });
+    return answer.startsWith("[")
+      ? JSON.parse(answer).map(({ name }: { name: string }) => name)
+      : [];
+  };
+  beforeEach(() =>
+    query(
+      `insert into contacts (id, source, name, company, phone, original) values
+         ('document#1', 'document', 'Dana', null, '+12095550147', '{}'),
+         ('document#2', 'document', 'Rui', null, '41 5550-0147', '{}'),
+         ('document#3', 'document', null, '1234567 Canada', null, '{}'),
+         ('document#4', 'document', 'Kit', null, '+442079460958', '{}')`,
+    ),
+  );
+
+  it.each([
+    "2095550147",
+    "+12095550147",
+    "+1 (209) 555-0147",
+    "209.555.0147",
+    "209 555 0147",
+    "Dana 209-555-0147",
+    "Dana (209-555-0147)",
+    "(209) 555 0147 dana",
+  ])("finds %s", async (words) => {
+    expect(await find(words)).toEqual(["Dana"]);
+  });
+
+  it("finds one kept as written, and a company with a number for a name", async () => {
+    expect(await find("4155500147")).toEqual(["Rui"]);
+    expect(await find("+44 (0)20 7946 0958")).toEqual(["Kit"]);
+    expect(await find("1234567 Canada")).toEqual([null]);
+  });
+
+  it("needs every word beside it, and every digit", async () => {
+    expect(await find("Rui 209 555 0147")).toEqual([]);
+    expect(await find("209 555 0148")).toEqual([]);
   });
 });
 

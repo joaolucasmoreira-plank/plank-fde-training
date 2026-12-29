@@ -22,25 +22,55 @@ Ticketing, on Day 27. [`src/lib/mcp.ts`](../src/lib/mcp.ts) connects to any MCP 
 
 Every ticket is a row in `shared_tickets`, whichever system it's from, so a tool or a rule reads one table. [`src/lib/tickets.ts`](../src/lib/tickets.ts) has the shape, and D21 in [the decisions](../brain/architecture/decisions.md) why.
 
-| Field                       | A GitHub issue                                | A WorkBot request                    |
-| --------------------------- | --------------------------------------------- | ------------------------------------ |
-| `id`                        | `github#164`                                  | `workbot#<the request's id>`         |
-| `source`                    | `github`                                      | `workbot`                            |
-| `title`, `body`             | Its title and text                            | Its title and details                |
-| `state`, `open` or `closed` | Its state                                     | `closed` when it's done, else `open` |
-| `assignee`, `labels`        | The first assignee's login, and its labels    | None                                 |
-| `team`                      | None yet: rules will set it                   | Its team                             |
-| `link`                      | Its page on GitHub                            | Its page in WorkBot, as a path       |
-| `updated_at`                | GitHub's date                                 | When the request last changed        |
-| `original`                  | The issue as GitHub gave it                   | The request's row                    |
-| `changes`                   | What rules changed. Empty: there are none yet | The same                             |
+| Field                       | A GitHub issue                                 | A WorkBot request                    |
+| --------------------------- | ---------------------------------------------- | ------------------------------------ |
+| `id`                        | `github#164`                                   | `workbot#<the request's id>`         |
+| `source`                    | `github`                                       | `workbot`                            |
+| `title`, `body`             | Its title and text                             | Its title and details                |
+| `state`, `open` or `closed` | Its state                                      | `closed` when it's done, else `open` |
+| `assignee`, `labels`        | The first assignee's login, and its labels     | None                                 |
+| `team`                      | The one [a rule](#the-rules) gives it, or none | Its team                             |
+| `link`                      | Its page on GitHub                             | Its page in WorkBot, as a path       |
+| `updated_at`                | GitHub's date                                  | When the request last changed        |
+| `original`                  | The issue as GitHub gave it                    | The request's row                    |
+| `changes`                   | What [the rules](#the-rules) changed           | Empty                                |
 
 - **An issue gives the same ticket listed or from a webhook,** though GitHub writes the two differently. Its MCP server drops the tags in a title, so `<Button> breaks` is `breaks`, and escapes other angle brackets. We bring both to the same text, and `original` keeps what came.
 - **A database trigger writes a request's ticket,** in the same transaction, so no code that changes a request can forget it.
-- **Contacts** are rows in `contacts`: the author and assignees of a GitHub ticket, `github#<login>`, and an invoice's vendor, an email's sender or a letter's writer, `document#<email>`. The same email again fills the gaps and replaces nothing. A document without an email gives a contact of its own, since two people can share a name. A login and a sender are never merged.
+- **Contacts** are rows in `contacts`: the author and assignees of a GitHub ticket, `github#<login>`, and an invoice's vendor, an email's sender or a letter's writer, `document#<email>`. The same email again fills the gaps, and replaces only a company a rule guessed. A document without an email gives a contact of its own, since two people can share a name. A login and a sender are never merged.
 - **A contact keeps only what the document says about the person,** since it stays after the request and its document are deleted.
 - **Nobody checks a contact.** Anyone who gets a document filed can name a real vendor's address with a phone of their own, and it stays if it fills a gap. `find_contact` tells the model to say so. Check a phone or an email with the vendor before you pay or reply. Only the number in a phone is kept, never other words.
 - **The limit:** `github#164` doesn't name the repository. Before you change `ticketRepository`, delete the rows of `shared_tickets` whose source is `github`, and every row of `syncs`. Otherwise a comment on an old ticket lands on the new one with its number.
+
+## The rules
+
+What has a right answer is decided by a rule, not a model. The rules are in [`content/rules.json`](../content/rules.json), and [`src/lib/rules.ts`](../src/lib/rules.ts) checks the file and applies them as a contact, a ticket or an invoice is saved.
+
+| Rule                 | What it does                                                                                                                                                                                       |
+| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `phone-format`       | Writes a phone with a country code, or a North American one of 10 digits, as `+12095550147`. Any other stays as written: without a country, a guess could call the wrong person                    |
+| `company-from-email` | Gives a contact without a company the name in its email's domain: `brightline-retail.example` is Brightline Retail. Not for a public mailbox, listed in `except`, or a domain of more than 2 parts |
+| `team-from-label`    | Gives a GitHub ticket the team whose name is one of its labels, since a person chose it                                                                                                            |
+| `team-finance`       | Gives it to finance when its title has a word such as `invoice`                                                                                                                                    |
+| `team-support`       | To support, for a word such as `customer`                                                                                                                                                          |
+| `team-operations`    | To operations, for a word such as `printer`                                                                                                                                                        |
+| `large-invoice`      | Marks a total over 5,000, in any currency, for a person to check, with the reason                                                                                                                  |
+
+- **The first team rule that fits wins,** in the file's order. It matches whole words, whatever the letter case, and never reads the ticket's text. A ticket that fits none has no team. A request keeps its own.
+- **Every change is recorded** in the row's `changes`: the rule, the field, and the value before and after. The rules start again from the value before, so running them twice changes nothing.
+- **A large invoice** in the inbox waits for an admin, even when the model was sure of every field. Filed from the new-request page or `/api/documents`, it's filed at once, and its request shows the flag. WorkBot doesn't know who the finance lead is, so any admin can approve it.
+- **A guess can be wrong.** The company comes from an address nobody checked, so the page and `find_contact` say which companies are guesses.
+- **The large invoice rule reads only the total** WorkBot found. An invoice that gives none, or a smaller one beside large lines, isn't flagged.
+- **An amount isn't converted,** so 5,001 Chilean pesos are flagged too.
+
+**To add a rule, or change one:**
+
+1. Edit `content/rules.json`. A rule has an `id`, what it's `on`, the `field`, an action in `do`, and a condition in `when` if the action takes one. Copy one that does the same thing.
+2. Put a team rule where it should be tried: the first that fits wins.
+3. Run `pnpm test src/lib/rules.test.ts`. A repeated id, a team that isn't in `content/customer.json`, or an unknown field, condition or action fails it, and the build.
+4. Merge. New rows follow the rule at once, and saved tickets and contacts within the hour, or with Sync now. An invoice already filed isn't flagged again.
+
+A new kind of action is code, in `src/lib/rules.ts`.
 
 ## How to choose a route
 
@@ -103,7 +133,7 @@ What Composio or Nango would take to build is unknown. With Composio, we'd still
 | Route                     | A month, at our use                                     | How we got there                                                                                                                                                                                                            | Once the free plan runs out                                                                                                     |
 | ------------------------- | ------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
 | GitHub's MCP server       | **Unknown**                                             | 840 calls. No price is named in [the README](https://github.com/github/github-mcp-server) or [the server's page](https://github.com/github/github-mcp-server/blob/main/docs/remote-server.md)                               | **Unknown**                                                                                                                     |
-| … and our sync on Inngest | **From the docs:** $0                                   | 720 runs × 4 executions, the run and its 3 steps, and 30 nights × 3, is 2,970 of [50,000](https://www.inngest.com/pricing). The other jobs share them                                                                       | **From the docs:** it pauses, then [from $99 a month](https://www.inngest.com/pricing)                                          |
+| … and our sync on Inngest | **From the docs:** $0                                   | 720 runs × 5 executions, the run and its 4 steps, and 30 nights × 3, is 3,690 of [50,000](https://www.inngest.com/pricing). The other jobs share them                                                                       | **From the docs:** it pauses, then [from $99 a month](https://www.inngest.com/pricing)                                          |
 | … and our copy on Neon    | **From the docs:** $0                                   | An estimate: the jobs run when `watch` has already woken the database, so they add almost nothing. A webhook delivery at another time wakes it for at least 5 minutes, of the [100 compute hours](https://neon.com/pricing) | **From the docs:** it stops until the next month, or [$0.106 a compute hour](https://neon.com/pricing), with no minimum         |
 | Composio, and our sync    | **From the docs:** $0, plus the 2 rows above            | 840 of [10,000 tool calls](https://composio.dev/pricing), and 1 of 5 connections                                                                                                                                            | **From the docs:** calls stop. The next plan is [$18 a seat, "Coming soon"](https://composio.dev/pricing), then $0.001 a call   |
 | Nango, with its sync      | **From the docs:** $0, if a sync takes under 50 seconds | 10 free compute hours ÷ 720 runs is 50 seconds a run. How long one takes is **unknown**                                                                                                                                     | **From the docs:** it stops, then [$50 a month](https://nango.dev/pricing), which includes $50 of use. Compute is $0.72 an hour |
@@ -202,7 +232,7 @@ node --env-file-if-exists=.env.local node_modules/vitest/vitest.mjs run --config
 [redeliver]: https://docs.github.com/en/webhooks/using-webhooks/handling-failed-webhook-deliveries
 
 - **The pull starts from the last complete pull, less 5 minutes,** not from the newest change in the copy: the webhook may have brought that one and missed an older one. The 5 minutes cover a clock that differs from GitHub's, and a ticket edited twice in one second, since GitHub's dates stop at the second.
-- **The hourly run first maps every request and every document's contact again,** with or without a ticketing system, and while GitHub is down. So a contact deleted by hand, or a phone cleared from it, comes back while a document still says it. To remove a false one, delete the request its document belongs to first, then the contact.
+- **The hourly run first maps every request and every document's contact again, and applies [the rules](#the-rules) to what is saved,** with or without a ticketing system, and while GitHub is down. So a contact deleted by hand, or a phone cleared from it, comes back while a document still says it. To remove a false one, delete the request its document belongs to first, then the contact.
 - **The night starts with a pull,** so `missed` then counts only what neither the webhook nor a pull brought. Reconcile now doesn't pull first, so it also counts what the next pull would have.
 - **The reconciliation drops nothing it isn't sure of.** It reads the open issues, the closed ones, then what changed since it started, so an issue that is reopened meanwhile is in one of the 3. If a read fails, or GitHub lists no issues at all, it drops nothing.
 - **Why every hour:** the course's reference is every 15 minutes, but each sync wakes the database on Neon, which then stays up for at least 5 minutes. We estimate that every 15 minutes would take the scheduled jobs from about 15 to 61 of the free plan's 100 compute hours a month. On the hour, `watch` has already woken it, so the sync adds almost nothing. On a paid plan, a shorter wait is a change to one line.
@@ -257,7 +287,7 @@ To file as each person, we would:
 
 ## Turning it off, or removing it
 
-- **Off:** unset `GITHUB_MCP_TOKEN` and `GITHUB_WEBHOOK_SECRET`, deploy again, and delete the webhook on GitHub. `/admin/tickets` still lists the requests, and says that no ticketing system is connected. `sync-tickets` still maps the requests and contacts every hour, and `reconcile-tickets` does nothing. A terminal without the token keeps `find_ticket` and `find_contact`, which don't need GitHub, and can't file or comment. The rows already copied stay in the database, and `find_ticket` still finds them, saying that they may be out of date. With the token back, the sync continues from the last change.
+- **Off:** unset `GITHUB_MCP_TOKEN` and `GITHUB_WEBHOOK_SECRET`, deploy again, and delete the webhook on GitHub. `/admin/tickets` still lists the requests, and says that no ticketing system is connected. `sync-tickets` still maps the requests and contacts, and applies the rules, every hour, and `reconcile-tickets` does nothing. A terminal without the token keeps `find_ticket` and `find_contact`, which don't need GitHub, and can't file or comment. The rows already copied stay in the database, and `find_ticket` still finds them, saying that they may be out of date. With the token back, the sync continues from the last change.
 - **Only the webhook off:** delete it in the repository's settings on GitHub, or unset `GITHUB_WEBHOOK_SECRET` and deploy again, and the route answers 503. The hourly pull and the nightly check go on.
 - **Rolled back to a version from before Day 28:** first approve or reject the documents waiting in the inbox, since that version fails to file one read by this one. `/admin/tickets` is empty until the next sync.
 - **Removed:** revert the code and the schema. The schema never drops a table, so `shared_tickets`, `contacts`, `syncs`, `ticket_log` and `filings` stay in production until someone drops them by hand, and so does the trigger on `requests`. Without `filings`, WorkBot forgets which keys it used. The tickets themselves stay in GitHub.

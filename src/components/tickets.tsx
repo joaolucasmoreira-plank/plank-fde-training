@@ -7,6 +7,7 @@ import { Badge } from "@/components/ui/badge";
 import { TableCell, TableRow } from "@/components/ui/table";
 import { UtcTime } from "@/components/utc-time";
 import { requireAdmin } from "@/lib/auth";
+import { listContacts } from "@/lib/contacts";
 import { reconcileNow, syncNow } from "@/lib/ticket-actions";
 import {
   freshness,
@@ -17,6 +18,14 @@ import {
 } from "@/lib/tickets";
 
 const none = "—";
+/** Where a contact was first seen, in words. */
+const places = {
+  github: "GitHub",
+  invoice: "An invoice",
+  email: "An email",
+  letter: "A letter",
+  job: "A job posting",
+};
 const counted = (count: number, thing: string) =>
   `${count.toLocaleString("en-US")} ${thing}${count === 1 ? "" : "s"}`;
 
@@ -29,7 +38,7 @@ function duration(seconds: number): string {
 
 /**
  * The customer's tickets and WorkBot's requests, the newest change first,
- * under how many there are, how far behind GitHub the copy runs, and the
+ * with the rules that changed each, and the contacts, under how many there are, how far behind GitHub the copy runs, and the
  * buttons that bring it up to date. Admins only: anyone else goes to sign in,
  * or gets the not-found page.
  */
@@ -37,8 +46,9 @@ export async function Tickets() {
   await requireAdmin("/admin/tickets");
   await connection();
   const source = ticketSource();
-  const [tickets, pulledAt, copy] = await Promise.all([
+  const [tickets, contacts, pulledAt, copy] = await Promise.all([
     listTickets(),
+    listContacts(),
     source ? lastSync(source) : null,
     freshness(),
   ]);
@@ -105,11 +115,50 @@ export async function Tickets() {
         <AdminSection
           id="tickets"
           title="Tickets"
-          columns={["Ticket", "Team", "State", "Assignee", "Labels", "Changed"]}
+          columns={[
+            "Ticket",
+            "Team",
+            "State",
+            "Assignee",
+            "Labels",
+            "Rules",
+            "Changed",
+          ]}
         >
           {tickets.map((ticket) => (
             <TicketRow key={ticket.id} ticket={ticket} />
           ))}
+        </AdminSection>
+      )}
+
+      {contacts.length > 0 && (
+        <AdminSection
+          id="contacts"
+          title="Contacts"
+          columns={["Name", "Company", "Email", "Phone", "Seen in"]}
+        >
+          {contacts.map(
+            ({ id, name, company, companyGuessed, email, phone, seen }) => (
+              <TableRow key={id}>
+                <TableCell className="min-w-40 whitespace-normal">
+                  {name ?? none}
+                </TableCell>
+                <TableCell className="min-w-40 whitespace-normal text-muted-foreground">
+                  {company ?? none}
+                  {companyGuessed && " (a guess)"}
+                </TableCell>
+                <TableCell className="text-muted-foreground">
+                  {email ?? none}
+                </TableCell>
+                <TableCell className="text-muted-foreground">
+                  {phone ?? none}
+                </TableCell>
+                <TableCell className="text-muted-foreground">
+                  {places[seen]}
+                </TableCell>
+              </TableRow>
+            ),
+          )}
         </AdminSection>
       )}
     </>
@@ -145,6 +194,9 @@ function TicketRow({ ticket }: { ticket: Ticket }) {
       </TableCell>
       <TableCell className="whitespace-normal text-muted-foreground">
         {ticket.labels.join(", ") || none}
+      </TableCell>
+      <TableCell className="font-mono text-xs text-muted-foreground">
+        {ticket.changes.map(({ rule }) => rule).join(", ") || none}
       </TableCell>
       <TableCell className="text-muted-foreground">
         <UtcTime iso={ticket.updatedAt} />

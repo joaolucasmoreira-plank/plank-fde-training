@@ -6,7 +6,13 @@ import { syncTicketsJob } from "./sync-tickets";
 const syncTickets = vi.hoisted(() => vi.fn<() => Promise<number | null>>());
 const mapRequests = vi.hoisted(() => vi.fn(async () => {}));
 const mapContacts = vi.hoisted(() => vi.fn(async () => {}));
-vi.mock("@/lib/tickets", () => ({ syncTickets, mapRequests, mapContacts }));
+const applyRules = vi.hoisted(() => vi.fn(async () => {}));
+vi.mock("@/lib/tickets", () => ({
+  syncTickets,
+  mapRequests,
+  mapContacts,
+  applyRules,
+}));
 
 const run = () =>
   new InngestTestEngine({
@@ -24,15 +30,16 @@ it("runs every hour and on its event, and retries", () => {
   });
 });
 
-it("pulls the tickets, and maps the requests and contacts", async () => {
+it("pulls the tickets, maps the requests and contacts, and applies the rules", async () => {
   syncTickets.mockResolvedValueOnce(3);
 
   expect((await run()).result).toEqual({ pulled: 3 });
   expect(mapRequests).toHaveBeenCalledOnce();
   expect(mapContacts).toHaveBeenCalledOnce();
+  expect(applyRules).toHaveBeenCalledOnce();
 });
 
-it("still maps the requests and contacts without a ticketing system", async () => {
+it("still does the rest without a ticketing system", async () => {
   vi.clearAllMocks();
   syncTickets.mockResolvedValueOnce(null);
 
@@ -42,6 +49,7 @@ it("still maps the requests and contacts without a ticketing system", async () =
   expect(result).toEqual({ pulled: null });
   expect(mapRequests).toHaveBeenCalledOnce();
   expect(mapContacts).toHaveBeenCalledOnce();
+  expect(applyRules).toHaveBeenCalledOnce();
 });
 
 it("fails the step when the pull fails, so Inngest retries it, after the rest", async () => {
@@ -49,5 +57,5 @@ it("fails the step when the pull fails, so Inngest retries it, after the rest", 
   syncTickets.mockRejectedValue(new Error("unauthorized"));
 
   expect((await run()).error).toMatchObject({ message: "unauthorized" });
-  expect(mapContacts).toHaveBeenCalled();
+  expect(applyRules).toHaveBeenCalled();
 });

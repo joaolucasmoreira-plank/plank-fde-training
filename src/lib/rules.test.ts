@@ -1,0 +1,165 @@
+import { describe, expect, it } from "vitest";
+
+import file from "../../content/rules.json";
+
+import { cleanContact, parseRules, reviewReasons, teamOf } from "./rules";
+
+const [phone, company, label, finance, , , invoice] = file;
+
+describe("parseRules", () => {
+  it("reads the file", () => {
+    expect(parseRules(file)).toEqual(file);
+  });
+
+  it.each([
+    [
+      "a repeated id",
+      [phone, { ...label, id: "phone-format" }],
+      '1.id: The rule "phone-format" is named twice',
+    ],
+    [
+      "a team that isn't in the customer's file",
+      [{ ...finance, to: "legal" }],
+      '0.to: There is no team "legal"',
+    ],
+    [
+      "an unknown field",
+      [{ ...phone, field: "fax" }],
+      '0.field: Invalid input: expected "phone"',
+    ],
+    [
+      "an unknown condition",
+      [{ ...invoice, when: { under: 5000 } }],
+      '0.when: Unrecognized key: "under"',
+    ],
+    [
+      "an unknown action",
+      [{ ...phone, do: "delete" }],
+      "0.do: There is no such action",
+    ],
+    [
+      "a word that could never match",
+      [{ ...finance, when: { titleHas: ["Credit note"] } }],
+      "0.when.titleHas.0: Use one lowercase word",
+    ],
+    ["no list", {}, "the file: "],
+  ])("refuses %s", (_, contents, problem) => {
+    expect(() => parseRules(contents)).toThrow("content/rules.json is wrong.");
+    expect(() => parseRules(contents)).toThrow(problem);
+  });
+});
+
+describe("cleanContact", () => {
+  const nobody = { company: null, email: null, phone: null };
+
+  it.each([
+    ["+1 209 555 0147", "+12095550147"],
+    ["(209) 555-0147", "+12095550147"],
+    ["209.555.0147", "+12095550147"],
+    ["2095550147", "+12095550147"],
+    ["+351 278 555 0143", "+3512785550143"],
+    ["+44 (0)20 7946 0958", "+442079460958"],
+  ])("writes %s as %s, and says so", (before, after) => {
+    expect(cleanContact({ ...nobody, phone: before })).toEqual({
+      company: null,
+      phone: after,
+      changes: [{ rule: phone.id, field: "phone", before, after }],
+    });
+  });
+
+  it.each([
+    "555 0142",
+    "+1 555 0142",
+    "41 5550-0147",
+    "(19) 5555-0142",
+    "600 555 014",
+    "209 5550147",
+    "209555 0147",
+    "209) 555 0147",
+    "+351 278 555 014/015",
+    "+12095550147",
+  ])("leaves %s as written", (phone) => {
+    expect(cleanContact({ ...nobody, phone })).toEqual({
+      company: null,
+      phone,
+      changes: [],
+    });
+  });
+
+  it.each([
+    ["ana@brightline-retail.example", "Brightline Retail"],
+    ["ana@acme.example", "Acme"],
+    ["ana@gmail.com", null],
+    ["ana@hotmail.fr", null],
+    ["ana@acme.co.uk", null],
+    ["ana@xn--blbr-roah.example", null],
+    ["ana@blåbær.example", null],
+  ])("names the company of %s: %s", (email, name) => {
+    const clean = cleanContact({ ...nobody, email });
+    expect(clean.company).toBe(name);
+    expect(clean.changes).toEqual(
+      name
+        ? [{ rule: company.id, field: "company", before: null, after: name }]
+        : [],
+    );
+  });
+
+  it("keeps the company a document gave", () => {
+    expect(
+      cleanContact({ ...nobody, company: "Bright", email: "a@acme.example" }),
+    ).toMatchObject({ company: "Bright", changes: [] });
+  });
+
+  it("starts again from the values before its earlier changes", () => {
+    const contact = {
+      company: null,
+      email: "a@acme.example",
+      phone: "209 555 0147",
+    };
+    const once = cleanContact(contact);
+
+    expect(cleanContact({ ...contact, ...once }, once.changes)).toEqual(once);
+  });
+});
+
+describe("teamOf", () => {
+  const team = (title: string, labels: string[] = []) =>
+    teamOf({ title, labels }).team;
+
+  it.each([
+    ["Supplier INVOICE charged twice", "finance"],
+    ["Customer can't use the label printer", "support"],
+    ["Label printer jams", "operations"],
+    ["Invoice-12 is late", "finance"],
+    ["Invoicing is slow", null],
+    ["New starter needs warehouse system access", null],
+  ])(
+    "sends %j to %s, by the first rule with a whole word of it",
+    (title, to) => {
+      expect(team(title)).toBe(to);
+    },
+  );
+
+  it("takes a label that is a team's name before the title", () => {
+    expect(team("Label printer jams", ["urgent", "IT"])).toBe("it");
+    expect(team("Label printer jams", ["finance-2027"])).toBe("operations");
+  });
+
+  it("records the rule and the team", () => {
+    expect(teamOf({ title: "Refund", labels: [] }).changes).toEqual([
+      { rule: "team-finance", field: "team", before: null, after: "finance" },
+    ]);
+  });
+});
+
+describe("reviewReasons", () => {
+  const of = (total: number | null, kind = "invoice") =>
+    reviewReasons({ kind, data: { total, currency: "BRL" } });
+
+  it("flags an invoice over 5,000, in any currency, with the reason", () => {
+    expect(of(5000.01)).toEqual({ total: invoice.reason });
+    expect(of(5000)).toEqual({});
+    expect(of(null)).toEqual({});
+    expect(of(9000, "letter")).toEqual({});
+  });
+});

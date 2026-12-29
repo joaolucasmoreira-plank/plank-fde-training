@@ -75,15 +75,16 @@ describe("Tickets", () => {
   it("lists the tickets, and when they were last pulled", async () => {
     await query(
       `insert into shared_tickets
-         (id, source, title, body, state, assignee, labels, link, updated_at, team)
+         (id, source, title, body, state, assignee, labels, link, updated_at, team, changes)
        values
        ('github#2', 'github', 'Boxes short', '', 'closed', 'ana',
          '["finance", "urgent"]', 'https://github.com/acme/tickets/issues/2',
-         '2026-12-28T13:13:17Z', null),
+         '2026-12-28T13:13:17Z', 'finance',
+         '[{"rule": "team-from-label", "field": "team", "before": null, "after": "finance"}]'),
        ('github#1', 'github', 'Printer', '', 'open', null, '[]',
-         'https://github.com/acme/tickets/issues/1', '2026-12-27T09:05:00Z', null),
+         'https://github.com/acme/tickets/issues/1', '2026-12-27T09:05:00Z', null, '[]'),
        ('workbot#1', 'workbot', 'A request', '', 'open', null, '[]',
-         '/requests/1', '2026-12-28T14:00:00Z', 'finance')`,
+         '/requests/1', '2026-12-28T14:00:00Z', 'finance', '[]')`,
     );
     await query(
       "insert into syncs values ('acme/tickets', '2026-12-28T13:17:52Z')",
@@ -94,14 +95,30 @@ describe("Tickets", () => {
 
     expect(page).toContain("Last pulled 13:17:52 UTC");
     expect(page).toContain(
-      "#2 Boxes short — closed ana finance, urgent 13:13 UTC",
+      "#2 Boxes short finance closed ana finance, urgent team-from-label 13:13 UTC",
     );
-    expect(page).toContain("#1 Printer — open — — 27 Dec, 09:05 UTC");
-    expect(page).toContain("request A request finance open — — 14:00 UTC");
+    expect(page).toContain("#1 Printer — open — — — 27 Dec, 09:05 UTC");
+    expect(page).toContain("request A request finance open — — — 14:00 UTC");
     expect(page).toContain("3 tickets");
     expect(markup).toContain('href="/requests/1"');
     expect(page.indexOf("#2")).toBeLessThan(page.indexOf("#1"));
     expect(markup).toContain('href="https://github.com/acme/tickets/issues/2"');
+  });
+
+  it("lists the contacts by name, and where each was seen", async () => {
+    await query(
+      `insert into contacts (id, source, name, company, email, phone, original, changes) values
+         ('github#rui', 'github', 'rui', null, null, null, '{"login": "rui"}', '[]'),
+         ('document#a@acme.example', 'document', 'Ana', 'Acme', 'a@acme.example',
+           '+12095550147', '{"kind": "email"}', '[{"field": "company"}]')`,
+    );
+
+    const page = text(await render());
+
+    expect(page).toContain("Name Company Email Phone Seen in");
+    expect(page).toContain(
+      "Ana Acme (a guess) a@acme.example +12095550147 An email rui — — — GitHub",
+    );
   });
 
   it("shows the median lags and what the reconciliation found", async () => {

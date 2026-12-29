@@ -44,4 +44,21 @@ describe("RequestDocuments", () => {
     expect(markup).toContain("Chairs arrived broken");
     expect(markup).toMatch(/Subject<span[^>]*>Check<\/span>/);
   });
+
+  it("says why a large invoice's total needs a check", () => {
+    const large = {
+      ...document,
+      kind: "invoice",
+      data: { total: 9000 },
+      review: ["total"],
+    } as unknown as StoredDocument;
+
+    const markup = renderToStaticMarkup(
+      <RequestDocuments documents={[large]} />,
+    );
+
+    expect(markup).toContain(
+      "Over 5,000, so the finance lead should check it.</p>",
+    );
+  });
 });

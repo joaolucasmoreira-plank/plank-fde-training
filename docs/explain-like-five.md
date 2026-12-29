@@ -43,6 +43,14 @@ Each ticket gets a short name, such as `REQ-88`, written in its last line. Ask a
 
 **Give tickets and contacts one shape (one form for every visitor).** WorkBot meets the same kinds of things in different places: a problem can be a ticket on GitHub or a request filed in WorkBot, and a person can turn up in a ticket, an invoice, an email or a letter. Now every ticket is written on the same form, and so is every person or company, with their name, company, email and phone when WorkBot knows them. In `pnpm chat`, the chat that runs in a terminal window, one search finds both kinds of ticket, and you can also ask who someone is or how to reach them. WorkBot only treats two documents as coming from the same person when the email address matches, since two people can share a name. Nobody checks what a document says about its sender, so check a phone number with the company before you pay. There's no page for contacts yet, the chat on the website can't search them, and they stay even after the request they came from is deleted.
 
+**Keep the ticket copy fresh, and show how far behind it is (a doorbell, an hourly round and a nightly count).** WorkBot keeps its own copy of the tickets on GitHub, and a copy can go stale. Now it stays fresh in 3 ways:
+
+1. **The doorbell:** when a ticket changes, GitHub tells WorkBot straight away. In our first test, the change arrived in about 2 seconds.
+2. **The hourly round:** every hour, WorkBot asks GitHub what changed, in case the doorbell didn't ring.
+3. **The nightly count:** every night, WorkBot reads every ticket, fixes what it missed and removes the ones that no longer exist.
+
+Admins can see it at `/admin/tickets`: how many tickets and contacts there are, how late changes usually arrive, and what the last day's counts found. Two buttons, Sync now and Reconcile now, run the round and the count right away. The table now lists WorkBot's own requests next to GitHub's tickets, but only the requests show a team for now.
+
 ## The chat
 
 **Have the chat give a document's path as its source (a shelf number, not just a book title).** When WorkBot answers from the company's documents, it's now told to say where each one is, such as `policies/customer-refunds`, and not only what it's called. When no document covers your question, it's told to say so and name a team to ask instead. We gave the old and the new instructions the same 35 test questions, 5 times each: the score went from 0.94 to 0.99 out of 1.

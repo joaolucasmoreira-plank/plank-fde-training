@@ -5,6 +5,7 @@ import { refresh } from "next/cache";
 import { requireAdmin } from "@/lib/auth";
 import { reasonOf } from "@/lib/db";
 import {
+  applyRules,
   mapContacts,
   mapRequests,
   reconcile,
@@ -18,6 +19,7 @@ export async function syncNow(): Promise<{ error?: string }> {
     // First what doesn't need GitHub, so it runs even while GitHub is down.
     await mapRequests();
     await mapContacts();
+    await applyRules();
     await syncTickets();
   });
 }

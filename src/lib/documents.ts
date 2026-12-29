@@ -24,6 +24,7 @@ import {
   type WorkRequest,
 } from "@/lib/requests/model";
 import { columns as requestColumns } from "@/lib/requests/store";
+import { reviewReasons, withReasons } from "@/lib/rules";
 import type { WebOptions } from "@/lib/web";
 
 // Documents filed as requests: WorkBot tells a document's kind, reads it into
@@ -37,7 +38,7 @@ const saved = z.object({
   name: z.string(),
   /** Each top-level field's confidence, from 0 to 1. */
   confidence: z.record(z.string(), z.number()),
-  /** The fields to check: those the model was least sure of. */
+  /** The fields to check: those the model was least sure of, and those a rule flags. */
   review: z.array(z.string()),
   /** When WorkBot read it, as an ISO string in UTC. */
   createdAt: z.string(),
@@ -375,6 +376,6 @@ export async function ingest(
     ...record,
     name,
     confidence: read.confidence,
-    review: read.review,
+    review: withReasons(read.review, reviewReasons(record)),
   });
 }

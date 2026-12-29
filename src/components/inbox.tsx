@@ -25,17 +25,24 @@ import { listInbox, type InboxItem } from "@/lib/inbox";
 import { uploadDocuments } from "@/lib/inbox-actions";
 import type { InboxStatus } from "@/lib/inbox-options";
 import { latestNotifications } from "@/lib/notify";
+import { reviewReasons } from "@/lib/rules";
 import { maxInboxFiles } from "@/lib/upload";
 
 /** The fields to check, each with the value WorkBot read, so a reviewer can judge it. */
 function ToCheck({ item }: { item: InboxItem }) {
   if (!item.review?.length) return "—";
+  const reasons = reviewReasons(item);
   return (
     <ul className="space-y-0.5">
       {item.review.map((field) => (
         <li key={field} className="break-words">
           <span className="text-muted-foreground">{labelOf(field)}:</span>{" "}
           {inline(item.data?.[field])}
+          {reasons[field] && (
+            <span className="block text-muted-foreground">
+              {reasons[field]}
+            </span>
+          )}
         </li>
       ))}
     </ul>
@@ -103,7 +110,8 @@ export async function Inbox() {
       <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
         <p className="text-muted-foreground">
           Upload invoices, emails, letters or job postings. WorkBot reads each
-          one and files it, or asks for a review when it isn&apos;t sure.
+          one and files it, or asks for a review when it isn&apos;t sure or an
+          invoice is large.
         </p>
         <FileUpload
           action={uploadDocuments}

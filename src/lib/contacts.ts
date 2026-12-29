@@ -3,6 +3,7 @@ import "server-only";
 import { z } from "zod";
 
 import { likePatterns, query } from "./db.ts";
+import { kinds } from "./document-model.ts";
 
 // The people and companies WorkBot meets, in the `contacts` table: those on
 // GitHub's tickets (src/lib/tickets.ts) and those documents name
@@ -15,27 +16,68 @@ const Contact = z.object({
   source: z.enum(["github", "document"]),
   name: z.string().nullable(),
   company: z.string().nullable(),
+  /** Whether a rule guessed the company, from the email's domain. */
+  companyGuessed: z.boolean(),
   email: z.string().nullable(),
   phone: z.string().nullable(),
 });
 export type Contact = z.infer<typeof Contact>;
 
+const columns = `id, source, name, company, email, phone,
+  changes @> '[{"field": "company"}]' as "companyGuessed"`;
+
+/** A phone typed in a search, with what people put between its digits. */
+const typedPhone = /(?<![\p{L}\d])[+(]*\d[\d\s().\/–-]{5,}\d(?![\p{L}\d])/u;
+
 /**
  * The first 20 contacts, by name, that have every one of the words in their
- * name, company, email or phone, whatever the letter case. No words find
- * nothing.
+ * name, company, email or phone, whatever the letter case. A phone matches by
+ * its digits, however it's typed. No words find nothing.
  */
 export async function findContacts(words: string): Promise<Contact[]> {
-  const patterns = likePatterns(words);
-  if (patterns.length === 0) return [];
+  const typed = typedPhone.exec(words)?.[0] ?? "";
+  // As the rules write it: without the 0 you dial at home, in +44 (0)20.
+  const digits = typed.replace("(0)", "").replace(/\D/g, "");
+  // Fewer digits are searched as a word: too many phones would have them.
+  const phone = digits.length >= 7 ? typed : null;
+  const others = phone
+    ? words
+        .replace(phone, " ")
+        // What is left of the marks around it, such as a closing bracket.
+        .replace(/(?<!\S)[^\p{L}\p{N}\s]+(?!\S)/gu, " ")
+    : words;
+  const patterns = likePatterns(others);
+  if (patterns.length === 0 && !phone) return [];
   const rows = await query(
-    `select id, source, name, company, email, phone from contacts
+    `select ${columns} from contacts
      where not exists (
        select from jsonb_array_elements_text($1::text::jsonb) as pattern
        where concat_ws(' ', name, company, email, phone) not ilike pattern
      )
+     and (
+       $2::text is null
+       or regexp_replace(phone, '\\D', '', 'g') like '%' || $3::text || '%'
+       -- A company's name can hold a number too.
+       or concat_ws(' ', name, company, email, phone) like '%' || $2::text || '%'
+     )
      order by coalesce(name, company, email), id limit 20`,
-    [JSON.stringify(patterns)],
+    [JSON.stringify(patterns), phone, digits],
   );
   return z.array(Contact).parse(rows);
+}
+
+const ListedContact = Contact.extend({
+  /** Where WorkBot first met them: on GitHub, or in a kind of document. */
+  seen: z.enum(["github", ...kinds]),
+});
+
+/** The first 100 contacts, by name. */
+export async function listContacts(): Promise<z.infer<typeof ListedContact>[]> {
+  const rows = await query(
+    `select ${columns},
+       case source when 'github' then source else original->>'kind' end as seen
+     from contacts
+     order by lower(coalesce(name, company, email)), id limit 100`,
+  );
+  return z.array(ListedContact).parse(rows);
 }
