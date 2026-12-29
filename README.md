@@ -130,6 +130,9 @@ In Postgres:
 | Who made each model call, by email, and its cost, never what was asked or answered                                                                                                      | `traces`                                         | Not deleted                                                                                                                      |
 | How often each person used a limited feature, by email, and sign-in attempts, by email and IP address                                                                                   | `rate_limits`                                    | Until their next use; sign-in attempts, until the next attempt by anyone once their 10 minutes are over                          |
 
+The logs of how late each ticket arrived and how each page read went (`ticket_log`,
+`page_reads`) hold no names, emails or links, and aren't deleted.
+
 Outside Postgres:
 
 - **Inngest** keeps each run's data for its own retention period, which includes
@@ -153,7 +156,10 @@ together: what runs, where the state is, which model does what, and why.
 [`docs/integrations.md`](docs/integrations.md) has the route to each of the customer's
 systems, what the ticketing ones cost, and the ticket flow. Only GitHub's is built: WorkBot copies
 its tickets as they change, and the terminal chat finds, files and comments on them.
-Tickets and WorkBot's requests share one shape, and so do the contacts found in both.
+
+[`docs/data-layer.md`](docs/data-layer.md) has what happens to that data here: the one
+shape tickets and requests share, how the copies stay fresh and how old each can be, the
+rules that clean them, what we measured, and what isn't built.
 
 [`docs/agentic-development.md`](docs/agentic-development.md) explains how we
 build it with Claude Code, Codex and OpenCode, from a brief to a merged pull

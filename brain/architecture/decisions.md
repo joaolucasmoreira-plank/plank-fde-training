@@ -191,7 +191,7 @@ Reversed by D16, Day 24.
 - **Privacy:** Contacts outlive the request and document they came from, so each keeps only what the document says about the person. Nothing deletes them yet.
 - **Principles:** It fails none of [the 7](principles.md).
 - **To reverse:** Medium: drop the trigger, the 2 tables and `documents.contact_saved` by hand, since the schema never drops one, and read GitHub again into `tickets`.
-- **Code:** [`src/lib/schema.ts`](../../src/lib/schema.ts), [`src/lib/tickets.ts`](../../src/lib/tickets.ts), [`src/lib/document-contacts.ts`](../../src/lib/document-contacts.ts), [`src/lib/contacts.ts`](../../src/lib/contacts.ts). [`docs/integrations.md`](../../docs/integrations.md#one-shape) has the shape.
+- **Code:** [`src/lib/schema.ts`](../../src/lib/schema.ts), [`src/lib/tickets.ts`](../../src/lib/tickets.ts), [`src/lib/document-contacts.ts`](../../src/lib/document-contacts.ts), [`src/lib/contacts.ts`](../../src/lib/contacts.ts). [`docs/data-layer.md`](../../docs/data-layer.md#one-shape) has the shape.
 
 ## D22. Rules clean what has a right answer
 
@@ -202,7 +202,7 @@ Reversed by D16, Day 24.
 - **How an edited rule reaches old rows:** The hourly sync applies the rules to every saved ticket and contact again, starting from the value before each change.
 - **Principles:** It fails none of [the 7](principles.md). For 6, configuration, a new customer now edits 2 files, not 1, since the rules name its teams.
 - **To reverse:** Easy: empty the file, and the next sync puts every contact's phone and company back and takes the teams away. Invoices already flagged stay flagged.
-- **Code:** [`content/rules.json`](../../content/rules.json), [`src/lib/rules.ts`](../../src/lib/rules.ts), [`src/lib/tickets.ts`](../../src/lib/tickets.ts), [`src/lib/document-contacts.ts`](../../src/lib/document-contacts.ts). [`docs/integrations.md`](../../docs/integrations.md#the-rules) says how to add one.
+- **Code:** [`content/rules.json`](../../content/rules.json), [`src/lib/rules.ts`](../../src/lib/rules.ts), [`src/lib/tickets.ts`](../../src/lib/tickets.ts), [`src/lib/document-contacts.ts`](../../src/lib/document-contacts.ts). [`docs/data-layer.md`](../../docs/data-layer.md#the-rules) says how to add one.
 
 ## D23. Web pages are kept per person, for a day
 
@@ -213,7 +213,7 @@ Reversed by D16, Day 24.
 - **Why the date comes with the page:** `read_url`'s answer carries it and its description asks the model to say it, so both chats and investigations say it with no change to a prompt.
 - **Principles:** It fails none of [the 7](principles.md): it adds 2 tables, and no service or package.
 - **To reverse:** Easy: have `read_url` call `readPage` again, and drop the 2 tables by hand.
-- **Code:** [`src/lib/page-cache.ts`](../../src/lib/page-cache.ts), [`src/lib/tools.ts`](../../src/lib/tools.ts), [`src/inngest/watch.ts`](../../src/inngest/watch.ts). [`docs/integrations.md`](../../docs/integrations.md#the-web-pages-we-keep) has the ages and what is stored.
+- **Code:** [`src/lib/page-cache.ts`](../../src/lib/page-cache.ts), [`src/lib/tools.ts`](../../src/lib/tools.ts), [`src/inngest/watch.ts`](../../src/inngest/watch.ts). [`docs/data-layer.md`](../../docs/data-layer.md#the-web-pages-we-keep) has the ages and what is stored.
 
 ## D24. Roles are in our own table
 
@@ -225,3 +225,15 @@ Reversed by D16, Day 24.
 - **Principles:** It fails none of [the 7](principles.md): it adds 1 table, and another role needs no code.
 - **To reverse:** Easy: remove `reviewer` from the rule, and every admin reviews again. Then remove the card, and drop the table by hand.
 - **Code:** [`src/lib/roles.ts`](../../src/lib/roles.ts), [`src/lib/role-actions.ts`](../../src/lib/role-actions.ts), [`src/components/roles-card.tsx`](../../src/components/roles-card.tsx), [`src/lib/rules.ts`](../../src/lib/rules.ts). [`docs/architecture.md`](../../docs/architecture.md#roles) says how to add one.
+
+## D25. Copies are refreshed 3 ways, and cleaned before a model reads them
+
+- **Day:** 28
+- **Decision:** Data from another system is copied into Postgres, in [the shared shape](#d21-tickets-share-one-shape-and-so-do-contacts). A webhook brings each change, an hourly pull what the webhook missed, and a nightly reconciliation what both did. [Rules](#d22-rules-clean-what-has-a-right-answer) clean a row as it's saved, before a model can read it. What reads a copy says how old it is.
+- **Why copies:** Searching stays quick and works while the other system is down. The price: an answer can be out of date, so its age comes with it.
+- **Why clean before the model:** A model that cleans as it reads does it again on every read, for money, and can answer differently each time. Cleaned once, every page, tool and prompt gets the same value, and `changes` says why.
+- **Cost:** 930 lines of code, without tests, blank lines or comments, in the 5 modules below. No new service. [About 840 calls a month](../../docs/integrations.md#what-each-route-costs) to GitHub's server, and no model call.
+- **What we accept:** Nobody is told when a copy stops being refreshed, and contacts are never deleted. [The gaps](../../docs/data-layer.md#what-isnt-built) say what each waits for.
+- **Principles:** It fails none of [the 7](principles.md). It passes 2, with everything in Postgres, 6, with the rules and the repository in configuration, and 7, since Inngest already ran the jobs.
+- **To reverse:** Each part alone. Delete the webhook, and the pull carries on. Empty `content/rules.json`, and the next sync undoes the rules. Unset the token and the webhook's secret, and nothing is refreshed. Reading GitHub live instead is medium: `find_ticket` and `/admin/tickets` would need its search, and requests a place of their own in both.
+- **Code:** [`src/lib/tickets.ts`](../../src/lib/tickets.ts), [`src/lib/rules.ts`](../../src/lib/rules.ts), [`src/lib/page-cache.ts`](../../src/lib/page-cache.ts), [`src/lib/contacts.ts`](../../src/lib/contacts.ts), [`src/lib/document-contacts.ts`](../../src/lib/document-contacts.ts). [`docs/data-layer.md`](../../docs/data-layer.md) has the paths, the rules, the measurements and the gaps.

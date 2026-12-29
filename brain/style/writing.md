@@ -7,7 +7,7 @@ How we write for people: screens, documents, tickets, pull requests and these no
 - Use short sentences and plain words. Say "use", not "leverage".
 - Speak to the reader as "you", and of the company as "we".
 - Give the number, the limit or the date. "Within 30 days" helps; "in a timely manner" doesn't.
-- Use one name for one thing throughout. A request is never also a ticket or a case, except where both share [one shape](../../docs/integrations.md#one-shape), as in `find_ticket`.
+- Use one name for one thing throughout. A request is never also a ticket or a case, except where both share [one shape](../../docs/data-layer.md#one-shape), as in `find_ticket`.
 - Use sentence case in headings and buttons.
 - Put what matters most first, then the limits and exceptions.
 
