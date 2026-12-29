@@ -7,6 +7,7 @@ import { query } from "@/lib/db";
 import { receive, updateItem } from "@/lib/inbox";
 import { notify } from "@/lib/notify";
 import { createRequest } from "@/lib/requests/store";
+import { giveRole } from "@/lib/roles";
 
 vi.mock("next/server", () => ({ connection: vi.fn(async () => {}) }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
@@ -29,6 +30,16 @@ const requireAdmin = vi.hoisted(() =>
 );
 vi.mock("@/lib/auth", () => ({ requireAdmin }));
 
+vi.mock("@/lib/config", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/config")>();
+  return {
+    config: {
+      ...actual.config,
+      adminEmails: ["ada@example.com", "grace@example.com"],
+    },
+  };
+});
+
 const render = async () => renderToStaticMarkup(await Inbox());
 
 async function item(name: string, change: Parameters<typeof updateItem>[1]) {
@@ -50,7 +61,7 @@ const row = (markup: string, name: string) =>
     ?.split("</tr>")[0];
 
 beforeEach(async () => {
-  await query("truncate requests, inbox, notifications cascade");
+  await query("truncate requests, inbox, notifications, roles cascade");
 });
 
 describe("Inbox", () => {
@@ -149,6 +160,31 @@ describe("Inbox", () => {
     expect(stored).not.toContain("Approve");
     expect(row(markup, "recipe.pdf")).toContain("Rejected");
     expect(markup.match(/>Approve</g)).toHaveLength(1);
+  });
+
+  it("shows a large invoice's buttons only to a finance lead", async () => {
+    for (const [name, total] of [
+      ["large.pdf", 9000],
+      ["small.pdf", 100],
+    ] as const) {
+      await item(name, {
+        status: "awaiting_review",
+        kind: "invoice",
+        data: { total },
+        review: ["total"],
+      });
+    }
+    await giveRole("grace@example.com", "finance-lead", "ada@example.com");
+
+    const other = await render();
+    expect(row(other, "large.pdf")).toContain("Waiting for the finance lead");
+    expect(row(other, "large.pdf")).not.toContain(">Approve<");
+    expect(row(other, "small.pdf")).toContain(">Approve<");
+
+    await giveRole("ada@example.com", "finance-lead", "ada@example.com");
+    const lead = row(await render(), "large.pdf");
+    expect(lead).toContain(">Approve<");
+    expect(lead).not.toContain("Waiting for");
   });
 
   describe("times", () => {

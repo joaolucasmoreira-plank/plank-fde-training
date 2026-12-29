@@ -68,6 +68,11 @@ describe("parseCustomer", () => {
       { ticketRepository: "workbot-tickets" },
       "ticketRepository: Use <owner>/<repository>",
     ],
+    [
+      "a role named twice",
+      { roles: [...file.roles, ...file.roles] },
+      'roles.1.id: The role "finance-lead" is named twice',
+    ],
     ["a key it doesn't know", { teem: "it" }, "teem"],
   ])("refuses %s", (_, change, problem) => {
     expect(() => parseCustomer({ ...file, ...change })).toThrow(

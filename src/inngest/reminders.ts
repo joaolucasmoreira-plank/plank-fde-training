@@ -1,9 +1,9 @@
 import { cron } from "inngest";
 
-import { config } from "@/lib/config";
 import { getItem, waitingSince } from "@/lib/inbox";
 import { notify } from "@/lib/notify";
 import { getRequest, openSince } from "@/lib/requests/store";
+import { heldRoles, reviewersOf } from "@/lib/roles";
 
 import { inngest } from "./client";
 import { remindersRequested } from "./events";
@@ -12,7 +12,7 @@ const day = 24 * 60 * 60 * 1000;
 
 /**
  * The morning reminders, every day at 09:00 UTC and whenever an admin asks:
- * a nudge to the admins for each review that has waited more than a day,
+ * a nudge to the reviewers for each review that has waited more than a day,
  * and a check-in with the team on each open request older than a week that
  * wasn't asked about in the 6 days before. Each message's key holds the day the
  * run found it, so however often it runs, an item gets at most one a day and a
@@ -39,18 +39,18 @@ export const reminders = inngest.createFunction(
     for (const item of waiting.items) {
       const sent = await step.run(`remind-${item.id}`, async () => {
         // A decision may have come since find-waiting saved its list.
-        if ((await getItem(item.id))?.status !== "awaiting_review") {
-          return false;
-        }
-        for (const admin of config.adminEmails) {
+        const current = await getItem(item.id);
+        if (current?.status !== "awaiting_review") return false;
+        const { emails } = reviewersOf(current, await heldRoles());
+        for (const reviewer of emails) {
           await notify(
-            admin,
+            reviewer,
             `"${item.name}" has waited more than a day for a review.`,
             "/admin/inbox",
-            `${item.id}:remind:${waiting.today}:${admin}`,
+            `${item.id}:remind:${waiting.today}:${reviewer}`,
           );
         }
-        return config.adminEmails.length > 0;
+        return emails.length > 0;
       });
       if (sent) reminded++;
     }

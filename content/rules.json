@@ -168,6 +168,7 @@
       "over": 5000
     },
     "do": "review",
+    "reviewer": "finance-lead",
     "reason": "Over 5,000, so the finance lead should check it."
   }
 ]

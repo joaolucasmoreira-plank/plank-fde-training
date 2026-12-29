@@ -1,6 +1,7 @@
 -- The role the database MCP server (mcp/database.ts) logs in as: it can read
--- every table in the public schema except memories, memory_resets and
--- page_copies, and change nothing. Run it as the database's owner, on the database the server will read:
+-- every table in the public schema except memories, memory_resets,
+-- page_copies and roles, and change nothing. Run it as the database's owner, on
+-- the database the server will read:
 --
 --   psql -d workbot -f mcp/database-role.sql
 --
@@ -10,7 +11,7 @@
 --
 -- It's safe to run again. It runs as one transaction, so the grant on every
 -- table and the revokes below take effect together: those
--- 3 tables are never readable, even halfway through.
+-- 4 tables are never readable, even halfway through.
 
 begin;
 
@@ -38,8 +39,8 @@ alter default privileges in schema public
   grant select on tables to workbot_readonly;
 
 -- Except what people tell WorkBot about themselves, when they asked it to
--- forget, and the web pages they had it read. The app revokes these too when it creates the tables
--- (src/lib/schema.ts), since the default above grants them.
+-- forget, the web pages they had it read, and who holds each role. The app
+-- revokes these too when it creates the tables (src/lib/schema.ts), since the default above grants them.
 do $$
 begin
   if to_regclass('public.memories') is not null then
@@ -50,6 +51,9 @@ begin
   end if;
   if to_regclass('public.page_copies') is not null then
     revoke all on page_copies from workbot_readonly;
+  end if;
+  if to_regclass('public.roles') is not null then
+    revoke all on roles from workbot_readonly;
   end if;
 end
 $$;

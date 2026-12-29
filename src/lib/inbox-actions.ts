@@ -12,6 +12,7 @@ import {
 import { requireAdmin } from "@/lib/auth";
 import { mediaTypes, type MediaType } from "@/lib/extract";
 import { discard, getItem, receive, type InboxItem } from "@/lib/inbox";
+import { heldRoles, reviewersOf } from "@/lib/roles";
 import { maxInboxFiles, maxUploadBytes, type UploadState } from "@/lib/upload";
 
 // The inbox page's actions (/admin/inbox). Each checks for an admin before it
@@ -104,13 +105,14 @@ const decision = z.object({
 /**
  * Answers a run that waits for a review, with the reviewer's decision and no
  * corrections. The id and the decision come from the browser, so they're
- * checked, and the item must be waiting for one.
+ * checked, the item must be waiting for one, and the admin must be one of its
+ * reviewers.
  */
 export async function reviewDocument(
   _previous: UploadState,
   formData: FormData,
 ): Promise<UploadState> {
-  await requireAdmin(page);
+  const { email } = await requireAdmin(page);
 
   const parsed = decision.safeParse({
     id: formData.get("id"),
@@ -120,6 +122,10 @@ export async function reviewDocument(
   const item = await getItem(parsed.data.id);
   if (item?.status !== "awaiting_review") {
     return { error: "This document isn't waiting for a review." };
+  }
+  const { emails, role } = reviewersOf(item, await heldRoles());
+  if (!emails.includes(email)) {
+    return { error: `Only the ${role} can decide on this document.` };
   }
 
   try {

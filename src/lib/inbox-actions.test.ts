@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { query } from "@/lib/db";
 import { discard, listInbox, receive, updateItem } from "@/lib/inbox";
+import { giveRole } from "@/lib/roles";
 import { maxUploadBytes } from "@/lib/upload";
 
 import { reviewDocument, runReminders, uploadDocuments } from "./inbox-actions";
@@ -33,6 +34,16 @@ const requireAdmin = vi.hoisted(() =>
 );
 vi.mock("@/lib/auth", () => ({ requireAdmin }));
 
+vi.mock("@/lib/config", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/config")>();
+  return {
+    config: {
+      ...actual.config,
+      adminEmails: ["ada@example.com", "grace@example.com"],
+    },
+  };
+});
+
 /** What requireAdmin does for a signed-in person who isn't an admin. */
 const notAnAdmin = () =>
   requireAdmin.mockImplementationOnce(async () => {
@@ -40,7 +51,7 @@ const notAnAdmin = () =>
   });
 
 beforeEach(async () => {
-  await query("truncate inbox");
+  await query("truncate inbox, roles");
   send.mockClear();
   refresh.mockClear();
   requireAdmin.mockClear();
@@ -239,6 +250,31 @@ describe("reviewDocument", () => {
       expect(send).not.toHaveBeenCalled();
     },
   );
+
+  it.each(["approve", "reject"])(
+    "takes a decision to %s a large invoice only from a finance lead",
+    async (decision) => {
+      const id = await item("awaiting_review");
+      await updateItem(id, { kind: "invoice", data: { total: 9000 } });
+      await giveRole("grace@example.com", "finance-lead", "ada@example.com");
+
+      expect(await review(id, decision)).toEqual({
+        error: "Only the finance lead can decide on this document.",
+      });
+      expect(send).not.toHaveBeenCalled();
+
+      await giveRole("ada@example.com", "finance-lead", "ada@example.com");
+      expect(await review(id, decision)).toEqual({});
+      expect(send).toHaveBeenCalledOnce();
+    },
+  );
+
+  it("takes any admin's decision on a large invoice while nobody is the finance lead", async () => {
+    const id = await item("awaiting_review");
+    await updateItem(id, { kind: "invoice", data: { total: 9000 } });
+
+    expect(await review(id, "approve")).toEqual({});
+  });
 
   it("needs an admin before it reads or sends anything", async () => {
     const id = await item("awaiting_review");

@@ -2,7 +2,13 @@ import { describe, expect, it } from "vitest";
 
 import file from "../../content/rules.json";
 
-import { cleanContact, parseRules, reviewReasons, teamOf } from "./rules";
+import {
+  cleanContact,
+  parseRules,
+  reviewerRole,
+  reviewReasons,
+  teamOf,
+} from "./rules";
 
 const [phone, company, label, finance, , , invoice] = file;
 
@@ -41,6 +47,11 @@ describe("parseRules", () => {
       "a word that could never match",
       [{ ...finance, when: { titleHas: ["Credit note"] } }],
       "0.when.titleHas.0: Use one lowercase word",
+    ],
+    [
+      "a reviewer that isn't a role in the customer's file",
+      [{ ...invoice, reviewer: "ceo" }],
+      '0.reviewer: There is no role "ceo"',
     ],
     ["no list", {}, "the file: "],
   ])("refuses %s", (_, contents, problem) => {
@@ -163,5 +174,20 @@ describe("reviewReasons", () => {
     expect(of(5000)).toEqual({});
     expect(of(null)).toEqual({});
     expect(of(9000, "letter")).toEqual({});
+  });
+
+  it("takes the reason and the reviewer from the first rule that fits", () => {
+    const { reviewer, ...anyone } = invoice;
+    const two = parseRules([
+      { ...anyone, id: "huge", when: { over: 10_000 }, reason: "Huge." },
+      invoice,
+    ]);
+    const huge = { kind: "invoice", data: { total: 12_000 } };
+    const large = { kind: "invoice", data: { total: 9000 } };
+
+    expect(reviewReasons(huge, two)).toEqual({ total: "Huge." });
+    expect(reviewerRole(huge, two)).toBeUndefined();
+    expect(reviewReasons(large, two)).toEqual({ total: invoice.reason });
+    expect(reviewerRole(large, two)).toBe(reviewer);
   });
 });

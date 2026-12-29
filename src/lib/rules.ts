@@ -65,6 +65,13 @@ const Rule = z.discriminatedUnion(
       field: z.literal("total"),
       when: z.strictObject({ over: z.number().nonnegative() }),
       do: z.literal("review"),
+      /** The role whose holders review it. Without one, any admin does. */
+      reviewer: z
+        .enum(
+          customer.roles.map((role) => role.id),
+          { error: ({ input }) => `There is no role "${input}"` },
+        )
+        .optional(),
       /** Why, as a sentence the reviewer reads. */
       reason: z.string().trim().min(1),
     }),
@@ -213,24 +220,31 @@ export function teamOf({
   return { team: null, changes: [] };
 }
 
-/** Why the rules want a person to check a document, by field. Empty for most. */
-export function reviewReasons({
-  kind,
-  data,
-}: {
-  kind: string | null;
-  data: Record<string, unknown> | null;
-}): Record<string, string> {
-  const reasons: Record<string, string> = {};
-  for (const rule of rules) {
+type Document = { kind: string | null; data: Record<string, unknown> | null };
+
+/** The first rule that wants a person to check a document, which decides both why and who. */
+function reviewRule({ kind, data }: Document, from: Rules) {
+  for (const rule of from) {
     if (rule.on !== kind || rule.do !== "review") continue;
     const value = data?.[rule.field];
-    if (typeof value === "number" && value > rule.when.over) {
-      reasons[rule.field] = rule.reason;
-    }
+    if (typeof value === "number" && value > rule.when.over) return rule;
   }
-  return reasons;
 }
+
+/** Why the rules want a person to check a document, by field. Empty for most. */
+export function reviewReasons(
+  document: Document,
+  from = rules,
+): Record<string, string> {
+  const rule = reviewRule(document, from);
+  return rule ? { [rule.field]: rule.reason } : {};
+}
+
+/** The role whose holders review a document, if the rule that flags it names one. */
+export const reviewerRole = (
+  document: Document,
+  from = rules,
+): string | undefined => reviewRule(document, from)?.reviewer;
 
 /** The fields to check: those the model was unsure of, and those the rules flag. */
 export const withReasons = (
