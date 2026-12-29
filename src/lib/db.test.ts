@@ -1,3 +1,5 @@
+import { PGlite } from "@electric-sql/pglite";
+import { vector } from "@electric-sql/pglite-pgvector";
 import { describe, expect, it, vi } from "vitest";
 
 import { databaseReachable, databaseUnavailable, query, reasonOf } from "./db";
@@ -68,6 +70,62 @@ describe("query", () => {
 
     await insert();
     await query("truncate requests cascade");
+  });
+
+  it("moves an older database's tickets and gives its documents' contacts, once", async () => {
+    const cache = globalThis as { workbotDatabase?: unknown };
+    const shared = cache.workbotDatabase;
+    const older = await PGlite.create("memory://", { extensions: { vector } });
+    const create = vi.spyOn(PGlite, "create").mockResolvedValue(older as never);
+    const open = async () => {
+      cache.workbotDatabase = undefined;
+      return [
+        await query("select xmin::text, id, source from shared_tickets"),
+        await query("select xmin::text, id, company from contacts"),
+      ];
+    };
+    try {
+      await open();
+      await query(
+        `with request as (
+           insert into requests (title, details, team, priority)
+           values ('Pay it', 'An invoice.', 'finance', 'normal') returning id
+         )
+         insert into documents (request_id, kind, name, data, confidence, review)
+         select id, 'invoice', 'a.pdf', $1::text::jsonb, '{}', '[]' from request`,
+        [
+          JSON.stringify({
+            vendor: "Acme",
+            number: null,
+            issueDate: null,
+            dueDate: null,
+            currency: null,
+            lines: [],
+            subtotal: null,
+            tax: null,
+            total: null,
+            terms: null,
+          }),
+        ],
+      );
+      await query(
+        `insert into tickets (source, number, title, body, state, labels, link, updated_at)
+         values ('a/b', 1, 'Old', '', 'open', '[]', 'https://github.com/a/b/issues/1', now())`,
+      );
+
+      const first = await open();
+
+      expect(first[0].map(({ source }) => source).sort()).toEqual([
+        "github",
+        "workbot",
+      ]);
+      expect(first[1]).toEqual([expect.objectContaining({ company: "Acme" })]);
+      expect(await open()).toEqual(first);
+    } finally {
+      cache.workbotDatabase = shared;
+      create.mockRestore();
+      await older.close();
+    }
   });
 
   it("keeps one database across module reloads", async () => {

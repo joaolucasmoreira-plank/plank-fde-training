@@ -4,6 +4,7 @@ import { mkdir } from "node:fs/promises";
 import path from "node:path";
 
 import { config } from "./config.ts";
+import { copyContacts } from "./document-contacts.ts";
 import { schema } from "./schema.ts";
 
 /** One row of a result, keyed by column name. */
@@ -61,6 +62,7 @@ async function open(): Promise<Run> {
   const { run, close } = await connect(config.databaseUrl);
   try {
     for (const statement of schema) await run(statement, []);
+    await copyContacts(run);
   } catch (error) {
     // The next query opens a new connection, so don't leave this one open.
     await close().catch(() => {});
@@ -108,6 +110,17 @@ export function stripRefused<T>(value: T): T {
     ) as T;
   }
   return value;
+}
+
+/** Each of the words as a pattern for `ilike` that finds it anywhere in a text. */
+export function likePatterns(words: string): string[] {
+  return (
+    stripRefused(words)
+      .split(/\s+/)
+      .filter(Boolean)
+      // `%`, `_` and `\` mean something to ilike, so they're escaped.
+      .map((word) => `%${word.replace(/[\\%_]/g, "\\$&")}%`)
+  );
 }
 
 /**

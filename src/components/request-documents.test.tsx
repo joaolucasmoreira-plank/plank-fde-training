@@ -13,6 +13,8 @@ const document: StoredDocument = {
   kind: "email",
   data: {
     from: "Dana Reyes",
+    email: null,
+    phone: null,
     to: [],
     subject: "Chairs arrived broken",
     intent: "complaint",

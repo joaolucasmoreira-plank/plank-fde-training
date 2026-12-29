@@ -113,24 +113,27 @@ starts with production's calls, so a preview can repeat production's alerts.
 
 In Postgres:
 
-| Data                                                                                                                    | Tables                                           | Kept                                                                                                    |
-| ----------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------ | ------------------------------------------------------------------------------------------------------- |
-| Accounts: names, emails and sessions                                                                                    | Neon Auth's own                                  | Until deleted in Neon                                                                                   |
-| Requests, with their investigations, recordings' notes and documents' fields, which may name anyone                     | `requests`, `reports`, `recordings`, `documents` | Until the request is deleted                                                                            |
-| Notes the assistant saved                                                                                               | `notes`                                          | Not deleted                                                                                             |
-| What WorkBot remembers about each person, by email                                                                      | `memories`, `memory_resets`                      | Until they forget it at `/settings`; the date they asked stays                                          |
-| Uploaded documents, whole, with the fields read from them and the uploader's email, even after their request is deleted | `inbox`                                          | Not deleted                                                                                             |
-| Messages to people, by email, which may quote a request's title or a file's name                                        | `notifications`                                  | Not deleted                                                                                             |
-| A copy of the customer's tickets, with the assignee's GitHub login, even after they're deleted on GitHub                | `tickets`                                        | Not deleted                                                                                             |
-| Who made each model call, by email, and its cost, never what was asked or answered                                      | `traces`                                         | Not deleted                                                                                             |
-| How often each person used a limited feature, by email, and sign-in attempts, by email and IP address                   | `rate_limits`                                    | Until their next use; sign-in attempts, until the next attempt by anyone once their 10 minutes are over |
+| Data                                                                                                                                                                                    | Tables                                           | Kept                                                                                                    |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------ | ------------------------------------------------------------------------------------------------------- |
+| Accounts: names, emails and sessions                                                                                                                                                    | Neon Auth's own                                  | Until deleted in Neon                                                                                   |
+| Requests, with their investigations, recordings' notes and documents' fields, which may name anyone                                                                                     | `requests`, `reports`, `recordings`, `documents` | Until the request is deleted                                                                            |
+| Notes the assistant saved                                                                                                                                                               | `notes`                                          | Not deleted                                                                                             |
+| What WorkBot remembers about each person, by email                                                                                                                                      | `memories`, `memory_resets`                      | Until they forget it at `/settings`; the date they asked stays                                          |
+| Uploaded documents, whole, with the fields read from them and the uploader's email, even after their request is deleted                                                                 | `inbox`                                          | Not deleted                                                                                             |
+| Messages to people, by email, which may quote a request's title or a file's name                                                                                                        | `notifications`                                  | Not deleted                                                                                             |
+| A copy of the customer's GitHub tickets, with GitHub's own record of each and its people's logins, even after they're deleted on GitHub                                                 | `shared_tickets`                                 | Not deleted                                                                                             |
+| A copy of each request as a ticket, with its original record                                                                                                                            | `shared_tickets`                                 | Until the request is deleted                                                                            |
+| Contacts: names, companies, emails and phones of people on GitHub's tickets and in documents, with what the source said about each, even after the request and its document are deleted | `contacts`                                       | Not deleted                                                                                             |
+| Who made each model call, by email, and its cost, never what was asked or answered                                                                                                      | `traces`                                         | Not deleted                                                                                             |
+| How often each person used a limited feature, by email, and sign-in attempts, by email and IP address                                                                                   | `rate_limits`                                    | Until their next use; sign-in attempts, until the next attempt by anyone once their 10 minutes are over |
 
 Outside Postgres:
 
 - **Inngest** keeps each run's data for its own retention period, which includes
   documents' names and the fields read from them.
 - **Anthropic** gets what the models read: messages, memories, requests,
-  documents and video frames. **Cohere** gets the voice line's recordings, and
+  documents and video frames, and the tickets and contacts the terminal chat
+  finds. **Cohere** gets the voice line's recordings, and
   **Voyage** the knowledge base and what people search it for. An investigation
   may also search and read public sites for what the request says. It reads the
   documents and those sites in one conversation, so a malicious page could try to
@@ -147,6 +150,7 @@ together: what runs, where the state is, which model does what, and why.
 [`docs/integrations.md`](docs/integrations.md) has the route to each of the customer's
 systems, what the ticketing ones cost, and the ticket flow. Only GitHub's is built: WorkBot copies
 its tickets every hour, and the terminal chat finds, files and comments on them.
+Tickets and WorkBot's requests share one shape, and so do the contacts found in both.
 
 [`docs/agentic-development.md`](docs/agentic-development.md) explains how we
 build it with Claude Code, Codex and OpenCode, from a brief to a merged pull

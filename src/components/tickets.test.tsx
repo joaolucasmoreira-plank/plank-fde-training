@@ -25,7 +25,7 @@ const text = (markup: string) =>
 
 beforeEach(async () => {
   vi.useFakeTimers({ now: new Date("2026-12-28T15:00:00Z"), toFake: ["Date"] });
-  await query("truncate tickets, syncs");
+  await query("truncate shared_tickets, syncs");
 });
 afterEach(() => {
   vi.useRealTimers();
@@ -60,12 +60,16 @@ describe("Tickets", () => {
 
   it("lists the tickets, and when they were last pulled", async () => {
     await query(
-      `insert into tickets values
-       ('acme/tickets', 2, 'Boxes short', '', 'closed', 'ana',
+      `insert into shared_tickets
+         (id, source, title, body, state, assignee, labels, link, updated_at)
+       values
+       ('github#2', 'github', 'Boxes short', '', 'closed', 'ana',
          '["finance", "urgent"]', 'https://github.com/acme/tickets/issues/2',
          '2026-12-28T13:13:17Z'),
-       ('acme/tickets', 1, 'Printer', '', 'open', null, '[]',
-         'https://github.com/acme/tickets/issues/1', '2026-12-27T09:05:00Z')`,
+       ('github#1', 'github', 'Printer', '', 'open', null, '[]',
+         'https://github.com/acme/tickets/issues/1', '2026-12-27T09:05:00Z'),
+       ('workbot#1', 'workbot', 'A request', '', 'open', null, '[]',
+         '/requests/1', '2026-12-28T14:00:00Z')`,
     );
     await query(
       "insert into syncs values ('acme/tickets', '2026-12-28T13:17:52Z')",
@@ -79,6 +83,7 @@ describe("Tickets", () => {
       "#2 Boxes short closed ana finance, urgent 13:13:17 UTC",
     );
     expect(page).toContain("#1 Printer open — 27 Dec, 09:05:00 UTC");
+    expect(page).not.toContain("A request");
     expect(page.indexOf("#2")).toBeLessThan(page.indexOf("#1"));
     expect(markup).toContain('href="https://github.com/acme/tickets/issues/2"');
   });

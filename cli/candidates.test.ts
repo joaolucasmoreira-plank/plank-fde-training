@@ -140,6 +140,8 @@ describe("triageCandidates", () => {
 describe("documentCandidates", () => {
   const record = {
     vendor: "Harbor",
+    email: null,
+    phone: null,
     number: "1",
     issueDate: null,
     dueDate: null,

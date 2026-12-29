@@ -6,13 +6,17 @@ import { z } from "zod";
 import { customer } from "@/lib/customer";
 import { query } from "@/lib/db";
 import { type Connection, withConnection } from "@/lib/mcp";
+import { createRequest } from "@/lib/requests/store";
+import { schema } from "@/lib/schema";
 
 import {
   findTickets,
   lastSync,
   listTickets,
   pullTickets,
+  saveTickets,
   syncTickets,
+  ticketOf,
 } from "./tickets";
 
 // A GitHub in memory: an MCP server whose list_issues gives 2 issues a page,
@@ -97,11 +101,12 @@ async function github<T>(fn: (connection: Connection) => Promise<T>) {
 }
 
 const pull = () => github(({ call }) => pullTickets(call, source));
-const numbers = async () =>
-  (await listTickets(source)).map(({ number }) => number);
+const numberOf = ({ id }: { id: string }) => Number(id.split("#")[1]);
+const numbers = async () => (await listTickets()).map(numberOf);
 
 beforeEach(async () => {
-  await query("truncate tickets, syncs");
+  await query("truncate requests cascade");
+  await query("truncate shared_tickets, contacts, syncs");
   issues = [issue(1), issue(2), issue(3)];
   calls = [];
   tamper = (answer) => answer;
@@ -132,18 +137,24 @@ describe("pullTickets", () => {
       expect.objectContaining({ after: "2" }),
     ]);
     expect(calls[1]).not.toHaveProperty("since");
-    const [third, second, first] = await findTickets(source, "ticket");
+    const [third, second, first] = await findTickets("ticket");
     expect(third).toEqual({
-      number: 3,
+      id: "github#3",
+      source: "github",
       title: "Ticket 3",
-      body: "Body 3",
       state: "open",
       assignee: null,
       labels: [],
+      team: null,
       link: "https://github.com/acme/tickets/issues/3",
       updatedAt: "2026-12-28T10:30:00Z",
     });
-    expect(second.body).toBe("");
+    expect(second.id).toBe("github#2");
+    expect(await query("select body from shared_tickets order by id")).toEqual([
+      { body: "Body 1" },
+      { body: "" },
+      { body: "Body 3" },
+    ]);
     expect(first).toMatchObject({
       state: "closed",
       assignee: "ana",
@@ -165,7 +176,7 @@ describe("pullTickets", () => {
     expect(calls).toHaveLength(1);
     expect(calls[0]).toMatchObject({ since: "2026-12-28T10:25:00Z" });
     expect(await numbers()).toEqual([1, 3, 2]);
-    expect((await listTickets(source))[0].state).toBe("closed");
+    expect((await listTickets())[0].state).toBe("closed");
   });
 
   it("reads again a ticket edited twice in one second during the last pull", async () => {
@@ -176,7 +187,7 @@ describe("pullTickets", () => {
 
     await pull();
 
-    expect((await listTickets(source))[1].title).toBe("Second edit");
+    expect((await listTickets())[1].title).toBe("Second edit");
   });
 
   it("records a pull that finds nothing", async () => {
@@ -234,9 +245,9 @@ describe("pullTickets", () => {
       }, source);
     });
 
-    const saved = await listTickets(source);
+    const saved = await listTickets();
     expect(saved).toHaveLength(3);
-    expect(saved[0]).toMatchObject({ number: 1, title: "Newer" });
+    expect(saved[0]).toMatchObject({ id: "github#1", title: "Newer" });
   });
 
   it("drops the characters Postgres refuses", async () => {
@@ -244,10 +255,9 @@ describe("pullTickets", () => {
 
     await pull();
 
-    expect((await findTickets(source, "pay"))[0]).toMatchObject({
-      title: "Pay it",
-      body: "Half  a pair",
-    });
+    expect(await query("select title, body from shared_tickets")).toEqual([
+      { title: "Pay it", body: "Half  a pair" },
+    ]);
   });
 
   it.each([
@@ -304,18 +314,217 @@ describe("syncTickets", () => {
   });
 });
 
-describe("listTickets", () => {
-  it("gives the 100 most recently changed of its source", async () => {
+describe("ticketOf", () => {
+  const listed = {
+    number: 7,
+    title: "Printer jams",
+    state: "CLOSED",
+    user: { login: "Ana" },
+    assignees: ["bo"],
+    labels: ["finance"],
+    updated_at: "2026-12-28T10:00:00Z",
+  };
+  /** The same issue as a webhook delivers it. */
+  const delivered = {
+    ...listed,
+    body: null,
+    state: "closed",
+    user: { login: "Ana", id: 1 },
+    assignees: [{ login: "bo", id: 2 }],
+    labels: [{ id: 3, name: "finance", color: "ededed" }],
+  };
+  const shape = (issue: object) => {
+    const { original, people, ...ticket } = ticketOf(issue, source);
+    expect(original).toEqual(issue);
+    return { ...ticket, people: people.map(({ login }) => login) };
+  };
+
+  it("gives the same ticket listed or from a webhook", () => {
+    expect(shape(listed)).toEqual({
+      id: "github#7",
+      number: 7,
+      title: "Printer jams",
+      body: "",
+      state: "closed",
+      assignee: "bo",
+      labels: ["finance"],
+      link: "https://github.com/acme/tickets/issues/7",
+      updatedAt: "2026-12-28T10:00:00Z",
+      people: ["Ana", "bo"],
+    });
+    expect(shape(delivered)).toEqual(shape(listed));
+  });
+
+  it("reads a missing list and an empty one the same", () => {
+    const missing: Partial<typeof listed> = { ...listed };
+    delete missing.assignees;
+    delete missing.labels;
+
+    expect(shape(missing)).toEqual(
+      shape({ ...delivered, assignees: [], labels: [] }),
+    );
+  });
+
+  it("saves both as one row, which the second leaves as it was", async () => {
+    const row = () =>
+      query("select xmin::text, shared_tickets.* from shared_tickets");
+    await saveTickets([ticketOf(listed, source)]);
+    const [saved] = await row();
+    expect(saved).toMatchObject({ team: null, changes: [], original: listed });
+
+    await saveTickets([ticketOf(delivered, source)]);
+
+    expect(await row()).toEqual([saved]);
+  });
+
+  it("saves the author and the assignees as contacts, once each", async () => {
+    await saveTickets([ticketOf(listed, source)]);
+    await saveTickets([
+      ticketOf({ ...listed, number: 8, assignees: ["ANA"] }, source),
+    ]);
+
+    expect(
+      await query(
+        "select id, source, name, company, email, phone, original from contacts order by id",
+      ),
+    ).toEqual(
+      ["Ana", "bo"].map((login) => ({
+        id: `github#${login.toLowerCase()}`,
+        source: "github",
+        name: login,
+        company: null,
+        email: null,
+        phone: null,
+        original: { login },
+      })),
+    );
+  });
+
+  it("keeps a team and changes set here when GitHub's ticket changes", async () => {
+    await saveTickets([ticketOf(listed, source)]);
     await query(
-      `insert into tickets
-       select s, n, 'Ticket', '', 'open', null, '[]', 'https://example.com',
-         timestamptz '2026-01-01' + n * interval '1 minute'
-       from generate_series(1, 101) as n, unnest(array[$1, 'acme/other']) as s`,
-      [source],
+      `update shared_tickets set team = 'finance', changes = '["a rule"]'`,
     );
 
+    await saveTickets([
+      ticketOf(
+        { ...listed, title: "New", updated_at: "2026-12-28T11:00:00Z" },
+        source,
+      ),
+    ]);
+
+    expect(
+      await query("select title, team, changes from shared_tickets"),
+    ).toEqual([{ title: "New", team: "finance", changes: ["a rule"] }]);
+  });
+});
+
+describe("tickets from before they had one shape", () => {
+  const old = (title: string) =>
+    query(
+      `insert into tickets (source, number, title, body, state, assignee, labels, link, updated_at)
+       values ($1, 1, $2, 'Old text', 'closed', 'ana', '["finance"]',
+         'https://github.com/acme/tickets/issues/1', '2026-12-28T10:10:00Z')`,
+      [source, title],
+    );
+  const open = async () => {
+    for (const statement of schema) await query(statement);
+  };
+
+  it("move to their new ids once, and opening again changes nothing", async () => {
+    await old("Printer");
+    await open();
+    const moved = () =>
+      query("select xmin::text, shared_tickets.* from shared_tickets");
+    const rows = await moved();
+    expect(rows).toEqual([
+      expect.objectContaining({
+        id: "github#1",
+        title: "Printer",
+        body: "Old text",
+        state: "closed",
+        assignee: "ana",
+        labels: ["finance"],
+        team: null,
+        original: null,
+      }),
+    ]);
+
+    await open();
+
+    expect(await moved()).toEqual(rows);
+    expect(await query("select from tickets")).toEqual([]);
+  });
+
+  it("are read again by the next pull, which fills their original", async () => {
+    await old("Ticket 1");
+    await open();
+
+    await pull();
+
+    expect(calls[0]).not.toHaveProperty("since");
+    expect(
+      await query("select original from shared_tickets where original is null"),
+    ).toEqual([]);
+  });
+
+  it("replace an older version, keep its team, and are read again by the next pull", async () => {
+    await pull();
+    await query(
+      `update shared_tickets set team = 'it', updated_at = '2026-12-28T10:05:00Z'
+       where id = 'github#1'`,
+    );
+    await old("Newer");
+    await open();
+
+    const row = () =>
+      query(
+        `select title, body, state, team, original is null as unread
+         from shared_tickets where id = 'github#1'`,
+      );
+    expect(await row()).toEqual([
+      {
+        title: "Newer",
+        body: "Old text",
+        state: "closed",
+        team: "it",
+        unread: true,
+      },
+    ]);
+    expect(await query("select from tickets")).toEqual([]);
+
+    issues[0] = issue(1, {
+      title: "Newest",
+      updated_at: "2026-12-28T11:00:00Z",
+    });
+    await pull();
+    expect(await row()).toMatchObject([
+      { title: "Newest", team: "it", unread: false },
+    ]);
+  });
+
+  it("never replace a newer version an old deployment didn't see", async () => {
+    await pull();
+    await old("Stale");
+    await open();
+
+    expect((await findTickets("body 1"))[0].title).toBe("Ticket 1");
+    expect(await query("select from tickets")).toEqual([]);
+  });
+});
+
+describe("listTickets", () => {
+  it("gives the 100 most recently changed of GitHub's, and no request", async () => {
+    await query(
+      `insert into shared_tickets (id, source, title, body, state, link, updated_at)
+       select 'github#' || n, 'github', 'Ticket', '', 'open',
+         'https://example.com', timestamptz '2026-01-01' + n * interval '1 minute'
+       from generate_series(1, 101) as n`,
+    );
+    await createRequest({ title: "Chairs", details: "3 broken chairs." });
+
     const listed = await numbers();
-    expect((await listTickets(source))[0]).not.toHaveProperty("body");
+    expect((await listTickets())[0]).not.toHaveProperty("body");
     expect(listed).toHaveLength(100);
     expect(listed[0]).toBe(101);
     expect(listed.at(-1)).toBe(2);
@@ -333,7 +542,22 @@ describe("findTickets", () => {
   });
 
   const found = async (words: string) =>
-    (await findTickets(source, words)).map(({ number }) => number);
+    (await findTickets(words)).map(numberOf);
+
+  it("finds requests too, and says which source each is from", async () => {
+    const { id } = await createRequest({
+      title: "Leeds office",
+      details: "No heating.",
+    });
+
+    expect(
+      (await findTickets("leeds")).map(({ id, source }) => ({ id, source })),
+    ).toEqual([
+      { id: `workbot#${id}`, source: "workbot" },
+      { id: "github#3", source: "github" },
+      { id: "github#1", source: "github" },
+    ]);
+  });
 
   it.each([
     ["one word, newest change first", "leeds", [3, 1]],

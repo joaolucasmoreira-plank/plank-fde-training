@@ -48,6 +48,8 @@ const uploader = "ana@example.com";
 
 const invoice: Invoice = {
   vendor: "Acme Supplies Co.",
+  email: null,
+  phone: null,
   number: "INV-4471",
   issueDate: "2026-10-01",
   dueDate: "2026-10-31",
@@ -194,6 +196,20 @@ describe("document-approval", () => {
         channel: "inbox",
       },
     );
+  });
+
+  it("files an invoice read before invoices had an email and a phone", async () => {
+    const before: Partial<Invoice> = { ...invoice };
+    delete before.email;
+    delete before.phone;
+
+    const { error } = await engine({
+      read: { data: before, confidence: sure, review: [] },
+    }).execute();
+
+    expect(error).toBeUndefined();
+    const [request] = await listRequests();
+    expect((await listDocuments(request.id))[0].data).toEqual(invoice);
   });
 
   it("stops a doubtful document at review, tells the admins, and waits 3 days for the answer", async () => {

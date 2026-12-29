@@ -46,9 +46,16 @@ const money = (description: string) =>
       `${description} As a plain number, such as 1250.5, without symbols or thousands separators; null when the document doesn't give it.`,
     );
 
+/** How to reach whoever sent the document, for its contact. */
+const contactFields = (who: string) => ({
+  email: text(`${who}'s email address, on its own.`),
+  phone: text(`${who}'s phone number, as written.`),
+});
+
 export const Invoice = z
   .object({
     vendor: text("The business that issued the invoice and is owed the money."),
+    ...contactFields("The vendor"),
     number: text("The invoice's own number or reference, as printed."),
     issueDate: date.describe(
       "The date the invoice was issued, as YYYY-MM-DD; null when it doesn't give one.",
@@ -92,6 +99,7 @@ export const intents = [
 export const Email = z
   .object({
     from: text("Who sent the email: a name, an address, or both."),
+    ...contactFields("The sender"),
     to: z
       .array(z.string())
       .describe(
@@ -121,6 +129,7 @@ export const Email = z
 export const Letter = z
   .object({
     from: text("Who wrote the letter or filled in the form."),
+    ...contactFields("The writer"),
     to: text("Who it's addressed to."),
     date: date.describe(
       "The date written on it, as YYYY-MM-DD; null when it has none.",
@@ -211,6 +220,21 @@ export const schemas = {
 export type Kind = keyof typeof schemas;
 
 export const kinds = Object.keys(schemas) as Kind[];
+
+// A missing email or phone reads as null: records saved before Day 28 have neither.
+const stored = {
+  email: z.string().nullable().default(null),
+  phone: z.string().nullable().default(null),
+};
+
+/** A record WorkBot read, with its kind, so the kind always names its schema. */
+export const DocumentRecord = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("invoice"), data: Invoice.extend(stored) }),
+  z.object({ kind: z.literal("email"), data: Email.extend(stored) }),
+  z.object({ kind: z.literal("letter"), data: Letter.extend(stored) }),
+  z.object({ kind: z.literal("job"), data: JobPosting }),
+]);
+export type DocumentRecord = z.infer<typeof DocumentRecord>;
 
 export type Invoice = z.infer<typeof Invoice>;
 export type Email = z.infer<typeof Email>;

@@ -44,3 +44,5 @@ Each ticket gets a short name, such as `REQ-88`, written in its last line. Ask a
 ## The chat
 
 **Have the chat give a document's path as its source (a shelf number, not just a book title).** When WorkBot answers from the company's documents, it's now told to say where each one is, such as `policies/customer-refunds`, and not only what it's called. When no document covers your question, it's told to say so and name a team to ask instead. We gave the old and the new instructions the same 35 test questions, 5 times each: the score went from 0.94 to 0.99 out of 1.
+
+**Link the chat's sources to their documents (a bookmark you can press).** When WorkBot says which document an answer came from, you now see its title as a link, such as "Expenses: common questions", instead of a long address. Click it, and the document opens in a new tab, so your chat stays where it was. It works in the chat and in the admins' assistant, for the 19 documents the chat can read, and in conversations you saved before. The link opens the top of the document, not the exact part WorkBot read.

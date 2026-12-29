@@ -4,14 +4,20 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { query } from "@/lib/db";
 import { listRequests } from "@/lib/requests/store";
 
-import type { Email, Invoice, JobPosting, Letter } from "./document-model";
+import type {
+  DocumentRecord,
+  Email,
+  Invoice,
+  JobPosting,
+  Letter,
+} from "./document-model";
+import { copyContacts } from "./document-contacts";
 import {
   ingest,
   listDocuments,
   saveDocument,
   toRequest,
   UnreadablePageError,
-  type DocumentRecord,
 } from "./documents";
 import { BadAnswerError, UnfitDocumentError } from "./extract";
 import type { Usage } from "./models";
@@ -50,6 +56,8 @@ function scripted(...replies: string[]) {
 
 const invoice: Invoice = {
   vendor: "Acme Supplies Co.",
+  email: "AR@Acme.example",
+  phone: "+1 207 555 0142",
   number: "INV-4471",
   issueDate: "2026-10-01",
   dueDate: "2026-10-31",
@@ -71,6 +79,8 @@ const invoice: Invoice = {
 
 const email: Email = {
   from: "Dana Reyes <dana@example.com>",
+  email: "dana@example.com",
+  phone: null,
   to: ["orders@workbot.example"],
   subject: "Chairs arrived broken",
   intent: "complaint",
@@ -80,6 +90,8 @@ const email: Email = {
 
 const letter: Letter = {
   from: "Lisbon City Council",
+  email: null,
+  phone: null,
   to: "WorkBot Ltd",
   date: "2026-09-12",
   subject: null,
@@ -205,13 +217,14 @@ const read = JSON.stringify({
   data: invoice,
   confidence: [
     ...scores(0.95, "vendor", "number", "issueDate", "currency", "lines"),
-    ...scores(0.9, "subtotal", "tax", "total", "terms"),
+    ...scores(0.9, "subtotal", "tax", "total", "terms", "email", "phone"),
     ...scores(0.5, "dueDate"),
   ],
 });
 
 beforeEach(async () => {
   await query("truncate requests cascade");
+  await query("truncate contacts");
 });
 
 /** One scripted model for both of ingest's calls. */
@@ -494,5 +507,119 @@ describe("saveDocument", () => {
 
   it("lists nothing for an id that isn't one", async () => {
     expect(await listDocuments("not-an-id")).toEqual([]);
+  });
+});
+
+describe("a document's contact", () => {
+  const save = (document: DocumentRecord) =>
+    saveDocument(
+      { title: "Read it", details: "A document." },
+      { ...document, name: "a.pdf", confidence: {}, review: [] },
+    );
+  const contacts = () =>
+    query(
+      "select id, source, name, company, email, phone, original, changes from contacts order by id",
+    );
+
+  it("is saved with the document, and stays when the request is deleted", async () => {
+    const { request, document } = await save({
+      kind: "invoice",
+      data: invoice,
+    });
+    const contact = {
+      id: "document#ar@acme.example",
+      source: "document",
+      name: null,
+      company: "Acme Supplies Co.",
+      email: "ar@acme.example",
+      phone: "+1 207 555 0142",
+      original: {
+        kind: "invoice",
+        vendor: "Acme Supplies Co.",
+        email: "AR@Acme.example",
+        phone: "+1 207 555 0142",
+        document: document.id,
+      },
+      changes: [],
+    };
+    expect(await contacts()).toEqual([contact]);
+
+    await query("delete from requests where id = $1", [request.id]);
+
+    expect(await query("select from documents")).toEqual([]);
+    expect(await contacts()).toEqual([contact]);
+  });
+
+  it("is one row per email: new details fill the gaps and replace nothing", async () => {
+    await save({ kind: "email", data: email });
+    await save({
+      kind: "invoice",
+      data: { ...invoice, email: "DANA@example.com" },
+    });
+    await save({
+      kind: "email",
+      data: { ...email, from: "D. Reyes", phone: "555" },
+    });
+
+    expect(await contacts()).toEqual([
+      expect.objectContaining({
+        id: "document#dana@example.com",
+        name: "Dana Reyes",
+        company: "Acme Supplies Co.",
+        phone: "+1 207 555 0142",
+        original: expect.objectContaining({ kind: "email" }),
+      }),
+    ]);
+  });
+
+  it("is the document's own without an email, and none for a job", async () => {
+    await save({ kind: "letter", data: letter });
+    await save({ kind: "letter", data: letter });
+    await save({ kind: "job", data: job });
+
+    expect((await contacts()).map(({ name }) => name)).toEqual([
+      "Lisbon City Council",
+      "Lisbon City Council",
+    ]);
+  });
+
+  it("is never merged with a GitHub login", async () => {
+    await query(
+      `insert into contacts (id, source, name, original)
+       values ('github#dana', 'github', 'Dana Reyes', '{"login": "Dana Reyes"}')`,
+    );
+    await save({ kind: "email", data: email });
+
+    expect(await contacts()).toHaveLength(2);
+  });
+
+  it("is saved once for documents from before, which still open", async () => {
+    const before: Partial<Invoice> = { ...invoice };
+    delete before.email;
+    delete before.phone;
+    const { request } = await save({ kind: "invoice", data: invoice });
+    await save({ kind: "letter", data: letter });
+    await query("truncate contacts");
+    await query(
+      `update documents set contact_saved = false,
+         data = case kind when 'invoice' then $1::text::jsonb else '{}' end`,
+      [JSON.stringify(before)],
+    );
+    const logged = vi.spyOn(console, "error").mockReturnValue();
+
+    await copyContacts(query);
+    await copyContacts(query);
+
+    // The letter's record is broken, which is logged and stops nothing.
+    expect(logged).toHaveBeenCalledOnce();
+    logged.mockRestore();
+    expect(await contacts()).toEqual([
+      expect.objectContaining({ company: "Acme Supplies Co.", email: null }),
+    ]);
+    expect((await listDocuments(request.id))[0].data).toEqual({
+      ...before,
+      email: null,
+      phone: null,
+    });
   });
 });

@@ -290,6 +290,104 @@ export const schema: readonly string[] = [
     primary key (source, kind, key),
     check (link is null or ticket is not null)
   )`,
+  // Every ticket in one shape, whatever its source (src/lib/tickets.ts): a
+  // GitHub issue, `github#<number>`, or a request, `workbot#<its id>`.
+  // `updated_at` is when it last changed there. `original` is the source's own
+  // record, or null for a ticket copied before it was kept, until the next
+  // pull. `changes` lists what rules changed. There are no rules yet.
+  `create table if not exists shared_tickets (
+    id text primary key,
+    source text not null check (source in ('github', 'workbot')),
+    title text not null,
+    body text not null,
+    state text not null check (state in ('open', 'closed')),
+    assignee text,
+    labels jsonb not null default '[]' check (jsonb_typeof(labels) = 'array'),
+    team text,
+    link text not null,
+    updated_at timestamptz not null,
+    original jsonb check (jsonb_typeof(original) = 'object'),
+    changes jsonb not null default '[]' check (jsonb_typeof(changes) = 'array'),
+    check (id like source || '#%')
+  )`,
+  `create index if not exists shared_tickets_source_updated_at_idx
+    on shared_tickets (source, updated_at desc)`,
+  // Moves the tickets out of `tickets`, which only fits GitHub. That table
+  // stays, empty: an older deployment still running fills it again, and the
+  // next open moves what it added. A newer version replaces the one here, with
+  // no original, so the next pull reads it again.
+  `insert into shared_tickets
+    (id, source, title, body, state, assignee, labels, link, updated_at)
+    select 'github#' || number, 'github', title, body, state, assignee, labels,
+      link, updated_at
+    from tickets
+    on conflict (id) do update set
+      title = excluded.title, body = excluded.body, state = excluded.state,
+      assignee = excluded.assignee, labels = excluded.labels,
+      updated_at = excluded.updated_at, original = null
+    where shared_tickets.link = excluded.link
+      and shared_tickets.updated_at < excluded.updated_at`,
+  `delete from tickets using shared_tickets
+    where shared_tickets.link = tickets.link`,
+  // Keeps each request's ticket in step, whichever code changes the request.
+  // To change the function, add a statement that makes a new one.
+  `do $do$
+  begin
+    if exists (
+      select from pg_trigger
+      where tgrelid = 'requests'::regclass and tgname = 'requests_shared_ticket'
+    ) then
+      return;
+    end if;
+    create or replace function save_request_ticket() returns trigger
+    language plpgsql as $function$
+    begin
+      if tg_op = 'DELETE' then
+        delete from shared_tickets where id = 'workbot#' || old.id;
+        return null;
+      end if;
+      insert into shared_tickets
+        (id, source, title, body, state, team, link, updated_at, original)
+      values (
+        'workbot#' || new.id, 'workbot', new.title, new.details,
+        case new.status when 'done' then 'closed' else 'open' end,
+        new.team, '/requests/' || new.id, new.created_at, to_jsonb(new)
+      )
+      on conflict (id) do update set
+        title = excluded.title, body = excluded.body, state = excluded.state,
+        team = excluded.team, original = excluded.original,
+        updated_at = clock_timestamp()
+      where shared_tickets.original is distinct from excluded.original;
+      return null;
+    end
+    $function$;
+    create trigger requests_shared_ticket
+      after insert or update or delete on requests
+      for each row execute function save_request_ticket();
+    -- Changes nothing, so the trigger copies the requests already there.
+    update requests set title = title;
+  end
+  $do$`,
+  // The people and companies on GitHub's tickets and in documents
+  // (src/lib/contacts.ts). `original` is what the source says about them, and
+  // `changes` as in shared_tickets. No foreign key: a contact stays after its
+  // request and document are deleted.
+  `create table if not exists contacts (
+    id text primary key,
+    source text not null check (source in ('github', 'document')),
+    name text,
+    company text,
+    email text check (email = lower(email)),
+    phone text,
+    original jsonb not null check (jsonb_typeof(original) = 'object'),
+    changes jsonb not null default '[]' check (jsonb_typeof(changes) = 'array'),
+    check (id like source || '#%'),
+    check (coalesce(name, company, email, phone) is not null)
+  )`,
+  // Whether a document's contact was saved. src/lib/db.ts saves those of the
+  // documents from before, as it opens.
+  `alter table documents
+    add column if not exists contact_saved boolean not null default false`,
   // What people tell WorkBot about themselves stays out of the database MCP
   // server's reach (mcp/database-role.sql), even though the role's default
   // privileges let it read every new table.

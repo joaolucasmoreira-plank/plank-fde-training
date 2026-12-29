@@ -6,6 +6,8 @@ import { Email, kinds, schemas, type Kind } from "./document-model";
 const samples: Record<Kind, Record<string, unknown>> = {
   invoice: {
     vendor: "Acme Plumbing",
+    email: null,
+    phone: "+1 207 555 0142",
     number: "INV-4411",
     issueDate: "2026-09-01",
     dueDate: "2026-10-01",
@@ -25,6 +27,8 @@ const samples: Record<Kind, Record<string, unknown>> = {
   },
   email: {
     from: "Dana Reyes <dana@example.com>",
+    email: null,
+    phone: "+1 207 555 0142",
     to: ["orders@workbot.example"],
     subject: "Chairs arrived broken",
     intent: "complaint",
@@ -33,6 +37,8 @@ const samples: Record<Kind, Record<string, unknown>> = {
   },
   letter: {
     from: "Sam Ortiz",
+    email: null,
+    phone: "+1 207 555 0142",
     to: "Front desk",
     date: null,
     subject: "Visitor registration",

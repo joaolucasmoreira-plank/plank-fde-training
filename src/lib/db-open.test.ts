@@ -5,6 +5,8 @@ import { expect, it, vi } from "vitest";
 // has connected.
 const schema = vi.hoisted(() => [] as string[]);
 vi.mock("./schema", () => ({ schema }));
+// It reads the real schema's documents, which this one doesn't have.
+vi.mock("./document-contacts", () => ({ copyContacts: async () => {} }));
 
 it("closes the database when the schema fails, then opens it again on the next query", async () => {
   // Which database ran each statement.

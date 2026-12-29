@@ -57,6 +57,8 @@ vi.mock("@/lib/analytics", async (importOriginal) => ({
 
 const email = {
   from: "Dana Reyes <dana@example.com>",
+  email: null,
+  phone: null,
   to: ["orders@workbot.example"],
   subject: "Chairs arrived broken",
   intent: "complaint",
@@ -183,7 +185,7 @@ describe("POST /api/documents", () => {
       await query("select tenant, name, prompt from traces order by seq"),
     ).toEqual([
       { tenant: "api", name: "classify", prompt: "workbot/classify@1" },
-      { tenant: "api", name: "extract", prompt: "workbot/extract@1" },
+      { tenant: "api", name: "extract", prompt: "workbot/extract@2" },
     ]);
   });
 

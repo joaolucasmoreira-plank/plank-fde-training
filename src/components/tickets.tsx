@@ -32,7 +32,7 @@ export async function Tickets() {
     );
   }
   const [tickets, pulledAt] = await Promise.all([
-    listTickets(source),
+    listTickets(),
     lastSync(source),
   ]);
 
@@ -69,10 +69,10 @@ export async function Tickets() {
           </TableHeader>
           <TableBody>
             {tickets.map((ticket) => (
-              <TableRow key={ticket.number}>
+              <TableRow key={ticket.id}>
                 <TableCell className="min-w-56 whitespace-normal">
                   <span className="font-mono text-xs text-muted-foreground">
-                    #{ticket.number}
+                    #{ticket.id.split("#")[1]}
                   </span>{" "}
                   <a
                     href={ticket.link}
