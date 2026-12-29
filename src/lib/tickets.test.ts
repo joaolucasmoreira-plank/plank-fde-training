@@ -468,6 +468,41 @@ describe("tickets from before they had one shape", () => {
     ).toEqual([]);
   });
 
+  it("replace an older version, keep its team, and are read again by the next pull", async () => {
+    await pull();
+    await query(
+      `update shared_tickets set team = 'it', updated_at = '2026-12-28T10:05:00Z'
+       where id = 'github#1'`,
+    );
+    await old("Newer");
+    await open();
+
+    const row = () =>
+      query(
+        `select title, body, state, team, original is null as unread
+         from shared_tickets where id = 'github#1'`,
+      );
+    expect(await row()).toEqual([
+      {
+        title: "Newer",
+        body: "Old text",
+        state: "closed",
+        team: "it",
+        unread: true,
+      },
+    ]);
+    expect(await query("select from tickets")).toEqual([]);
+
+    issues[0] = issue(1, {
+      title: "Newest",
+      updated_at: "2026-12-28T11:00:00Z",
+    });
+    await pull();
+    expect(await row()).toMatchObject([
+      { title: "Newest", team: "it", unread: false },
+    ]);
+  });
+
   it("never replace a newer version an old deployment didn't see", async () => {
     await pull();
     await old("Stale");

@@ -314,13 +314,19 @@ export const schema: readonly string[] = [
     on shared_tickets (source, updated_at desc)`,
   // Moves the tickets out of `tickets`, which only fits GitHub. That table
   // stays, empty: an older deployment still running fills it again, and the
-  // next open moves what it added.
+  // next open moves what it added. A newer version replaces the one here, with
+  // no original, so the next pull reads it again.
   `insert into shared_tickets
     (id, source, title, body, state, assignee, labels, link, updated_at)
     select 'github#' || number, 'github', title, body, state, assignee, labels,
       link, updated_at
     from tickets
-    on conflict (id) do nothing`,
+    on conflict (id) do update set
+      title = excluded.title, body = excluded.body, state = excluded.state,
+      assignee = excluded.assignee, labels = excluded.labels,
+      updated_at = excluded.updated_at, original = null
+    where shared_tickets.link = excluded.link
+      and shared_tickets.updated_at < excluded.updated_at`,
   `delete from tickets using shared_tickets
     where shared_tickets.link = tickets.link`,
   // Keeps each request's ticket in step, whichever code changes the request.
