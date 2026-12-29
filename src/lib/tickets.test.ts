@@ -11,9 +11,14 @@ import { schema } from "@/lib/schema";
 
 import {
   findTickets,
+  freshness,
   lastSync,
   listTickets,
+  mapRequests,
   pullTickets,
+  receiveIssue,
+  reconcile,
+  reconcileTickets,
   saveTickets,
   syncTickets,
   ticketOf,
@@ -69,10 +74,14 @@ const issue = (number: number, change: Partial<Issue> = {}): Issue => ({
 });
 
 function listIssues(args: Args) {
-  const { since, after } = args as { since?: string; after?: string };
+  const { since, state, after } = args as Record<string, string | undefined>;
   calls.push(args);
   const matching = issues
-    .filter(({ updated_at }) => !since || updated_at >= since)
+    .filter(
+      (issue) =>
+        (!since || issue.updated_at >= since) &&
+        (!state || issue.state === state),
+    )
     .sort((a, b) => a.updated_at.localeCompare(b.updated_at));
   const start = after ? Number(after) : 0;
   const end = start + 2;
@@ -101,12 +110,21 @@ async function github<T>(fn: (connection: Connection) => Promise<T>) {
 }
 
 const pull = () => github(({ call }) => pullTickets(call, source));
+const runReconcile = () => github(({ call }) => reconcileTickets(call, source));
+/** Has the last complete pull start at this time. */
+const pulledAt = (time: string) =>
+  query("update syncs set pulled_at = $1", [time]);
+const log = () =>
+  query("select ticket, via, event, lag from ticket_log order by ticket, id");
+/** A time some seconds ago, as GitHub writes it. */
+const ago = (seconds: number) =>
+  new Date(Date.now() - seconds * 1000).toISOString().replace(/\.\d+/, "");
 const numberOf = ({ id }: { id: string }) => Number(id.split("#")[1]);
 const numbers = async () => (await listTickets()).map(numberOf);
 
 beforeEach(async () => {
   await query("truncate requests cascade");
-  await query("truncate shared_tickets, contacts, syncs");
+  await query("truncate shared_tickets, contacts, syncs, ticket_log");
   issues = [issue(1), issue(2), issue(3)];
   calls = [];
   tamper = (answer) => answer;
@@ -162,8 +180,9 @@ describe("pullTickets", () => {
     });
   });
 
-  it("then asks from 5 minutes before its newest change, and updates what changed", async () => {
+  it("then asks from 5 minutes before the last complete pull, and updates what changed", async () => {
     await pull();
+    await pulledAt("2026-12-28T10:30:00Z");
     calls = [];
     issues[0] = issue(1, {
       state: "CLOSED",
@@ -183,11 +202,71 @@ describe("pullTickets", () => {
     const updated_at = "2026-12-28T10:29:58Z";
     issues[0] = issue(1, { updated_at });
     await pull();
+    await pulledAt("2026-12-28T10:30:00Z");
     issues[0] = issue(1, { updated_at, title: "Second edit" });
 
     await pull();
 
     expect((await listTickets())[1].title).toBe("Second edit");
+  });
+
+  it("finds a change older than one the webhook brought", async () => {
+    await pull();
+    await pulledAt("2026-12-28T10:30:00Z");
+    issues[0] = issue(1, {
+      title: "Missed",
+      updated_at: "2026-12-28T11:00:00Z",
+    });
+    issues[1] = issue(2, {
+      title: "Delivered",
+      updated_at: "2026-12-28T12:00:00Z",
+    });
+    await receiveIssue("edited", issues[1], source);
+
+    await pull();
+
+    expect((await listTickets()).map(({ title }) => title)).toEqual([
+      "Delivered",
+      "Missed",
+      "Ticket 3",
+    ]);
+  });
+
+  it("logs the lag of what changed, but not of a comment, or of the first fill", async () => {
+    await pull();
+    expect(await log()).toEqual([]);
+    await pulledAt("2026-12-28T10:30:00Z");
+    issues[0] = issue(1, { state: "CLOSED", updated_at: ago(90) });
+    // A comment moves the date and nothing else.
+    issues[1] = issue(2, { updated_at: ago(60) });
+    // GitHub's clock can be ahead of ours.
+    issues.push(issue(4, { updated_at: ago(-60) }));
+
+    await pull();
+    await pull();
+
+    const [first, ahead, ...rest] = await log();
+    expect(first).toMatchObject({
+      ticket: "github#1",
+      via: "pull",
+      event: "saved",
+    });
+    expect(first.lag).toBeGreaterThanOrEqual(90);
+    expect(first.lag).toBeLessThan(100);
+    expect(ahead).toMatchObject({ ticket: "github#4", lag: 0 });
+    expect(rest).toEqual([]);
+    expect((await listTickets()).map(numberOf)).toEqual([4, 2, 1, 3]);
+  });
+
+  it("logs nothing when a first fill that stopped partway goes on", async () => {
+    tamper = (answer, index) => (index === 1 ? {} : answer);
+    await expect(pull()).rejects.toThrow();
+    tamper = (answer) => answer;
+
+    await pull();
+
+    expect(await numbers()).toHaveLength(3);
+    expect(await log()).toEqual([]);
   });
 
   it("records a pull that finds nothing", async () => {
@@ -297,10 +376,223 @@ describe("pullTickets", () => {
   });
 });
 
-describe("syncTickets", () => {
+describe("reconcileTickets", () => {
+  it("asks for the open and the closed issues by name, then what changed since", async () => {
+    issues[0] = issue(1, { state: "CLOSED" });
+
+    expect(await runReconcile()).toEqual({ read: 3, gone: 0 });
+
+    expect(calls.map(({ state, since }) => [state, typeof since])).toEqual([
+      ["OPEN", "undefined"],
+      ["CLOSED", "undefined"],
+      [undefined, "string"],
+    ]);
+    // It filled an empty copy, so nothing was missed.
+    expect(await log()).toEqual([]);
+    expect(await freshness()).toMatchObject({ reconciled: true });
+    expect(await lastSync(source)).not.toBeNull();
+  });
+
+  it("fixes the ticket that changed unseen, and drops the one that vanished", async () => {
+    await pull();
+    await createRequest({ title: "Chairs", details: "3 broken chairs." });
+    issues = [issue(2, { title: "Edited", updated_at: ago(120) }), issue(3)];
+
+    expect(await runReconcile()).toEqual({ read: 2, gone: 1 });
+
+    expect((await listTickets()).map(({ title }) => title)).toEqual([
+      "Chairs",
+      "Edited",
+      "Ticket 3",
+    ]);
+    expect(await log()).toEqual([
+      {
+        ticket: "github#1",
+        via: "reconciliation",
+        event: "gone",
+        lag: null,
+      },
+      {
+        ticket: "github#2",
+        via: "reconciliation",
+        event: "missed",
+        lag: expect.any(Number),
+      },
+    ]);
+    // A second one finds nothing left to do.
+    expect(await runReconcile()).toEqual({ read: 2, gone: 0 });
+    expect(await log()).toHaveLength(2);
+  });
+
+  it("drops nothing when it fails partway", async () => {
+    await pull();
+    issues = [issue(2, { state: "CLOSED" }), issue(3)];
+    const start = calls.length;
+    tamper = (answer, index) => (index === start + 1 ? {} : answer);
+
+    await expect(runReconcile()).rejects.toThrow();
+
+    expect(await numbers()).toHaveLength(3);
+    expect(await freshness()).toMatchObject({ gone: 0, reconciled: false });
+  });
+
+  it("drops nothing when GitHub lists no issues at all", async () => {
+    await pull();
+    issues = [];
+
+    await expect(runReconcile()).rejects.toThrow("GitHub listed no issues");
+
+    expect(await numbers()).toHaveLength(3);
+  });
+
+  it("keeps an issue that is created, closed or reopened while it runs", async () => {
+    issues[1] = issue(2, { state: "CLOSED" });
+    await pull();
+    const start = calls.length;
+    tamper = (answer, index) => {
+      // Once the open ones are read, ticket 2 opens again: neither list has it.
+      if (index === start) {
+        issues[1] = issue(2, { updated_at: ago(0) });
+        issues.push(issue(4, { updated_at: ago(0) }));
+      }
+      return answer;
+    };
+
+    expect(await runReconcile()).toEqual({ read: 4, gone: 0 });
+
+    expect((await numbers()).toSorted()).toEqual([1, 2, 3, 4]);
+  });
+
+  it("keeps a ticket the webhook saved after the last list was read", async () => {
+    await pull();
+    issues = [issue(2), issue(3)];
+    await github(({ call }) =>
+      reconcileTickets(async (name, args) => {
+        const answer = await call(name, args);
+        if (args?.since) {
+          await receiveIssue(
+            "reopened",
+            issue(1, { updated_at: ago(0) }),
+            source,
+          );
+        }
+        return answer;
+      }, source),
+    );
+
+    expect((await numbers()).toSorted()).toEqual([1, 2, 3]);
+  });
+});
+
+describe("receiveIssue", () => {
+  it("saves a change with its lag, and never replaces a newer version", async () => {
+    await pull();
+    await receiveIssue(
+      "edited",
+      issue(1, { title: "New", updated_at: ago(2) }),
+      source,
+    );
+    await receiveIssue(
+      "edited",
+      issue(1, { title: "Late", updated_at: ago(60) }),
+      source,
+    );
+
+    expect((await listTickets())[0].title).toBe("New");
+    const logged = await log();
+    expect(logged).toMatchObject([
+      { ticket: "github#1", via: "webhook", event: "saved" },
+    ]);
+    expect(logged[0].lag).toBeGreaterThanOrEqual(2);
+    expect(logged[0].lag).toBeLessThan(10);
+  });
+
+  it.each(["deleted", "transferred"])(
+    "drops a %s issue once",
+    async (action) => {
+      await pull();
+
+      await receiveIssue(action, issue(1), source);
+      await receiveIssue(action, issue(1), source);
+
+      expect(await numbers()).toEqual([3, 2]);
+      expect(await log()).toEqual([
+        { ticket: "github#1", via: "webhook", event: "gone", lag: null },
+      ]);
+    },
+  );
+});
+
+describe("mapRequests", () => {
+  it("writes the ticket that is missing or out of step, and leaves the others", async () => {
+    for (const title of ["Missing", "Stale", "Fine"]) {
+      await createRequest({ title, details: "Details." });
+    }
+    await query("delete from shared_tickets where title = 'Missing'");
+    await query(
+      `update shared_tickets set original = '{}', title = 'Old' where title = 'Stale'`,
+    );
+    const fine = () =>
+      query("select xmin::text from shared_tickets where title = 'Fine'");
+    const [untouched] = await fine();
+
+    await mapRequests();
+
+    expect((await listTickets()).map(({ title }) => title).toSorted()).toEqual([
+      "Fine",
+      "Missing",
+      "Stale",
+    ]);
+    expect(await fine()).toEqual([untouched]);
+  });
+});
+
+describe("freshness", () => {
+  it("has no lag and no findings with nothing logged", async () => {
+    expect(await freshness()).toEqual({
+      tickets: 0,
+      contacts: 0,
+      webhook: null,
+      pull: null,
+      missed: 0,
+      gone: 0,
+      reconciled: false,
+    });
+  });
+
+  it("takes the medians of 7 days, and what the last day's reconciliations found", async () => {
+    await query(
+      `insert into ticket_log (ticket, via, event, lag, created_at)
+       select 'github#1', via, event, lag, now() - age::interval
+       from (values
+         ('webhook', 'saved', 1, '1 hour'), ('webhook', 'saved', 2, '6 days'),
+         ('webhook', 'saved', 90, '1 hour'), ('webhook', 'saved', 900, '8 days'),
+         ('webhook', 'gone', null, '1 hour'),
+         ('pull', 'saved', 60, '1 hour'), ('pull', 'saved', 120, '1 hour'),
+         ('reconciliation', 'missed', 9, '1 hour'),
+         ('reconciliation', 'missed', 9, '2 days'),
+         ('reconciliation', 'saved', 1, '1 hour'),
+         ('reconciliation', 'gone', null, '1 hour')
+       ) as entry (via, event, lag, age)`,
+    );
+
+    expect(await freshness()).toMatchObject({
+      webhook: 2,
+      pull: 90,
+      missed: 1,
+      gone: 1,
+    });
+  });
+});
+
+describe("syncTickets and reconcile", () => {
   it("pulls the customer's repository", async () => {
     expect(await syncTickets()).toBe(3);
     expect(calls[0]).toMatchObject({ owner: "acme", repo: "tickets" });
+  });
+
+  it("reconciles the customer's repository", async () => {
+    expect(await reconcile()).toEqual({ read: 3, gone: 0 });
   });
 
   it.each([
@@ -310,6 +602,7 @@ describe("syncTickets", () => {
     remove();
 
     expect(await syncTickets()).toBeNull();
+    expect(await reconcile()).toBeNull();
     expect(withGitHub).not.toHaveBeenCalled();
   });
 });
@@ -353,6 +646,39 @@ describe("ticketOf", () => {
       people: ["Ana", "bo"],
     });
     expect(shape(delivered)).toEqual(shape(listed));
+  });
+
+  // How GitHub's MCP server gave these titles on 2026-12-29. For <Modal>, its source says so.
+  it.each([
+    [
+      `A & B &amp; C &lt;d&gt; &quot;q&quot; "x" 'y' &#39;z`,
+      `A & B & C &lt;d&gt; "q" "x" 'y' 'z`,
+      `A & B & C <d> "q" "x" 'y' 'z`,
+    ],
+    [
+      "I <3 it, 5 < 6, a <= b",
+      "I &lt;3 it, 5 &lt; 6, a &lt;= b",
+      "I <3 it, 5 < 6, a <= b",
+    ],
+    ["<Button> breaks & <!-- c --> end", " breaks &  end", "breaks &  end"],
+    ["<Modal>", "", "Untitled"],
+    ["a<b then more", "a", "a"],
+    ["<script>alert(1)</script> after", " after", "after"],
+    [
+      "List<string> and x -> y => z",
+      "List and x -&gt; y =&gt; z",
+      "List and x -> y => z",
+    ],
+  ])("reads the title %j the same both ways", (typed, given, title) => {
+    expect(ticketOf({ ...delivered, title: typed }, source).title).toBe(title);
+    expect(ticketOf({ ...listed, title: given }, source).title).toBe(title);
+  });
+
+  it("takes the invisible characters out of a body, as GitHub's server does", () => {
+    const body = "x\u200by \ufeffz <b>bold</b> 5 > 4";
+    expect(ticketOf({ ...delivered, body }, source).body).toBe(
+      "xy z <b>bold</b> 5 > 4",
+    );
   });
 
   it("reads a missing list and an empty one the same", () => {
@@ -493,6 +819,7 @@ describe("tickets from before they had one shape", () => {
     ]);
     expect(await query("select from tickets")).toEqual([]);
 
+    await pulledAt("2026-12-28T10:30:00Z");
     issues[0] = issue(1, {
       title: "Newest",
       updated_at: "2026-12-28T11:00:00Z",
@@ -514,7 +841,7 @@ describe("tickets from before they had one shape", () => {
 });
 
 describe("listTickets", () => {
-  it("gives the 100 most recently changed of GitHub's, and no request", async () => {
+  it("gives the 100 most recently changed, requests included", async () => {
     await query(
       `insert into shared_tickets (id, source, title, body, state, link, updated_at)
        select 'github#' || n, 'github', 'Ticket', '', 'open',
@@ -523,11 +850,16 @@ describe("listTickets", () => {
     );
     await createRequest({ title: "Chairs", details: "3 broken chairs." });
 
-    const listed = await numbers();
-    expect((await listTickets())[0]).not.toHaveProperty("body");
+    const listed = await listTickets();
+    expect(listed[0]).not.toHaveProperty("body");
     expect(listed).toHaveLength(100);
-    expect(listed[0]).toBe(101);
-    expect(listed.at(-1)).toBe(2);
+    expect(listed[0]).toMatchObject({
+      source: "workbot",
+      title: "Chairs",
+      team: "operations",
+    });
+    expect(listed[1].id).toBe("github#101");
+    expect(listed.at(-1)!.id).toBe("github#3");
   });
 });
 

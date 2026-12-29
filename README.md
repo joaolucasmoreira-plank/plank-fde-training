@@ -121,9 +121,9 @@ In Postgres:
 | What WorkBot remembers about each person, by email                                                                                                                                      | `memories`, `memory_resets`                      | Until they forget it at `/settings`; the date they asked stays                                          |
 | Uploaded documents, whole, with the fields read from them and the uploader's email, even after their request is deleted                                                                 | `inbox`                                          | Not deleted                                                                                             |
 | Messages to people, by email, which may quote a request's title or a file's name                                                                                                        | `notifications`                                  | Not deleted                                                                                             |
-| A copy of the customer's GitHub tickets, with GitHub's own record of each and its people's logins, even after they're deleted on GitHub                                                 | `shared_tickets`                                 | Not deleted                                                                                             |
+| A copy of the customer's GitHub tickets, with GitHub's own record of each and its people's logins                                                                                       | `shared_tickets`                                 | When it's deleted on GitHub, or by the next nightly check                                               |
 | A copy of each request as a ticket, with its original record                                                                                                                            | `shared_tickets`                                 | Until the request is deleted                                                                            |
-| Contacts: names, companies, emails and phones of people on GitHub's tickets and in documents, with what the source said about each, even after the request and its document are deleted | `contacts`                                       | Not deleted                                                                                             |
+| Contacts: names, companies, emails and phones of people on GitHub's tickets and in documents, with what the source said about each, even after the request and its document are deleted | `contacts`                                       | Not deleted. One deleted by hand comes back within the hour while its document exists                   |
 | Who made each model call, by email, and its cost, never what was asked or answered                                                                                                      | `traces`                                         | Not deleted                                                                                             |
 | How often each person used a limited feature, by email, and sign-in attempts, by email and IP address                                                                                   | `rate_limits`                                    | Until their next use; sign-in attempts, until the next attempt by anyone once their 10 minutes are over |
 
@@ -149,7 +149,7 @@ together: what runs, where the state is, which model does what, and why.
 
 [`docs/integrations.md`](docs/integrations.md) has the route to each of the customer's
 systems, what the ticketing ones cost, and the ticket flow. Only GitHub's is built: WorkBot copies
-its tickets every hour, and the terminal chat finds, files and comments on them.
+its tickets as they change, and the terminal chat finds, files and comments on them.
 Tickets and WorkBot's requests share one shape, and so do the contacts found in both.
 
 [`docs/agentic-development.md`](docs/agentic-development.md) explains how we

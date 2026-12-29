@@ -134,6 +134,21 @@ function readGitHubMcpToken(): string | undefined {
   return value;
 }
 
+// GITHUB_WEBHOOK_SECRET signs what GitHub sends to /api/github-webhook. Unset,
+// the route answers 503 and the tickets wait for the hourly pull. A short one
+// could be guessed, and whoever has it can write tickets.
+function readGitHubWebhookSecret(): string | undefined {
+  const value = process.env.GITHUB_WEBHOOK_SECRET;
+  if (value === undefined || value === "") return undefined;
+  if (value.length < 32) {
+    // Never echo the value: it's a secret.
+    throw new Error(
+      "Invalid GITHUB_WEBHOOK_SECRET. Expected 32 characters or more.",
+    );
+  }
+  return value;
+}
+
 // INNGEST_EVENT_KEY and INNGEST_SIGNING_KEY connect src/inngest/client.ts to
 // Inngest Cloud on Vercel. Off Vercel the client runs against the local dev
 // server (`pnpm inngest`), which needs neither. A signing key that doesn't
@@ -278,6 +293,7 @@ export const config = {
   voyageApiKey: readVoyageApiKey(),
   cohereApiKey: readCohereApiKey(),
   githubMcpToken: readGitHubMcpToken(),
+  githubWebhookSecret: readGitHubWebhookSecret(),
   inngest: readInngest(),
   // ROUTES as it is: src/lib/routing.ts, which knows the tasks, checks it.
   routes: process.env.ROUTES ?? "",

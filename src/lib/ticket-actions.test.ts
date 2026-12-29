@@ -1,45 +1,71 @@
-import { beforeEach, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { syncNow } from "./ticket-actions";
+import { reconcileNow, syncNow } from "./ticket-actions";
 
 const mocks = vi.hoisted(() => ({
   refresh: vi.fn(),
   requireAdmin: vi.fn(async () => {}),
-  syncTickets: vi.fn(async () => 3),
+  syncTickets: vi.fn(),
+  mapRequests: vi.fn(),
+  mapContacts: vi.fn(),
+  reconcile: vi.fn(),
 }));
 vi.mock("next/cache", () => ({ refresh: mocks.refresh }));
 vi.mock("@/lib/auth", () => ({ requireAdmin: mocks.requireAdmin }));
-vi.mock("@/lib/tickets", () => ({ syncTickets: mocks.syncTickets }));
+vi.mock("@/lib/tickets", () => mocks);
 
 beforeEach(() => vi.clearAllMocks());
 
-it("pulls the tickets and refreshes the page", async () => {
+it("syncs the tickets, the requests and the contacts", async () => {
   expect(await syncNow()).toEqual({});
   expect(mocks.syncTickets).toHaveBeenCalledOnce();
-  expect(mocks.refresh).toHaveBeenCalledOnce();
+  expect(mocks.mapRequests).toHaveBeenCalledOnce();
+  expect(mocks.mapContacts).toHaveBeenCalledOnce();
 });
 
-it("pulls nothing for someone who isn't an admin", async () => {
-  mocks.requireAdmin.mockRejectedValueOnce(
-    new Error("NEXT_HTTP_ERROR_FALLBACK;404"),
-  );
-
-  await expect(syncNow()).rejects.toThrow("NEXT_HTTP_ERROR_FALLBACK;404");
-  expect(mocks.requireAdmin).toHaveBeenCalledWith("/admin/tickets");
-  expect(mocks.syncTickets).not.toHaveBeenCalled();
-});
-
-it("says a pull failed, without the reason, and refreshes the page", async () => {
+it("maps the requests and the contacts even when GitHub is down", async () => {
   const log = vi.spyOn(console, "error").mockImplementation(() => {});
   mocks.syncTickets.mockRejectedValueOnce(new Error("unauthorized"));
 
-  expect(await syncNow()).toEqual({
-    error: "WorkBot couldn't pull the tickets. Try again.",
-  });
-  expect(mocks.refresh).toHaveBeenCalledOnce();
-  expect(log).toHaveBeenCalledWith(
-    "Pulling the tickets failed:",
-    "unauthorized",
-  );
+  await syncNow();
+
+  expect(mocks.mapRequests).toHaveBeenCalledOnce();
+  expect(mocks.mapContacts).toHaveBeenCalledOnce();
   log.mockRestore();
+});
+
+describe.each([
+  ["syncNow", syncNow, mocks.syncTickets, "WorkBot couldn't sync. Try again."],
+  [
+    "reconcileNow",
+    reconcileNow,
+    mocks.reconcile,
+    "WorkBot couldn't reconcile, so it dropped nothing. Try again.",
+  ],
+])("%s", (_, action, work, message) => {
+  it("does its work and refreshes the page", async () => {
+    expect(await action()).toEqual({});
+    expect(work).toHaveBeenCalledOnce();
+    expect(mocks.refresh).toHaveBeenCalledOnce();
+  });
+
+  it("does nothing for someone who isn't an admin", async () => {
+    mocks.requireAdmin.mockRejectedValueOnce(
+      new Error("NEXT_HTTP_ERROR_FALLBACK;404"),
+    );
+
+    await expect(action()).rejects.toThrow("NEXT_HTTP_ERROR_FALLBACK;404");
+    expect(mocks.requireAdmin).toHaveBeenCalledWith("/admin/tickets");
+    expect(work).not.toHaveBeenCalled();
+  });
+
+  it("says it failed, without the reason, and refreshes the page", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    work.mockRejectedValueOnce(new Error("unauthorized"));
+
+    expect(await action()).toEqual({ error: message });
+    expect(mocks.refresh).toHaveBeenCalledOnce();
+    expect(log).toHaveBeenCalledWith(expect.any(String), "unauthorized");
+    log.mockRestore();
+  });
 });

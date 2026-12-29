@@ -388,6 +388,23 @@ export const schema: readonly string[] = [
   // documents from before, as it opens.
   `alter table documents
     add column if not exists contact_saved boolean not null default false`,
+  // When the last nightly reconciliation finished.
+  `alter table syncs add column if not exists reconciled_at timestamptz`,
+  // What reached the copy of GitHub's tickets, and how (src/lib/tickets.ts):
+  // `saved` for a change that arrived, `missed` for one only the
+  // reconciliation found, and `gone` for a ticket GitHub no longer has. `lag`
+  // is the seconds from the change to its arrival. `gone` has none.
+  `create table if not exists ticket_log (
+    id bigint generated always as identity primary key,
+    ticket text not null,
+    via text not null check (via in ('webhook', 'pull', 'reconciliation')),
+    event text not null check (event in ('saved', 'missed', 'gone')),
+    lag integer check (lag >= 0),
+    created_at timestamptz not null default now(),
+    check ((event = 'gone') = (lag is null))
+  )`,
+  `create index if not exists ticket_log_created_at_idx
+    on ticket_log (created_at)`,
   // What people tell WorkBot about themselves stays out of the database MCP
   // server's reach (mcp/database-role.sql), even though the role's default
   // privileges let it read every new table.

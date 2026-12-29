@@ -71,8 +71,11 @@ export function isMultipart(request: Request): boolean {
   return mediaTypeOf(request) === "multipart/form-data";
 }
 
-/** Reads the body, unless the Content-Length says it is over `maxBytes`. */
-function readCapped(request: Request, maxBytes: number) {
+/**
+ * Reads the body as it was sent: null when it's over `maxBytes`, unread if the
+ * Content-Length says so, or "failed" when its stream fails.
+ */
+export function readCapped(request: Request, maxBytes: number) {
   const length = Number(request.headers.get("content-length"));
   return length > maxBytes ? null : readBytes(request, maxBytes);
 }

@@ -609,6 +609,17 @@ describe("a document's contact", () => {
 
     await copyContacts(query);
     await copyContacts(query);
+    expect(logged).toHaveBeenCalledOnce();
+
+    // Every document again leaves a contact as it is, and brings back a lost one.
+    const saved = () => query("select xmin::text, contacts.* from contacts");
+    const [first] = await saved();
+    logged.mockClear();
+    await copyContacts(query, { all: true });
+    expect(await saved()).toEqual([first]);
+    await query("truncate contacts");
+    logged.mockClear();
+    await copyContacts(query, { all: true });
 
     // The letter's record is broken, which is logged and stops nothing.
     expect(logged).toHaveBeenCalledOnce();

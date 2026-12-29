@@ -5,7 +5,8 @@ import { Tickets } from "@/components/tickets";
 
 export const metadata: Metadata = {
   title: "Tickets",
-  description: "WorkBot's copy of the ticketing system's tickets.",
+  description:
+    "The ticketing system's tickets and WorkBot's requests, and how far behind the copy is.",
 };
 
 export default function AdminTicketsPage() {
@@ -14,7 +15,8 @@ export default function AdminTicketsPage() {
       <div className="flex flex-col gap-1">
         <h1 className="text-2xl font-semibold tracking-tight">Tickets</h1>
         <p className="text-muted-foreground">
-          The ticketing system&apos;s issues in one shape, pulled every hour.
+          Tickets and contacts in one shape, wherever they live: pushed by
+          webhook, pulled every hour, and read again every night.
         </p>
       </div>
       <Suspense fallback={<p className="text-muted-foreground">Loading…</p>}>

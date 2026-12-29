@@ -5,14 +5,16 @@ import { z } from "zod";
 import { config } from "./config.ts";
 import { customer } from "./customer.ts";
 import { likePatterns, query, stripRefused } from "./db.ts";
+import { copyContacts } from "./document-contacts.ts";
 import { withGitHub } from "./github.ts";
 import type { Connection } from "./mcp.ts";
 
 // Every ticket in one shape, in the `shared_tickets` table: the customer's
 // GitHub issues, which a pull here copies, and WorkBot's own requests, which a
-// trigger in src/lib/schema.ts keeps in step. A pull deletes nothing, so an
-// issue deleted on GitHub stays in the copy. The terminal chat runs this file
-// in Node, so it imports by relative path.
+// trigger in src/lib/schema.ts keeps in step. GitHub's reach the copy 3 ways: a
+// webhook within seconds, a pull every hour, and a reconciliation every night,
+// which reads every issue. The terminal chat runs this file in Node, so it
+// imports by relative path.
 
 /** A ticket, whichever source it's from. */
 export const Ticket = z.object({
@@ -41,9 +43,10 @@ const Person = z.looseObject({ login: z.string().min(1) });
  * writes them in lower case and as objects. The fields a ticket doesn't use
  * stay, for its original record.
  */
-const Issue = z.looseObject({
+export const Issue = z.looseObject({
   number: z.int().positive(),
-  title: z.string().min(1),
+  // GitHub's MCP server gives an empty title for one that is only a tag.
+  title: z.string(),
   body: z.string().nullish(),
   state: z.enum(["OPEN", "CLOSED", "open", "closed"]),
   user: Person.nullish(),
@@ -53,6 +56,29 @@ const Issue = z.looseObject({
     .nullish(),
   updated_at: z.iso.datetime(),
 });
+
+/** The characters GitHub's MCP server takes out of a title and a body, since nobody can see them. */
+const invisible =
+  /[\u00AD\u061C\u180E\u200B\u200C\u200E\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069\uFEFF\u{E0001}\u{E0020}-\u{E007F}]/gu;
+const entities: Record<string, string> = {
+  "&lt;": "<",
+  "&gt;": ">",
+  "&amp;": "&",
+  "&quot;": '"',
+  "&#39;": "'",
+};
+
+/**
+ * A title as a reader sees it. GitHub's MCP server drops the tags in a title
+ * and escapes its other angle brackets; a webhook gives it as it was typed.
+ * Without this, the 2 would take turns replacing each other.
+ */
+const plainTitle = (title: string) =>
+  title
+    .replace(invisible, "")
+    .replace(/<(script|style)\b.*?<\/\1>/gi, "")
+    .replace(/<[a-z/!?][^>]*(>|$)/gi, "")
+    .replace(/&(?:lt|gt|amp|quot|#39);/g, (entity) => entities[entity]);
 
 /** What GitHub's `list_issues` answers. */
 const Page = z.object({
@@ -77,8 +103,8 @@ export function ticketOf(issue: unknown, repository: string) {
   return {
     id: `github#${number}`,
     number,
-    title: original.title,
-    body: original.body ?? "",
+    title: plainTitle(original.title).trim() || "Untitled",
+    body: (original.body ?? "").replace(invisible, ""),
     state: original.state.toLowerCase(),
     assignee: assigned[0]?.login ?? null,
     labels: (original.labels ?? []).map((label) =>
@@ -99,13 +125,14 @@ export function ticketSource(): string | undefined {
 
 /**
  * The repository's issues as tickets, a page at a time, the oldest change
- * first: those changed at `since` or later, or all of them. Throws when an
- * answer doesn't have the fields a ticket needs.
+ * first: those changed at `since` or later, or all of them, open and closed
+ * unless `state` picks one. Throws when an answer doesn't have the fields a
+ * ticket needs.
  */
 export async function* issuePages(
   call: Call,
   repository: string,
-  since?: string,
+  { since, state }: { since?: string; state?: "OPEN" | "CLOSED" } = {},
 ): AsyncGenerator<GitHubTicket[]> {
   const [owner, repo] = repository.split("/");
   let after: string | undefined;
@@ -117,6 +144,7 @@ export async function* issuePages(
       direction: "ASC",
       perPage: 100,
       ...(since && { since }),
+      ...(state && { state }),
       ...(after && { after }),
     });
     const { issues, pageInfo } = Page.parse(JSON.parse(answer));
@@ -133,13 +161,23 @@ export async function* issuePages(
 export const utc = (column: string) =>
   `to_char((${column}) at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')`;
 
+/** How a change on GitHub reaches the copy. */
+type Via = "webhook" | "pull" | "reconciliation";
+
 /**
  * Saves GitHub tickets, and their people as contacts. A version older than the
  * saved one is dropped, and one that says the same changes nothing. Two edits
  * in one second share a date, so the one saved last wins. The team and the
  * rules' changes aren't GitHub's, so they stay as they are.
+ *
+ * With `arrival`, each ticket that is new to the copy, or says something new,
+ * is logged with its lag. A comment only moves the date, so it isn't. A change
+ * from before `missedBefore` is logged as missed.
  */
-export async function saveTickets(tickets: GitHubTicket[]): Promise<void> {
+export async function saveTickets(
+  tickets: GitHubTicket[],
+  arrival?: { via: Via; missedBefore?: string },
+): Promise<void> {
   const people = tickets.flatMap((ticket) => ticket.people);
   await query(
     `with people as (
@@ -149,69 +187,162 @@ export async function saveTickets(tickets: GitHubTicket[]): Promise<void> {
        from jsonb_array_elements($2::text::jsonb) as person,
          lateral (select person->>'login' as login) as named
        on conflict (id) do nothing
+     ), saved as (
+       insert into shared_tickets as saved
+         (id, source, title, body, state, assignee, labels, link, updated_at, original)
+       select id, 'github', title, body, state, assignee, labels, link, "updatedAt", original
+       from jsonb_to_recordset($1::text::jsonb) as page (
+         id text, title text, body text, state text, assignee text,
+         labels jsonb, link text, "updatedAt" timestamptz, original jsonb
+       )
+       on conflict (id) do update set
+         title = excluded.title, body = excluded.body, state = excluded.state,
+         assignee = excluded.assignee, labels = excluded.labels,
+         link = excluded.link, updated_at = excluded.updated_at,
+         original = excluded.original
+       where saved.updated_at <= excluded.updated_at and (
+         saved.original is null or
+         (saved.title, saved.body, saved.state, saved.assignee, saved.labels,
+           saved.link, saved.updated_at)
+         is distinct from
+         (excluded.title, excluded.body, excluded.state, excluded.assignee,
+           excluded.labels, excluded.link, excluded.updated_at)
+       )
+       returning saved.*
      )
-     insert into shared_tickets as saved
-       (id, source, title, body, state, assignee, labels, link, updated_at, original)
-     select id, 'github', title, body, state, assignee, labels, link, "updatedAt", original
-     from jsonb_to_recordset($1::text::jsonb) as page (
-       id text, title text, body text, state text, assignee text,
-       labels jsonb, link text, "updatedAt" timestamptz, original jsonb
-     )
-     on conflict (id) do update set
-       title = excluded.title, body = excluded.body, state = excluded.state,
-       assignee = excluded.assignee, labels = excluded.labels,
-       link = excluded.link, updated_at = excluded.updated_at,
-       original = excluded.original
-     where saved.updated_at <= excluded.updated_at and (
-       saved.original is null or
-       (saved.title, saved.body, saved.state, saved.assignee, saved.labels,
-         saved.link, saved.updated_at)
-       is distinct from
-       (excluded.title, excluded.body, excluded.state, excluded.assignee,
-         excluded.labels, excluded.link, excluded.updated_at)
-     )`,
-    [tickets, people].map((rows) => JSON.stringify(stripRefused(rows))),
+     insert into ticket_log (ticket, via, event, lag)
+     select saved.id, $3::text,
+       case when saved.updated_at < $4::timestamptz then 'missed' else 'saved' end,
+       greatest(0, floor(extract(epoch from clock_timestamp() - saved.updated_at)))
+     from saved
+     -- The row as it was before this statement.
+     left join shared_tickets as old on old.id = saved.id
+     where $3::text is not null
+       and (old.title, old.body, old.state, old.assignee, old.labels)
+         is distinct from
+         (saved.title, saved.body, saved.state, saved.assignee, saved.labels)`,
+    [
+      ...[tickets, people].map((rows) => JSON.stringify(stripRefused(rows))),
+      arrival?.via ?? null,
+      arrival?.missedBefore ?? null,
+    ],
   );
 }
 
 /**
- * Pulls what changed since 5 minutes before the newest change in the copy, or
- * everything the first time, and answers how many tickets GitHub gave. Each
- * page is saved as it arrives. The oldest change comes first, so after a pull
- * that stops partway, the next one starts from the last change saved and
- * misses nothing. Only a pull that reaches the end is recorded.
- *
- * The 5 minutes are for a ticket edited twice in one second while a pull runs:
- * GitHub's dates stop at the second, so the copy can keep the first edit under
- * the second one's date. The next pull reads it again.
- *
- * Tickets with no original record don't count as copied: they are from before
- * it was kept, so the first pull after that reads everything again.
+ * When the last complete pull of the repository started, less 5 minutes, or
+ * null when the copy is still being filled. The 5 minutes cover a clock that
+ * differs from GitHub's, and a ticket edited twice in one second while a pull
+ * ran: GitHub's dates stop at the second, so the copy can hold the first edit
+ * under the second one's date.
+ */
+async function pulledSince(repository: string): Promise<string | null> {
+  const [row] = await query<{ since: string }>(
+    `select ${utc("pulled_at - interval '5 minutes'")} as since
+     from syncs where source = $1
+       and exists (select from shared_tickets where source = 'github')`,
+    [repository],
+  );
+  return row?.since ?? null;
+}
+
+/** Records a read that reached the end, by the time it started: what changed later may not be in it. */
+async function recordPull(
+  repository: string,
+  startedAt: string,
+  { reconciled = false } = {},
+): Promise<void> {
+  await query(
+    `insert into syncs (source, pulled_at, reconciled_at)
+     values ($1, $2, case when $3::boolean then now() end)
+     on conflict (source) do update set
+       pulled_at = greatest(syncs.pulled_at, excluded.pulled_at),
+       reconciled_at = coalesce(excluded.reconciled_at, syncs.reconciled_at)`,
+    [repository, startedAt, reconciled],
+  );
+}
+
+/**
+ * Pulls what changed since the last complete pull, or everything the first
+ * time, and answers how many tickets GitHub gave. It doesn't start from the
+ * newest change in the copy: the webhook may have brought that one and missed
+ * an older one. Each page is saved as it arrives, and only a pull that reaches
+ * the end is recorded, so the one after a failure misses nothing.
  */
 export async function pullTickets(
   call: Call,
   repository: string,
 ): Promise<number> {
-  const [newest] = await query<{ since: string | null }>(
-    `select ${utc("max(updated_at) - interval '5 minutes'")} as since
-     from shared_tickets where source = 'github' and original is not null`,
-  );
+  const startedAt = new Date().toISOString();
+  const since = await pulledSince(repository);
   let count = 0;
-  for await (const page of issuePages(
-    call,
-    repository,
-    newest.since ?? undefined,
-  )) {
-    await saveTickets(page);
+  for await (const page of issuePages(call, repository, {
+    since: since ?? undefined,
+  })) {
+    await saveTickets(page, since ? { via: "pull" } : undefined);
     count += page.length;
   }
-  await query(
-    `insert into syncs (source, pulled_at) values ($1, now())
-     on conflict (source) do update set pulled_at = excluded.pulled_at`,
-    [repository],
-  );
+  await recordPull(repository, startedAt);
   return count;
 }
+
+/**
+ * Reads every issue, saves what the copy missed, drops the tickets GitHub no
+ * longer has, and answers how many it read and dropped. It reads the open
+ * issues, the closed ones, then what changed since it started, so an issue
+ * that is created, closed or reopened meanwhile is in one of the 3. Nothing is
+ * dropped until all 3 are read.
+ */
+export async function reconcileTickets(
+  call: Call,
+  repository: string,
+): Promise<{ read: number; gone: number }> {
+  const startedAt = new Date().toISOString();
+  const since = await pulledSince(repository);
+  const copied = await query<{ id: string; version: string }>(
+    `select id, updated_at::text as version from shared_tickets
+     where source = 'github'`,
+  );
+
+  const read = new Set<string>();
+  for (const part of [
+    { state: "OPEN" },
+    { state: "CLOSED" },
+    { since: before(startedAt, 5) },
+  ] as const) {
+    for await (const page of issuePages(call, repository, part)) {
+      await saveTickets(
+        page,
+        since ? { via: "reconciliation", missedBefore: startedAt } : undefined,
+      );
+      for (const { id } of page) read.add(id);
+    }
+  }
+  if (read.size === 0 && copied.length > 0) {
+    throw new Error(
+      "GitHub listed no issues, but the copy has some, so none was dropped.",
+    );
+  }
+
+  const gone = await query(
+    // One saved again since the start, such as by the webhook, stays.
+    `with gone as (
+       delete from shared_tickets
+       using jsonb_to_recordset($1::text::jsonb) as unread (id text, version timestamptz)
+       where shared_tickets.id = unread.id and updated_at = version
+       returning shared_tickets.id
+     )
+     insert into ticket_log (ticket, via, event)
+     select id, 'reconciliation', 'gone' from gone returning ticket`,
+    [JSON.stringify(copied.filter(({ id }) => !read.has(id)))],
+  );
+  await recordPull(repository, startedAt, { reconciled: true });
+  return { read: read.size, gone: gone.length };
+}
+
+/** The time some minutes before another, as an ISO string. */
+const before = (time: string, minutes: number) =>
+  new Date(Date.parse(time) - minutes * 60_000).toISOString();
 
 /** Pulls the connected ticketing system's changes. Does nothing, and answers null, without one. */
 export async function syncTickets(): Promise<number | null> {
@@ -220,14 +351,58 @@ export async function syncTickets(): Promise<number | null> {
   return withGitHub(({ call }) => pullTickets(call, source));
 }
 
+/** Reconciles the copy with the connected ticketing system. Does nothing, and answers null, without one. */
+export async function reconcile(): Promise<{
+  read: number;
+  gone: number;
+} | null> {
+  const source = ticketSource();
+  if (!source) return null;
+  return withGitHub(({ call }) => reconcileTickets(call, source));
+}
+
+/** Has the trigger write again the ticket of each request whose ticket is missing or out of step. */
+export async function mapRequests(): Promise<void> {
+  await query(
+    `update requests set title = title where not exists (
+       select from shared_tickets
+       where shared_tickets.id = 'workbot#' || requests.id
+         and original = to_jsonb(requests)
+     )`,
+  );
+}
+
+/** Saves again the contact of every document. */
+export const mapContacts = () => copyContacts(query, { all: true });
+
+/** What a webhook says happened to an issue: a deleted or transferred one leaves the copy, and any other is saved. */
+export async function receiveIssue(
+  action: string,
+  issue: unknown,
+  repository: string,
+): Promise<void> {
+  const ticket = ticketOf(issue, repository);
+  if (action === "deleted" || action === "transferred") {
+    await query(
+      `with gone as (delete from shared_tickets where id = $1 returning id)
+       insert into ticket_log (ticket, via, event)
+       select id, 'webhook', 'gone' from gone`,
+      [ticket.id],
+    );
+    return;
+  }
+  const filled = await pulledSince(repository);
+  await saveTickets([ticket], filled ? { via: "webhook" } : undefined);
+}
+
 const columns = `id, source, title, state, assignee, labels, team, link,
   ${utc("updated_at")} as "updatedAt"`;
 
-/** GitHub's 100 most recently changed tickets, newest first. */
+/** The 100 most recently changed tickets, from every source, newest first. */
 export async function listTickets(): Promise<Ticket[]> {
   const rows = await query(
-    `select ${columns} from shared_tickets where source = 'github'
-     order by updated_at desc, split_part(id, '#', 2)::int desc limit 100`,
+    `select ${columns} from shared_tickets
+     order by updated_at desc, id desc limit 100`,
   );
   return z.array(Ticket).parse(rows);
 }
@@ -252,7 +427,41 @@ export async function findTickets(words: string): Promise<Ticket[]> {
   return z.array(Ticket).parse(rows);
 }
 
-/** When the repository's last complete pull finished, as an ISO string in UTC, or null before the first. */
+const Freshness = z.object({
+  tickets: z.number(),
+  contacts: z.number(),
+  /** The median lag in seconds over 7 days, or null with none logged. */
+  webhook: z.number().nullable(),
+  pull: z.number().nullable(),
+  /** What reconciliations found in the last day, and whether one finished in it. */
+  missed: z.number(),
+  gone: z.number(),
+  reconciled: z.boolean(),
+});
+
+/** How much the copy holds and how far behind it runs. */
+export async function freshness(): Promise<z.infer<typeof Freshness>> {
+  const median = (via: Via) =>
+    `percentile_cont(0.5) within group (order by lag)
+       filter (where via = '${via}')`;
+  const found = (event: string) =>
+    `(count(*) filter (where via = 'reconciliation' and event = '${event}'
+       and created_at > now() - interval '1 day'))::int`;
+  const [row] = await query(
+    `select
+       (select count(*)::int from shared_tickets) as tickets,
+       (select count(*)::int from contacts) as contacts,
+       ${median("webhook")} as webhook, ${median("pull")} as pull,
+       ${found("missed")} as missed, ${found("gone")} as gone,
+       exists (
+         select from syncs where reconciled_at > now() - interval '1 day'
+       ) as reconciled
+     from ticket_log where created_at > now() - interval '7 days'`,
+  );
+  return Freshness.parse(row);
+}
+
+/** When the repository's last complete pull started, as an ISO string in UTC, or null before the first. */
 export async function lastSync(repository: string): Promise<string | null> {
   const [row] = await query<{ pulledAt: string }>(
     `select ${utc("pulled_at")} as "pulledAt" from syncs where source = $1`,

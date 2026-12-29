@@ -186,7 +186,7 @@ export function ticketTools(confirm: Confirm): Tool[] {
           dry_run,
           {
             look: async (call, { since }) => {
-              for await (const page of issuePages(call, source, since)) {
+              for await (const page of issuePages(call, source, { since })) {
                 const found = page.find(
                   (issue) => lastLine(issue.body) === signature,
                 );

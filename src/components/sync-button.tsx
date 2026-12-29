@@ -1,20 +1,26 @@
 "use client";
 
-import { RefreshCw } from "lucide-react";
 import { useActionState } from "react";
 
 import { PendingButton } from "@/components/pending-button";
-import { syncNow } from "@/lib/ticket-actions";
 
-/** Pulls the tickets now, and says so when it fails. */
-export function SyncButton() {
-  const [state, action] = useActionState(syncNow, {});
+/** Runs a sync action, and says so when it fails. */
+export function SyncButton({
+  action,
+  busy,
+  children,
+}: {
+  action: () => Promise<{ error?: string }>;
+  /** What the button says while it runs. */
+  busy: string;
+  children: React.ReactNode;
+}) {
+  const [state, submit] = useActionState(action, {});
 
   return (
-    <form action={action} className="contents">
-      <PendingButton variant="outline" busy="Syncing…">
-        <RefreshCw aria-hidden />
-        Sync now
+    <form action={submit} className="contents">
+      <PendingButton variant="outline" busy={busy}>
+        {children}
       </PendingButton>
       <p
         aria-live="polite"

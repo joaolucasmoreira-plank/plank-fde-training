@@ -102,19 +102,26 @@ export const saveContact = (contact: string, document: string) => `
   on conflict (id) do update set
     name = coalesce(contacts.name, excluded.name),
     company = coalesce(contacts.company, excluded.company),
-    phone = coalesce(contacts.phone, excluded.phone)`;
+    phone = coalesce(contacts.phone, excluded.phone)
+  where (contacts.name is null and excluded.name is not null)
+    or (contacts.company is null and excluded.company is not null)
+    or (contacts.phone is null and excluded.phone is not null)`;
 
-/** Saves the contacts of the documents saved before contacts were kept, once each. */
+/**
+ * Saves the contacts of the documents saved before contacts were kept, or of
+ * every document with `all`. A contact that's already there stays as it is.
+ */
 export async function copyContacts(
   run: (
     text: string,
     params: readonly unknown[],
   ) => Promise<Record<string, unknown>[]>,
+  { all = false } = {},
 ): Promise<void> {
   const rows = await run(
-    `select id, kind, data from documents where not contact_saved
+    `select id, kind, data from documents where $1 or not contact_saved
      order by created_at, seq`,
-    [],
+    [all],
   );
   for (const { id, ...row } of rows) {
     const record = DocumentRecord.safeParse(row);
@@ -124,8 +131,10 @@ export async function copyContacts(
     try {
       await run(
         `with document as (
+           select id from documents where id = $2::uuid
+         ), done as (
            update documents set contact_saved = true
-           where id = $2::uuid and not contact_saved returning id
+           where id = $2::uuid and not contact_saved
          ) ${contact ? saveContact("$1", "document") : "select $1::text from document"}`,
         [contact && JSON.stringify(contact), id],
       );

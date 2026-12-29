@@ -5,8 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import { SyncButton } from "@/components/sync-button";
 
-const syncNow = vi.hoisted(() => vi.fn<() => Promise<{ error?: string }>>());
-vi.mock("@/lib/ticket-actions", () => ({ syncNow }));
+const sync = vi.fn<() => Promise<{ error?: string }>>();
 
 // Tells React that act() runs here, as it does for testing libraries.
 (
@@ -20,7 +19,13 @@ beforeEach(() => {
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
-  act(() => root.render(<SyncButton />));
+  act(() =>
+    root.render(
+      <SyncButton action={sync} busy="Syncing…">
+        Sync now
+      </SyncButton>,
+    ),
+  );
 });
 afterEach(() => {
   act(() => root.unmount());
@@ -31,7 +36,7 @@ const button = () => host.querySelector("button")!;
 
 it("is disabled while it pulls, then says when the pull failed", async () => {
   let answer!: (state: { error?: string }) => void;
-  syncNow.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+  sync.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
 
   await act(async () => button().click());
   expect(button().disabled).toBe(true);

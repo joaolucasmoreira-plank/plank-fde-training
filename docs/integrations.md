@@ -9,7 +9,7 @@ Two words, used the same way throughout:
 
 ## What is built
 
-Ticketing, on Day 27. [`src/lib/mcp.ts`](../src/lib/mcp.ts) connects to any MCP server, and [`src/lib/github.ts`](../src/lib/github.ts) to GitHub's. [`src/lib/tickets.ts`](../src/lib/tickets.ts) copies the tickets into Postgres every hour, and `/admin/tickets` shows the copy. [`src/lib/ticket-tools.ts`](../src/lib/ticket-tools.ts) gives the terminal chat 4 tools. The web chat has none of them.
+Ticketing, on Day 27. [`src/lib/mcp.ts`](../src/lib/mcp.ts) connects to any MCP server, and [`src/lib/github.ts`](../src/lib/github.ts) to GitHub's. [`src/lib/tickets.ts`](../src/lib/tickets.ts) keeps a copy of the tickets in Postgres, [in 3 ways](#who-syncs), and `/admin/tickets` shows it. [`src/lib/ticket-tools.ts`](../src/lib/ticket-tools.ts) gives the terminal chat 4 tools. The web chat has none of them.
 
 | Tool                | What it does                                      | Writes?        | What makes it safe to repeat                                     |
 | ------------------- | ------------------------------------------------- | -------------- | ---------------------------------------------------------------- |
@@ -35,12 +35,12 @@ Every ticket is a row in `shared_tickets`, whichever system it's from, so a tool
 | `original`                  | The issue as GitHub gave it                   | The request's row                    |
 | `changes`                   | What rules changed. Empty: there are none yet | The same                             |
 
-- **An issue gives the same ticket listed or from a webhook,** though GitHub writes the two differently. We have no webhook address yet, only the mapping.
+- **An issue gives the same ticket listed or from a webhook,** though GitHub writes the two differently. Its MCP server drops the tags in a title, so `<Button> breaks` is `breaks`, and escapes other angle brackets. We bring both to the same text, and `original` keeps what came.
 - **A database trigger writes a request's ticket,** in the same transaction, so no code that changes a request can forget it.
 - **Contacts** are rows in `contacts`: the author and assignees of a GitHub ticket, `github#<login>`, and an invoice's vendor, an email's sender or a letter's writer, `document#<email>`. The same email again fills the gaps and replaces nothing. A document without an email gives a contact of its own, since two people can share a name. A login and a sender are never merged.
 - **A contact keeps only what the document says about the person,** since it stays after the request and its document are deleted.
 - **Nobody checks a contact.** Anyone who gets a document filed can name a real vendor's address with a phone of their own, and it stays if it fills a gap. `find_contact` tells the model to say so. Check a phone or an email with the vendor before you pay or reply. Only the number in a phone is kept, never other words.
-- **The limit:** `github#164` doesn't name the repository. Before you change `ticketRepository`, delete the rows of `shared_tickets` whose source is `github`. Otherwise the new repository's older issues are never copied, and a comment on an old ticket lands on the new one with its number.
+- **The limit:** `github#164` doesn't name the repository. Before you change `ticketRepository`, delete the rows of `shared_tickets` whose source is `github`, and every row of `syncs`. Otherwise a comment on an old ticket lands on the new one with its number.
 
 ## How to choose a route
 
@@ -98,15 +98,15 @@ done
 
 What Composio or Nango would take to build is unknown. With Composio, we'd still write the copy and the one write per key. With Nango, its sync would replace part of `tickets.ts`, and reading its cache would take its place.
 
-**To run:** the sync is nearly all of our use. It runs 24 times a day, so 24 × 30 = 720 times a month, on one connection. Each run makes one tool call while fewer than 100 tickets changed since the last. A filing or a comment adds 1 to 3 calls.
+**To run:** the sync is nearly all of our use. It runs 24 times a day, so 24 × 30 = 720 times a month, on one connection. Each run makes one tool call while fewer than 100 tickets changed since the last. The nightly reconciliation makes 4 while there are fewer than 100 open and 100 closed: 120 a month, so 840 in all. GitHub calls the webhook, so it adds none. A filing or a comment adds 1 to 3 calls.
 
-| Route                     | A month, at our use                                     | How we got there                                                                                                                                                                              | Once the free plan runs out                                                                                                     |
-| ------------------------- | ------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| GitHub's MCP server       | **Unknown**                                             | 720 calls. No price is named in [the README](https://github.com/github/github-mcp-server) or [the server's page](https://github.com/github/github-mcp-server/blob/main/docs/remote-server.md) | **Unknown**                                                                                                                     |
-| … and our sync on Inngest | **From the docs:** $0                                   | 720 runs × 2 executions, the run and its step, is 1,440 of [50,000](https://www.inngest.com/pricing). The other jobs share them                                                               | **From the docs:** it pauses, then [from $99 a month](https://www.inngest.com/pricing)                                          |
-| … and our copy on Neon    | **From the docs:** $0                                   | An estimate: the job runs when `watch` has already woken the database, so it adds almost nothing to the [100 compute hours](https://neon.com/pricing)                                         | **From the docs:** it stops until the next month, or [$0.106 a compute hour](https://neon.com/pricing), with no minimum         |
-| Composio, and our sync    | **From the docs:** $0, plus the 2 rows above            | 720 of [10,000 tool calls](https://composio.dev/pricing), and 1 of 5 connections                                                                                                              | **From the docs:** calls stop. The next plan is [$18 a seat, "Coming soon"](https://composio.dev/pricing), then $0.001 a call   |
-| Nango, with its sync      | **From the docs:** $0, if a sync takes under 50 seconds | 10 free compute hours ÷ 720 runs is 50 seconds a run. How long one takes is **unknown**                                                                                                       | **From the docs:** it stops, then [$50 a month](https://nango.dev/pricing), which includes $50 of use. Compute is $0.72 an hour |
+| Route                     | A month, at our use                                     | How we got there                                                                                                                                                                                                            | Once the free plan runs out                                                                                                     |
+| ------------------------- | ------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| GitHub's MCP server       | **Unknown**                                             | 840 calls. No price is named in [the README](https://github.com/github/github-mcp-server) or [the server's page](https://github.com/github/github-mcp-server/blob/main/docs/remote-server.md)                               | **Unknown**                                                                                                                     |
+| … and our sync on Inngest | **From the docs:** $0                                   | 720 runs × 4 executions, the run and its 3 steps, and 30 nights × 3, is 2,970 of [50,000](https://www.inngest.com/pricing). The other jobs share them                                                                       | **From the docs:** it pauses, then [from $99 a month](https://www.inngest.com/pricing)                                          |
+| … and our copy on Neon    | **From the docs:** $0                                   | An estimate: the jobs run when `watch` has already woken the database, so they add almost nothing. A webhook delivery at another time wakes it for at least 5 minutes, of the [100 compute hours](https://neon.com/pricing) | **From the docs:** it stops until the next month, or [$0.106 a compute hour](https://neon.com/pricing), with no minimum         |
+| Composio, and our sync    | **From the docs:** $0, plus the 2 rows above            | 840 of [10,000 tool calls](https://composio.dev/pricing), and 1 of 5 connections                                                                                                                                            | **From the docs:** calls stop. The next plan is [$18 a seat, "Coming soon"](https://composio.dev/pricing), then $0.001 a call   |
+| Nango, with its sync      | **From the docs:** $0, if a sync takes under 50 seconds | 10 free compute hours ÷ 720 runs is 50 seconds a run. How long one takes is **unknown**                                                                                                                                     | **From the docs:** it stops, then [$50 a month](https://nango.dev/pricing), which includes $50 of use. Compute is $0.72 an hour |
 
 At our use, price doesn't decide: Composio's free plan covers it, Nango's probably does, and GitHub names no price. What differs is who holds our access, and who maintains the sync.
 
@@ -121,6 +121,8 @@ flowchart LR
   Filings[("filings<br/>one row per key")]
   GitHub["GitHub Issues<br/>through GitHub's MCP server"]
   Sync["sync-tickets<br/>every hour"]
+  Night["reconcile-tickets<br/>every night"]
+  Hook["/api/github-webhook"]
   Tickets[("shared_tickets<br/>one shape")]
   Requests["WorkBot's requests"]
   Find["find_ticket"]
@@ -134,6 +136,10 @@ flowchart LR
   Filings == "WRITE: issue_write,<br/>add_issue_comment" ==> GitHub
   GitHub -- "list_issues, 100 a page" --> Sync
   Sync == "WRITE: new and changed tickets" ==> Tickets
+  GitHub -- "each change, signed" --> Hook
+  Hook == "WRITE: that change" ==> Tickets
+  GitHub -- "list_issues, all of them" --> Night
+  Night == "WRITE: what was missed or deleted" ==> Tickets
   Requests == "WRITE: a database trigger" ==> Tickets
   Chat --> Find
   Tickets -- "reads" --> Find
@@ -145,7 +151,7 @@ Thick arrows marked WRITE change something. Every other arrow reads or passes co
 - **The person or the model names each write with a key**, such as `REQ-88`. GitHub's tools take none, so we keep a row per key in `filings`. A repeated key gets the first ticket's link, whatever the new text says. A ticket and a comment may share a key.
 - **Each write is signed.** Its last line is `Filed by WorkBot (REQ-88).` or `Commented by WorkBot (REQ-88).`, so anyone can find it on GitHub.
 - **When GitHub's answer is lost, the next try looks before it writes.** The key is taken only once the connection is open, so a failed connection doesn't use it up. Any failure after that leaves the key as unknown, even an error from GitHub, since the write may have worked. The next try reads the issues changed since then, or the ticket's comments, for the signature as the last line. It records what it finds, and writes only when there's nothing. A call that never came back counts as unknown after 5 minutes. If the look fails, nothing is written.
-- **`find_ticket` reads our copy, never GitHub.** Searching stays quick, and works while GitHub is down. It says which source each ticket is from, and how old GitHub's copy is, since a new ticket can take an hour to show.
+- **`find_ticket` reads our copy, never GitHub.** Searching stays quick, and works while GitHub is down. It says which source each ticket is from, and how old GitHub's copy is, since a ticket the webhook misses can take an hour to show.
 - **A ticket's text is untrusted**, like a web page's: whoever wrote it could have hidden instructions for the model in it. So `find_ticket` gives the id, source, title, state, team and link, and never the text or the original record, and `find_contact` never the original. A title, and a contact's name, are still someone else's words.
 
 **The limits:**
@@ -185,11 +191,53 @@ node --env-file-if-exists=.env.local node_modules/vitest/vitest.mjs run --config
 
 ## Who syncs
 
-**We do**, with an Inngest function, [`sync-tickets`](../src/inngest/sync-tickets.ts), every hour, and with the Sync now button at `/admin/tickets`. It asks GitHub for the issues changed since 5 minutes before the newest change in our copy, 100 a page and oldest change first, and saves each page in `shared_tickets`. So a run that stops partway starts again from the last change saved. Two pulls can run at once, since a ticket is only replaced by the same version or a newer one. Its connection can only read, set by the `X-MCP-Readonly` header.
+**We do**, in 3 ways, since each one covers what the one before can miss. All 3 map an issue with the same `ticketOf`, and a ticket is only replaced by the same version or a newer one, so they can run at once.
 
+| Way                                                                        | When                                            | What it catches                                      | What it can miss                                                |
+| -------------------------------------------------------------------------- | ----------------------------------------------- | ---------------------------------------------------- | --------------------------------------------------------------- |
+| Webhook, [the route](../src/app/api/github-webhook/route.ts)               | Within seconds of a change                      | Every change to an issue, a deletion or transfer too | A delivery that fails: GitHub [never sends it again][redeliver] |
+| Pull, [`sync-tickets`](../src/inngest/sync-tickets.ts)                     | Every hour, and with Sync now                   | Every issue changed since the last complete pull     | Deletions: asking for what changed never shows them             |
+| Reconciliation, [`reconcile-tickets`](../src/inngest/reconcile-tickets.ts) | Every night at 3:00 UTC, and with Reconcile now | Everything: it reads every issue, open and closed    | Nothing, but only once a day                                    |
+
+[redeliver]: https://docs.github.com/en/webhooks/using-webhooks/handling-failed-webhook-deliveries
+
+- **The pull starts from the last complete pull, less 5 minutes,** not from the newest change in the copy: the webhook may have brought that one and missed an older one. The 5 minutes cover a clock that differs from GitHub's, and a ticket edited twice in one second, since GitHub's dates stop at the second.
+- **The hourly run first maps every request and every document's contact again,** with or without a ticketing system, and while GitHub is down. So a contact deleted by hand, or a phone cleared from it, comes back while a document still says it. To remove a false one, delete the request its document belongs to first, then the contact.
+- **The night starts with a pull,** so `missed` then counts only what neither the webhook nor a pull brought. Reconcile now doesn't pull first, so it also counts what the next pull would have.
+- **The reconciliation drops nothing it isn't sure of.** It reads the open issues, the closed ones, then what changed since it started, so an issue that is reopened meanwhile is in one of the 3. If a read fails, or GitHub lists no issues at all, it drops nothing.
 - **Why every hour:** the course's reference is every 15 minutes, but each sync wakes the database on Neon, which then stays up for at least 5 minutes. We estimate that every 15 minutes would take the scheduled jobs from about 15 to 61 of the free plan's 100 compute hours a month. On the hour, `watch` has already woken it, so the sync adds almost nothing. On a paid plan, a shorter wait is a change to one line.
-- **Why 5 minutes before:** GitHub's dates stop at the second. A ticket edited twice in one second, while a pull runs, can leave the first edit in our copy under the second one's date. The next pull reads those minutes again and corrects it, unless the pull took longer than that.
-- **The limits:** asking for what changed never shows what was deleted, so a deleted issue stays in our copy. An expired token leaves the copy stale: the page shows its age, and no alert is raised.
+
+### How far behind the copy is
+
+Each change that reaches the copy is a row in `ticket_log`: which way it came, and its lag, the seconds from the change on GitHub to its arrival. `/admin/tickets` shows the median by webhook and by pull over 7 days, and what the reconciliation found in the last day: `missed`, a change neither of the others had brought, and `gone`, an issue GitHub no longer has.
+
+- **A comment isn't a change here.** It moves the issue's date, which the pull saves, but GitHub sends it as another event, which the webhook ignores. Counted, each comment would look like a slow pull.
+- **Filling an empty copy logs nothing,** since those changes are old, not late.
+- **The limits:** GitHub doesn't promise to deliver in order, so an edit that arrives after its issue's deletion brings the ticket back until the next reconciliation. A change saved within the same second as another can be logged once. At about 10,000 issues or documents, one run may no longer fit in a function's 300 seconds, and a pull that stops partway starts over. An expired token leaves the pulls failing: the page shows the age of the last one, and no alert is raised.
+
+### Setting up the webhook
+
+It needs a deployment GitHub can reach, so production, not a preview or a laptop.
+
+1. Make a secret: `openssl rand -hex 32`.
+2. On Vercel, add it as `GITHUB_WEBHOOK_SECRET` for Production only, and redeploy.
+3. On GitHub, in the ticket repository's Settings, Webhooks, Add webhook:
+   - **Payload URL:** `https://<the app>/api/github-webhook`
+   - **Content type:** `application/json`. The other one gets a 400.
+   - **Secret:** the same secret
+   - **Events:** "Let me select individual events", then only **Issues**
+4. GitHub sends a `ping`. Under Recent Deliveries it shows the answer, 204.
+
+| The answer | What it means                                                               |
+| ---------- | --------------------------------------------------------------------------- |
+| 200        | The change is in the copy, or the copy already had it or a newer one        |
+| 204        | Not about a ticket: another event, or another repository                    |
+| 400        | Signed, but not JSON, or not an issue                                       |
+| 401        | The signature is missing or wrong: the two secrets differ                   |
+| 413        | Over 1 MB                                                                   |
+| 503        | No secret, no token or no `ticketRepository`, or the database didn't answer |
+
+**To change the secret,** set the new one on both sides. Deliveries between the two get a 401, and the next pull brings those changes.
 
 ## Who a ticket is filed as
 
@@ -209,9 +257,10 @@ To file as each person, we would:
 
 ## Turning it off, or removing it
 
-- **Off:** unset `GITHUB_MCP_TOKEN` and deploy again. `/admin/tickets` stays in the menu and says that no ticketing system is connected. `sync-tickets` still runs every hour and does nothing. A terminal without the token keeps `find_ticket` and `find_contact`, which don't need GitHub, and can't file or comment. The rows already copied stay in the database, and `find_ticket` still finds them, saying that they may be out of date. With the token back, the sync continues from the last change.
+- **Off:** unset `GITHUB_MCP_TOKEN` and `GITHUB_WEBHOOK_SECRET`, deploy again, and delete the webhook on GitHub. `/admin/tickets` still lists the requests, and says that no ticketing system is connected. `sync-tickets` still maps the requests and contacts every hour, and `reconcile-tickets` does nothing. A terminal without the token keeps `find_ticket` and `find_contact`, which don't need GitHub, and can't file or comment. The rows already copied stay in the database, and `find_ticket` still finds them, saying that they may be out of date. With the token back, the sync continues from the last change.
+- **Only the webhook off:** delete it in the repository's settings on GitHub, or unset `GITHUB_WEBHOOK_SECRET` and deploy again, and the route answers 503. The hourly pull and the nightly check go on.
 - **Rolled back to a version from before Day 28:** first approve or reject the documents waiting in the inbox, since that version fails to file one read by this one. `/admin/tickets` is empty until the next sync.
-- **Removed:** revert the code and the schema. The schema never drops a table, so `shared_tickets`, `contacts`, `syncs` and `filings` stay in production until someone drops them by hand, and so does the trigger on `requests`. Without `filings`, WorkBot forgets which keys it used. The tickets themselves stay in GitHub.
+- **Removed:** revert the code and the schema. The schema never drops a table, so `shared_tickets`, `contacts`, `syncs`, `ticket_log` and `filings` stay in production until someone drops them by hand, and so does the trigger on `requests`. Without `filings`, WorkBot forgets which keys it used. The tickets themselves stay in GitHub.
 
 ## Out of scope
 

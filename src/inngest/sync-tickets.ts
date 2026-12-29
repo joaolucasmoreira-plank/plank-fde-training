@@ -1,15 +1,15 @@
 import { cron } from "inngest";
 
-import { syncTickets } from "@/lib/tickets";
+import { mapContacts, mapRequests, syncTickets } from "@/lib/tickets";
 
 import { inngest } from "./client";
 import { ticketSyncRequested } from "./events";
 
 /**
- * Pulls the customer's tickets into our copy every hour, and on
- * `tickets/sync.requested`. A retry continues from the last page saved. The run
- * answers how many tickets it pulled, or null when no ticketing system is
- * connected. It runs on the hour, when `watch` has already woken the database,
+ * Every hour, and on `tickets/sync.requested`, maps every request and every
+ * document's contact again, then pulls what changed in the customer's tickets.
+ * The run answers how many tickets it pulled, or null when no ticketing
+ * system is connected; the first 2 steps run either way. It runs on the hour, when `watch` has already woken the database,
  * so it adds almost no compute time on Neon.
  */
 export const syncTicketsJob = inngest.createFunction(
@@ -18,5 +18,10 @@ export const syncTicketsJob = inngest.createFunction(
     retries: 3,
     triggers: [cron("0 * * * *"), ticketSyncRequested],
   },
-  async ({ step }) => ({ pulled: await step.run("pull", syncTickets) }),
+  async ({ step }) => {
+    // First what doesn't need GitHub, so it runs even while GitHub is down.
+    await step.run("map-requests", mapRequests);
+    await step.run("map-contacts", mapContacts);
+    return { pulled: await step.run("pull", syncTickets) };
+  },
 );

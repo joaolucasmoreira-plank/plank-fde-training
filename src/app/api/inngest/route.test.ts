@@ -26,14 +26,15 @@ describe("GET /api/inngest", () => {
     expect(response.status).toBe(200);
     const body = await response.json();
     // document-approval, its onFailure handler, which runs as its own
-    // function, reminders, sync-tickets and watch.
+    // function, reconcile-tickets, reminders, sync-tickets and watch.
     expect(functions.map((fn) => fn.id())).toEqual([
       "document-approval",
+      "reconcile-tickets",
       "reminders",
       "sync-tickets",
       "watch",
     ]);
-    expect(body).toMatchObject({ mode: "dev", function_count: 5 });
+    expect(body).toMatchObject({ mode: "dev", function_count: 6 });
   });
 });
 
