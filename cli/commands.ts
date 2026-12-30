@@ -527,11 +527,19 @@ export async function confirmSend(
     print("Nothing was sent: only a person at a terminal can say yes.");
     return false;
   }
+  return askYes("Send this to GitHub?", input);
+}
+
+/** Asks a person a yes or no question. Only `y` or `yes` agrees. */
+export async function askYes(
+  question: string,
+  input: Interface,
+): Promise<boolean> {
   const answer = await new Promise<string>((resolve) => {
     // Ctrl+D closes the input, and the question would never be answered.
     const closed = () => resolve("");
     input.once("close", closed);
-    input.question("Send this to GitHub? (yes/no) ", (line) => {
+    input.question(`${question} (yes/no) `, (line) => {
       input.off("close", closed);
       resolve(line);
     });

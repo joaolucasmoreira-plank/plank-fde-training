@@ -92,3 +92,17 @@ The build fails, and so does every program that reads the rules, with the file a
 - **A wrong name or value** is reported where its rule starts, all of them at once: `content/customers/fieldstone-supply.rules is wrong. Line 4, column 1: There is no team "legal".` So is a repeated rule, a word that isn't one lowercase word, a domain that isn't one and an empty reason.
 
 [D27](../brain/architecture/decisions.md#d27-the-rules-have-a-language-of-their-own) says why the rules have a language, and why Ohm reads it.
+
+## Have a model write it
+
+```
+pnpm rule "Send tickets about access, accounts, passwords or laptops to IT"
+```
+
+1. **It proposes.** A model gets this page, what a rule can read, the customer's teams and roles, and the current rules. It gets no ticket, contact or invoice. It writes one rule, which is checked as the files are. A wrong one goes back once with the error, and a second wrong one is refused. A sentence no rule can express is refused too, with the reason.
+2. **It tries the rule,** after the current ones, on up to 100 of the latest records in `DATABASE_URL`'s database: GitHub's tickets, contacts from documents, or invoices already filed. It lists what would change, before and after, and saves nothing.
+3. **You decide.** A yes typed in the terminal adds the rule at the end of the file of the customer in `CUSTOMER`. Any other answer adds nothing. `--approve` is that yes given in advance, for someone who will read the change in a pull request.
+
+Then finish as [for any rule](data-layer.md#the-rules): move it if another should win first, update the table there if it's Fieldstone Supply's, and merge. The live site uses it once it's deployed. A run costs about a cent.
+
+The dry run only knows the records in that database, often a developer's own, so a rule that changes nothing there can still change something live. [D28](../brain/architecture/decisions.md#d28-a-model-proposes-a-rule-and-a-person-approves-it) says why a person decides.

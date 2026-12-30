@@ -347,7 +347,7 @@ flowchart TB
   subgraph Clients["Clients"]
     Browser["Browser (signed-in employee)"]
     Visitor["Public visitor"]
-    Terminal["Terminal: pnpm chat / scrape / browse / video / extract / eval / eval:generate / routes / knowledge:index"]
+    Terminal["Terminal: pnpm chat / scrape / browse / video / extract / eval / eval:generate / routes / rule / knowledge:index"]
     ClaudeCode["Claude Code (.mcp.json)"]
   end
 

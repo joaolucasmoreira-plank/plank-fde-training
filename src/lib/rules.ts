@@ -125,14 +125,19 @@ export function parseRules(
   return rules;
 }
 
-const product = parseRules(
+/** The product's rules, which run before a customer's. */
+export const productRules = parseRules(
   readFileSync(path.join(process.cwd(), "content", "rules.rules"), "utf8"),
   "content/rules.rules",
 );
 const own = `${config.customer}.rules`;
 export const rules = [
-  ...product,
-  ...parseRules(readCustomerFile(own), `content/customers/${own}`, product),
+  ...productRules,
+  ...parseRules(
+    readCustomerFile(own),
+    `content/customers/${own}`,
+    productRules,
+  ),
 ];
 
 /** What a rule changed: the field's value before and after. */
@@ -196,13 +201,14 @@ type ContactFields = {
 export function cleanContact(
   { company, email, phone }: ContactFields,
   earlier: readonly Change[] = [],
+  from: readonly Rule[] = rules,
 ): { company: string | null; phone: string | null; changes: Change[] } {
   const given = { company, phone };
   for (const { field, before } of earlier) {
     if (field === "company" || field === "phone") given[field] = before;
   }
   const clean = { ...given, changes: [] as Change[] };
-  for (const rule of rules) {
+  for (const rule of from) {
     if (rule.on !== "contact") continue;
     const before = clean[rule.field];
     const after =
@@ -219,16 +225,13 @@ export function cleanContact(
 }
 
 /** The team the first rule that fits gives a ticket without one, by its labels and its title, never its text. */
-export function teamOf({
-  title,
-  labels,
-}: {
-  title: string;
-  labels: readonly string[];
-}): { team: string | null; changes: Change[] } {
+export function teamOf(
+  { title, labels }: { title: string; labels: readonly string[] },
+  from: readonly Rule[] = rules,
+): { team: string | null; changes: Change[] } {
   const words = new Set(title.toLowerCase().match(/[\p{L}\p{N}]+/gu));
   const names = labels.map((label) => label.trim().toLowerCase());
-  for (const rule of rules) {
+  for (const rule of from) {
     if (rule.on !== "ticket") continue;
     const team =
       rule.do === "set"

@@ -70,6 +70,18 @@ Admins can see it at `/admin/tickets`: how many tickets and contacts there are, 
 
 You can see it all at `/admin/tickets`, which now lists the contacts too. It isn't perfect: it reads only the invoice's total, and it doesn't convert money, so 5,001 of any currency counts as large.
 
+**Write the rules in a small language (a recipe anyone can read).** The rules that tidy tickets, contacts and invoices used to be written in a format full of brackets. Now each one reads almost like a sentence, and a note beside it can say why it's there:
+
+```
+# Large amounts need a second look.
+rule large-invoice
+  on invoice total
+  when over 5000
+  do review by finance-lead because "Over 5,000, so the finance lead should check it."
+```
+
+The 7 rules do exactly what they did before. What changes is what happens when someone makes a mistake: WorkBot refuses to be built and names the file, the line and the column, like a teacher pointing at the misspelled word. It can also turn its rules back into text. The page `docs/config.md` explains the whole language, with an example of each kind of rule. A new kind of rule still needs a programmer.
+
 **Give people roles, starting with the finance lead (a name on the door).** WorkBot already stopped large invoices so the finance lead could check them, but it didn't know who that was, so it asked every admin. Now an admin can open `/admin/settings` and press "Make finance lead" beside a person. The page shows who gave the role and when.
 
 - **An invoice over 5,000 in the inbox:** only the finance leads get the message and the daily reminder, and only they can approve or reject it. Other admins see "Waiting for the finance lead".

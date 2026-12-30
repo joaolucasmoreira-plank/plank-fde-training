@@ -10,7 +10,7 @@ Built, on Day 28:
 | ----------------------------------------------- | ------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
 | [One shape](#one-shape)                         | GitHub's issues and WorkBot's requests in one table, contacts in another  | A request's ticket: never behind. A contact from a document: saved with it              |
 | [Three paths](#how-the-ticket-copy-stays-fresh) | A webhook, an hourly pull and a nightly reconciliation of GitHub's issues | Seconds by webhook, up to an hour by pull, a day for a deletion that the webhook missed |
-| [The rules](#the-rules)                         | 7 rules clean contacts and tickets, and flag large invoices               | An edited rule reaches saved tickets and contacts within the hour                       |
+| [The rules](#the-rules)                         | 8 rules clean contacts and tickets, and flag large invoices               | An edited rule reaches saved tickets and contacts within the hour                       |
 | [The page cache](#the-web-pages-we-keep)        | Keeps each web page a person had WorkBot read                             | Up to a day, and the answer says how old                                                |
 
 **Not built:** deals, a second external system, an alert for a stale copy, a cache age for each field, a contact's age, and deleting old contacts and logs. [What isn't built](#what-isnt-built) says what each waits for.
@@ -80,6 +80,7 @@ What has a right answer is decided by a rule, not a model. The first 3 are the p
 | `team-support`       | To support, for a word such as `customer`                                                                                                                                                                                                 |
 | `team-operations`    | To operations, for a word such as `printer`                                                                                                                                                                                               |
 | `large-invoice`      | Marks a total over 5,000, in any currency, for the finance lead to check, with the reason                                                                                                                                                 |
+| `team-it`            | Gives a ticket to IT, for a word such as `password`, when no team rule above fits                                                                                                                                                         |
 
 - **The first team rule that fits wins,** in the order above. It matches whole words, whatever the letter case, and never reads the ticket's text. A ticket that fits none has no team. A request keeps its own.
 - **Every change is recorded** in the row's `changes`: the rule, the field, and the value before and after. The rules start again from the value before, so running them twice changes nothing.
@@ -90,7 +91,7 @@ What has a right answer is decided by a rule, not a model. The first 3 are the p
 
 **To add a rule, or change one:**
 
-1. Edit `content/rules.rules` for every customer, or `content/customers/<id>.rules` for one, which is the only place that can name a team or a role. [The language's page](config.md) has an example of each kind of rule. Copy one that does the same thing, and say why it's there in a comment, after `#`.
+1. Edit `content/rules.rules` for every customer, or `content/customers/<id>.rules` for one, which is the only place that can name a team or a role. [The language's page](config.md) has an example of each kind of rule. Copy one that does the same thing, and say why it's there in a comment, after `#`. Or [have a model write it](config.md#have-a-model-write-it) with `pnpm rule "<what it should do>"`, which shows what it would change before you say yes.
 2. Put a team or review rule where it should be tried: the first that fits wins. With 2 limits on a total, put the higher one first.
 3. For one of the product's rules or Fieldstone Supply's, update the table above to match, in the same order. Then run `pnpm test src/lib/rules.test.ts`, which fails when they differ. A typo, a repeated id, or a team or role that isn't in the customer's file fails it, and the build, with the line and column.
 4. Merge. New rows follow the rule at once, and saved tickets and contacts within the hour, or with Sync now. An invoice already filed isn't flagged again.

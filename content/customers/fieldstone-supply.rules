@@ -27,3 +27,8 @@ rule large-invoice
   when over 5000
   do review by finance-lead
     because "Over 5,000, so the finance lead should check it."
+
+rule team-it
+  on ticket team
+  when title has "access", "accesses", "account", "accounts", "password", "passwords", "laptop", "laptops"
+  do set it
