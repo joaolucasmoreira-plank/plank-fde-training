@@ -1,3 +1,5 @@
+import { readFile } from "node:fs/promises";
+
 import { describe, expect, it } from "vitest";
 
 import file from "../../content/rules.json";
@@ -189,5 +191,15 @@ describe("reviewReasons", () => {
     expect(reviewerRole(huge, two)).toBeUndefined();
     expect(reviewReasons(large, two)).toEqual({ total: invoice.reason });
     expect(reviewerRole(large, two)).toBe(reviewer);
+  });
+});
+
+describe("docs/data-layer.md", () => {
+  it("has a row for each rule, in the order they run", async () => {
+    const doc = await readFile("docs/data-layer.md", "utf8");
+    const section = doc.split("\n## The rules\n")[1].split("\n## ")[0];
+    const rows = [...section.matchAll(/^\| `([\w-]+)`/gm)].map(([, id]) => id);
+
+    expect(rows).toEqual(file.map(({ id }) => id));
   });
 });

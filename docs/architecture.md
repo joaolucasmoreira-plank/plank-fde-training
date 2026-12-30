@@ -36,7 +36,7 @@ flowchart LR
     Voyage["Voyage<br/>embeddings"]
     Cohere["Cohere<br/>transcription"]
     PostHog["PostHog<br/>analytics"]
-    GitHub["GitHub<br/>nightly eval runs"]
+    GitHub["GitHub<br/>the customer's tickets,<br/>nightly eval runs"]
     Pages["Public web pages"]
   end
 
@@ -55,6 +55,7 @@ flowchart LR
   Lib --> Cohere
   Lib --> PostHog
   Lib --> GitHub
+  GitHub -- "each ticket change" --> Routes
   Lib --> Pages
   CLI -- "runs the same modules" --> Lib
   CLI -.-> Qwen
@@ -72,7 +73,7 @@ flowchart LR
 - **Dashed border:** only on an engineer's machine. The terminal runs the same modules as the app, and so do the browser agent and the framework comparison, which only it starts.
 - **Thick dotted border:** built and checked in CI, but not deployed. That is the public site, which shares nothing with the app, so no arrow reaches it.
 
-Of the customer's own systems, the app reads one, GitHub's tickets, into a copy that `/admin/tickets` shows. GitHub sends each change to `/api/github-webhook`; every hour `sync-tickets` pulls what changed, through GitHub's MCP server; and every night `reconcile-tickets` reads every issue. The app writes to none of them. The terminal chat (`pnpm chat`) writes to that one. On top of the knowledge base, notes and web pages, it has 4 tools for these: `find_ticket` and `find_contact` search Postgres, and `file_ticket` and `comment_on_ticket` write to GitHub after a person says yes. [Integrations](integrations.md) has the route chosen for each system, what ticketing costs, and the ticket flow.
+Of the customer's own systems, the app reads one, GitHub's tickets, into a copy that `/admin/tickets` shows. GitHub sends each change to `/api/github-webhook`; every hour `sync-tickets` pulls what changed, through GitHub's MCP server; and every night `reconcile-tickets` reads every issue. The app writes to none of them. The terminal chat (`pnpm chat`) writes to that one. On top of the knowledge base, notes and web pages, it has 4 tools for these: `find_ticket` and `find_contact` search Postgres, and `file_ticket` and `comment_on_ticket` write to GitHub after a person says yes. [Integrations](integrations.md) has the route chosen for each system, what ticketing costs, and the ticket flow. [The data layer](data-layer.md) has how the copy stays fresh and what we measured.
 
 ## Agents
 
@@ -118,7 +119,7 @@ Tokens read from the prompt cache cost a tenth of the input price on Haiku and G
 2. **The inbox** (`inbox`) keeps each uploaded file's bytes and status, so a retried step can read the file again. `notifications` is the outbox: messages are written there and shown on `/admin/inbox`, and nothing sends them yet.
 3. **People's state**: `memories` holds facts by signed-in email, and `memory_resets` when someone asked to forget. Conversations stay in the browser's `localStorage`, so the server keeps no transcripts.
 4. **Knowledge** is Markdown in `content/knowledge`, reviewed like code. `chunks` is its search index, which can be rebuilt. `notes` holds what the terminal's chat was asked to note.
-5. **Tickets and contacts**: `shared_tickets` holds the customer's GitHub issues and WorkBot's requests in one shape, [described in Integrations](integrations.md#one-shape). A trigger keeps a request's ticket in step, `syncs` says when GitHub's were last pulled and reconciled, and `ticket_log` how late each change arrived. Pages read the copy, never GitHub, so they work while GitHub is down. A ticket deleted there leaves the copy too. `contacts` holds the people and companies on GitHub's tickets and in documents, and outlives both. [Rules](integrations.md#the-rules), not a model, clean both as they're saved, and `changes` keeps what they changed. `tickets`, the table from before, stays empty. `filings` holds one row for each ticket or comment the terminal chat wrote, by its key, so none is written twice. `page_copies` holds the web pages each person had WorkBot read, for a day, and `page_reads` how each read went, [described in Integrations](integrations.md#the-web-pages-we-keep).
+5. **Tickets and contacts**: `shared_tickets` holds the customer's GitHub issues and WorkBot's requests in one shape, [described in The data layer](data-layer.md#one-shape). A trigger keeps a request's ticket in step, `syncs` says when GitHub's were last pulled and reconciled, and `ticket_log` how late each change arrived. Pages read the copy, never GitHub, so they work while GitHub is down. A ticket deleted there leaves the copy too. `contacts` holds the people and companies on GitHub's tickets and in documents, and outlives both. [Rules](data-layer.md#the-rules), not a model, clean both as they're saved, and `changes` keeps what they changed. `tickets`, the table from before, stays empty. `filings` holds one row for each ticket or comment the terminal chat wrote, by its key, so none is written twice. `page_copies` holds the web pages each person had WorkBot read, for a day, and `page_reads` how each read went, [described in The data layer](data-layer.md#the-web-pages-we-keep).
 6. **Roles**: `roles` holds who has each [role](#roles), who gave it and when.
 7. **Operations**: `prompts` holds the chat's prompt versions, `traces` each model call's cost and outcome (errors, but never the prompt or reply), and `rate_limits` the counts all servers share.
 
@@ -137,7 +138,7 @@ So a message's memory has two sources: facts from Postgres, and the conversation
 1. An admin uploads a file at `/admin/inbox`. It is stored in `inbox`, and an event starts the `document-approval` workflow.
 2. Haiku tells its kind: invoice, email, letter or job posting. Any other document is rejected, and the uploader is told.
 3. Haiku reads it into that kind's schema, with a confidence from 0 to 1 for each field.
-4. **If any field is under 0.7, the extraction is doubtful.** An invoice over 5,000 needs a check too, by [a rule](integrations.md#the-rules). The workflow messages [the finance leads](#roles) about an invoice over 5,000, doubtful or not, and every admin about any other document, or while nobody is a finance lead. It waits up to 3 days. Approving files it; rejecting it, or no answer, files nothing and tells the uploader.
+4. **If any field is under 0.7, the extraction is doubtful.** An invoice over 5,000 needs a check too, by [a rule](data-layer.md#the-rules). The workflow messages [the finance leads](#roles) about an invoice over 5,000, doubtful or not, and every admin about any other document, or while nobody is a finance lead. It waits up to 3 days. Approving files it; rejecting it, or no answer, files nothing and tells the uploader.
 5. Code, not a model, maps the record to a team and priority. One SQL statement saves the request and its document together, and the uploader gets a link.
 
 A document sent through the new-request page or `POST /api/documents` skips the workflow. It's filed at once, and the request's page puts a **Check** badge on each doubtful field, and on a total over 5,000. The file itself isn't kept.
@@ -418,7 +419,7 @@ flowchart TB
     InngestCloud["Inngest Cloud"]
     Web["Public web"]
     GitHub["GitHub: nightly eval runs<br/>(eval_scoreboard branch)"]
-    GitHubTickets["GitHub's MCP server:<br/>the customer's tickets"]
+    GitHubTickets["GitHub: the customer's tickets<br/>(its MCP server, and a webhook)"]
   end
 
   Visitor -. "not live yet" .-> Site
@@ -493,13 +494,16 @@ flowchart TB
   IFuncs --> Neon
   IFuncs -- "watch" --> Tracing
   IFuncs -- "watch" --> Research
-  RHook --> Tickets
+  GitHubTickets -. "webhook" .-> RHook --> Tickets
   IFuncs -- "sync-tickets, reconcile-tickets" --> Tickets
   PAdmin -- "ticket-actions.ts: Sync now" --> Tickets
   Tickets --> GitHubMcp
   Tickets --> Rules
   Contacts --> Rules
+  Contacts --> Neon
+  Research -- "page-cache.ts" --> Neon
   Docs --> Rules
+  Docs --> Contacts
   Terminal --> TicketTools --> Tickets
   TicketTools -- "after a yes" --> GitHubMcp
   Tickets --> Neon

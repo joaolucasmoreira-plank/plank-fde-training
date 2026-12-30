@@ -60,6 +60,14 @@ Admins can see it at `/admin/tickets`: how many tickets and contacts there are, 
 
 You can see it all at `/admin/tickets`, which now lists the contacts too. It isn't perfect: it reads only the invoice's total, and it doesn't convert money, so 5,001 of any currency counts as large.
 
+**Give people roles, starting with the finance lead (a name on the door).** WorkBot already stopped large invoices so the finance lead could check them, but it didn't know who that was, so it asked every admin. Now an admin can open `/admin/settings` and press "Make finance lead" beside a person. The page shows who gave the role and when.
+
+- **An invoice over 5,000 in the inbox:** only the finance leads get the message and the daily reminder, and only they can approve or reject it. Other admins see "Waiting for the finance lead".
+- **If nobody has the role:** every admin is asked, as before.
+- **Everything else in the inbox:** any admin can still check it.
+
+Only an admin can be a finance lead, and any admin can take the role, so it shows whose job it is but isn't a lock. WorkBot doesn't keep a list of who had the role before, or of who approved each invoice.
+
 ## The chat
 
 **Have the chat give a document's path as its source (a shelf number, not just a book title).** When WorkBot answers from the company's documents, it's now told to say where each one is, such as `policies/customer-refunds`, and not only what it's called. When no document covers your question, it's told to say so and name a team to ask instead. We gave the old and the new instructions the same 35 test questions, 5 times each: the score went from 0.94 to 0.99 out of 1.
