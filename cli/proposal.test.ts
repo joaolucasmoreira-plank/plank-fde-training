@@ -180,6 +180,14 @@ describe("propose", () => {
     expect(sent(model, 1)).toContain("The answer held no rule.");
   });
 
+  it("sends back a rule that comes with a refusal", async () => {
+    const both = { text: wifi, reason: "It can't read the text." };
+    const model = answering(both, proposal(wifi));
+
+    expect(await propose("Wifi goes to IT", model)).toEqual(wifiRule);
+    expect(sent(model, 1)).toContain("a rule and a reason why no rule can");
+  });
+
   it("asks again when the model gives no answer, and then says so", async () => {
     const spent: Usage[] = [];
     await expect(
@@ -316,6 +324,11 @@ describe("dryRun", () => {
         },
       ],
     });
+    await query(
+      `update documents set data = '{"total": "6000"}' where name = '6000.pdf'`,
+    );
+    await expect(dryRun(one(rule))).rejects.toThrow("expected number");
+    await query("delete from documents where name = '6000.pdf'");
     const byRole = one(rule.replace("review", "review by finance-lead"));
     expect((await dryRun(byRole)).changes[0].after).toBe("finance lead: Big.");
   });
@@ -415,14 +428,27 @@ describe("the customer's file", () => {
     ["a file with no last line break", "# End", `# End\n\n${wifi}`],
   ])("takes %s", async (_, text, after) => {
     await writeFile(file, text);
-    await addRule(wifiRule, file);
+    await addRule(wifiRule, file, text);
     expect(await read()).toBe(after);
   });
 
   it("isn't saved when the new file would be wrong", async () => {
-    const text = `${wifi}# Added while the question waited\n`;
-    await writeFile(file, text);
-    await expect(addRule(wifiRule, file)).rejects.toThrow("is named twice");
-    expect(await read()).toBe(text);
+    await writeFile(file, wifi);
+    await expect(addRule(wifiRule, file, wifi)).rejects.toThrow(
+      "is named twice",
+    );
+    expect(await read()).toBe(wifi);
+  });
+
+  it("isn't changed by a yes when someone edited it after the dry run", async () => {
+    const edited = `${before}# Edited while the question waited\n`;
+    const ask = async () => {
+      await writeFile(file, edited);
+      return true;
+    };
+    await expect(run(answering(proposal(wifi)), ask)).rejects.toThrow(
+      "changed after the dry run",
+    );
+    expect(await read()).toBe(edited);
   });
 });

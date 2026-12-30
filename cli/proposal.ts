@@ -143,6 +143,11 @@ export async function propose(
     }
     try {
       if (!answer?.text) throw new Error("The answer held no rule.");
+      if (answer.reason) {
+        throw new Error(
+          `The answer held a rule and a reason why no rule can do it: ${answer.reason}`,
+        );
+      }
       return checkProposal(answer.text);
     } catch (error) {
       problem = (error as Error).message;
@@ -238,7 +243,7 @@ export async function dryRun(rule: Rule): Promise<DryRun> {
           z.object({
             name: z.string(),
             kind: z.string(),
-            data: z.record(z.string(), z.unknown()),
+            data: z.looseObject({ total: z.number().nullable() }),
           }),
         )
         .parse(
@@ -285,9 +290,17 @@ export function formatDryRun({ on, count, changes }: DryRun): string {
 /** The rules of the customer in CUSTOMER, by its name in the repository. */
 const customerFile = `content/customers/${config.customer}.rules`;
 
-/** Adds a rule at the end of a customer's file, once the whole new file is checked. */
-export async function addRule(rule: Rule, file: string): Promise<void> {
-  const text = await readFile(file, "utf8");
+/** Adds a rule at the end of a customer's file, once the whole new file is checked. `text` is the file as it was for the dry run: if it has changed since, the rule could do something else, so nothing is added. */
+export async function addRule(
+  rule: Rule,
+  file: string,
+  text: string,
+): Promise<void> {
+  if ((await readFile(file, "utf8")) !== text) {
+    throw new Error(
+      `Nothing was added: ${file} changed after the dry run. Run it again.`,
+    );
+  }
   const gap = text === "" ? "" : text.endsWith("\n") ? "\n" : "\n\n";
   const added = `${text}${gap}${printRules([rule])}`;
   parseRules(added, file, productRules);
@@ -311,6 +324,7 @@ export async function proposeRule(
     print?: (text: string) => void;
   },
 ): Promise<void> {
+  const text = await readFile(file, "utf8");
   const rule = await propose(sentence, model, spent);
   print(printable(`\n${printRules([rule])}`, { keepLines: true }));
   print(`${formatDryRun(await dryRun(rule))}\n`);
@@ -322,6 +336,6 @@ export async function proposeRule(
     print("Nothing was added.");
     return;
   }
-  await addRule(rule, file);
+  await addRule(rule, file, text);
   print(`Added to ${file}. The live site uses it once it's deployed.`);
 }
