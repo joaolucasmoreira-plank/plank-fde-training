@@ -9,7 +9,7 @@ import { documentTitles } from "@/lib/knowledge";
 
 export const metadata: Metadata = {
   title: "Assistant",
-  description: "Ask WorkBot from the console.",
+  description: `Ask ${customer.assistant} from the console.`,
 };
 
 /** The assistant, once an admin is signed in. */
@@ -17,7 +17,7 @@ async function AdminAssistant() {
   await requireAdmin("/admin/assistant");
   return (
     <DocumentTitlesProvider titles={documentTitles(customer.chatSections)}>
-      <Assistant />
+      <Assistant assistant={customer.assistant} />
     </DocumentTitlesProvider>
   );
 }

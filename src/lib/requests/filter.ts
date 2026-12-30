@@ -1,6 +1,7 @@
 import { z } from "zod";
 
-import { statuses, teams } from "./options";
+import { teams } from "../customer";
+import { statuses } from "./options";
 import type { WorkRequest, Status, Team } from "./model";
 import type { Sort } from "./sort";
 
@@ -11,7 +12,7 @@ const firstValue = (value: unknown) =>
   Array.isArray(value) ? value[0] : value;
 
 /** A known option, or undefined (no filter) when it is missing or unknown. */
-const option = <const T extends readonly [string, ...string[]]>(values: T) =>
+const option = <const T extends readonly string[]>(values: T) =>
   z.preprocess(firstValue, z.enum(values).optional().catch(undefined));
 
 /**

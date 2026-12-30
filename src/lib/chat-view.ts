@@ -57,8 +57,8 @@ export function toolState(state: string, live: boolean): ToolState {
 }
 
 /** What the chat says when no model answers. The reason stays in the server's log. */
-export const modelUnreachable =
-  "WorkBot cannot reach its model right now. Try again in a minute.";
+export const modelUnreachable = (assistant: string) =>
+  `${assistant} cannot reach its model right now. Try again in a minute.`;
 
 /** What the page says when a reply fails, and what it offers, if anything helps. */
 export type ChatError = { text: string; offer?: "retry" | "sign-in" };
@@ -69,7 +69,7 @@ export type ChatError = { text: string; offer?: "retry" | "sign-in" };
  * own sentence; anything else, such as a dropped connection, gets the generic
  * message.
  */
-export function chatErrorMessage(error: unknown): ChatError {
+export function chatErrorMessage(error: unknown, assistant: string): ChatError {
   const status =
     typeof error === "object" &&
     error !== null &&
@@ -90,12 +90,16 @@ export function chatErrorMessage(error: unknown): ChatError {
         offer: "retry",
       };
     case 503:
-      return { text: "WorkBot isn't available right now.", offer: "retry" };
+      return {
+        text: `${assistant} isn't available right now.`,
+        offer: "retry",
+      };
     default:
       return {
         text:
-          error instanceof Error && error.message === modelUnreachable
-            ? modelUnreachable
+          error instanceof Error &&
+          error.message === modelUnreachable(assistant)
+            ? error.message
             : "Something went wrong. Try again.",
         offer: "retry",
       };

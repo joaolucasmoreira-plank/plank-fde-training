@@ -1,6 +1,6 @@
 # Model routing
 
-Every routed model call names a task, and one table, `defaultRoutes` in [`src/lib/routing.ts`](../src/lib/routing.ts), gives the task its models in order. This page has the reason for each row and the measurements behind them. The choice of a table, and of Google, is D16 in [the decisions](../brain/architecture/decisions.md).
+Every routed model call names a task, and one table, in [`content/defaults.json`](../content/defaults.json), gives the task its models in order. A customer's file can replace a task's models: [the order](architecture.md#customers). This page has the reason for each row and the measurements behind them. The choice of a table, and of Google, is D16 in [the decisions](../brain/architecture/decisions.md).
 
 A route is a provider and a size, such as `anthropic/small`:
 
@@ -85,7 +85,7 @@ Claude's other size comes before Google in every row, because Google's free tier
 
 `modelFor(task)` returns the task's models as one, so a caller can't tell which answered. Each model on its own is `modelOf(route)`, wrapped so each request is saved as a trace. A fallback whose key is missing, or looks like another provider's, is left out. On the first route that's a mistake to show, so the call fails, and no key is ever sent to the wrong provider.
 
-`ROUTES` puts another route first, such as `ROUTES=chat=google/small`, with the task's others behind it. A pair it doesn't know stops the build.
+`ROUTES` puts another route first, such as `ROUTES=chat=google/small`, with the task's others behind it, whether they're the defaults or the customer's. A pair it doesn't know stops the build.
 
 ### A model that fails
 

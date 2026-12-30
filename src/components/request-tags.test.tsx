@@ -7,23 +7,21 @@ import {
   TeamBadge,
   priorityDisplay,
   statusDisplay,
-  teamDisplay,
 } from "@/components/request-tags";
-import { priorities, statuses, teams } from "@/lib/requests/options";
+import { priorities, statuses } from "@/lib/requests/options";
 
 describe("TeamBadge", () => {
   it("shows the capitalized team name with an icon", () => {
-    const markup = renderToStaticMarkup(<TeamBadge team="it" />);
+    const markup = renderToStaticMarkup(<TeamBadge team="it" label="IT" />);
 
     expect(markup).toMatch(/<svg[^>]*aria-hidden="true"/);
     expect(markup).toContain("</svg>IT</span>");
   });
 
-  it("has a label and icon for every team", () => {
-    for (const team of teams) {
-      expect(teamDisplay[team].label).toMatch(/^[A-Z]/);
-      expect(teamDisplay[team].icon).toBeDefined();
-    }
+  it("has an icon for a team it doesn't know", () => {
+    expect(
+      renderToStaticMarkup(<TeamBadge team="legal" label="Legal" />),
+    ).toContain("</svg>Legal</span>");
   });
 });
 

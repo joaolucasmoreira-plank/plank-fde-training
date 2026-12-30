@@ -2,6 +2,7 @@ import { FileText } from "lucide-react";
 import Link from "next/link";
 import { connection } from "next/server";
 
+import { customer } from "@/lib/customer";
 import { inline, labelOf } from "@/components/document-fields";
 import { FileUpload } from "@/components/file-upload";
 import {
@@ -61,7 +62,8 @@ function Review({
   held: HeldRole[];
 }) {
   const { emails, role } = reviewersOf(item, held);
-  if (emails.includes(email)) return <ReviewButtons id={item.id} />;
+  if (emails.includes(email))
+    return <ReviewButtons id={item.id} assistant={customer.assistant} />;
   return <p className="text-muted-foreground">Waiting for the {role}</p>;
 }
 
@@ -126,9 +128,9 @@ export async function Inbox() {
     <>
       <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
         <p className="text-muted-foreground">
-          Upload invoices, emails, letters or job postings. WorkBot reads each
-          one and files it, or asks for a review when it isn&apos;t sure or an
-          invoice is large.
+          Upload invoices, emails, letters or job postings. {customer.assistant}{" "}
+          reads each one and files it, or asks for a review when it isn&apos;t
+          sure or an invoice is large.
         </p>
         <FileUpload
           action={uploadDocuments}

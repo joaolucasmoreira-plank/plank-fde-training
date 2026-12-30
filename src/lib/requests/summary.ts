@@ -4,7 +4,9 @@ import { z } from "zod";
 
 import { query } from "@/lib/db";
 
-import { priorities, statuses, teams, workRequestSchema } from "./model";
+import { teams } from "../customer";
+import { priorities, statuses } from "./model";
+import { workRequestSchema } from "./schemas";
 
 /** One of the latest requests: everything but its details, which can be long. */
 const latestSchema = workRequestSchema.omit({ details: true });

@@ -9,7 +9,7 @@ import {
   triageCase,
   type Case,
 } from "../src/lib/eval-suite.ts";
-import type { Route } from "../src/lib/routing.ts";
+import type { Route } from "../src/lib/settings.ts";
 import { traced } from "../src/lib/tracing.ts";
 import { formatRow, measure, metered, parseRoutesArgs } from "./route-table.ts";
 

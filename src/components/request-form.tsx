@@ -9,7 +9,6 @@ import {
   PriorityLabel,
   TeamLabel,
   priorityDisplay,
-  teamDisplay,
 } from "@/components/request-tags";
 import {
   Select,
@@ -20,14 +19,11 @@ import {
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { submitRequest, type SubmitRequestState } from "@/lib/requests/actions";
-import { defaultTeam, priorities, teams } from "@/lib/requests/options";
+import { priorities } from "@/lib/requests/options";
 
 const emptyState: SubmitRequestState = {};
 
-/** What each select shows for its chosen value. */
-const teamItems = Object.fromEntries(
-  teams.map((team) => [team, <TeamLabel key={team} team={team} />]),
-);
+/** What the select shows for its chosen value. */
 const priorityItems = Object.fromEntries(
   priorities.map((priority) => [
     priority,
@@ -59,11 +55,16 @@ type FormAction = (
 ) => Promise<SubmitRequestState>;
 
 export function RequestForm({
+  teams,
+  defaultTeam,
   action = submitRequest,
   initialState = emptyState,
   submitLabel = "Submit request",
   pendingLabel = "Submitting…",
 }: {
+  /** The customer's teams, each id with its name. */
+  teams: Record<string, string>;
+  defaultTeam: string;
   /** What the form submits to: a new request by default. */
   action?: FormAction;
   /** Errors and values to start with, such as a request's current values. */
@@ -73,8 +74,15 @@ export function RequestForm({
 }) {
   const [state, formAction, pending] = useActionState(action, initialState);
   const { errors = {}, values = {}, formError } = state;
-  const team = pick(teams, values.team, defaultTeam);
+  const team = pick(Object.keys(teams), values.team, defaultTeam);
   const priority = pick(priorities, values.priority, "normal");
+
+  const teamItems = Object.fromEntries(
+    Object.entries(teams).map(([id, label]) => [
+      id,
+      <TeamLabel key={id} team={id} label={label} />,
+    ]),
+  );
 
   type Field = keyof NonNullable<SubmitRequestState["errors"]>;
 
@@ -126,13 +134,9 @@ export function RequestForm({
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              {teams.map((option) => (
-                <SelectItem
-                  key={option}
-                  value={option}
-                  label={teamDisplay[option].label}
-                >
-                  <TeamLabel team={option} />
+              {Object.entries(teams).map(([id, label]) => (
+                <SelectItem key={id} value={id} label={label}>
+                  {teamItems[id]}
                 </SelectItem>
               ))}
             </SelectContent>

@@ -1,3 +1,4 @@
+import { customer } from "@/lib/customer";
 import { Badge } from "@/components/ui/badge";
 import {
   Card,
@@ -26,7 +27,7 @@ export async function DeploymentCard() {
       <CardHeader>
         <CardTitle>Deployment</CardTitle>
         <CardDescription>
-          Where this copy of {config.name} is running.
+          Where this copy of {customer.assistant} is running.
         </CardDescription>
       </CardHeader>
       <CardContent>

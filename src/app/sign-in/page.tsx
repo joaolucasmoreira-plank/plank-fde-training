@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
 
+import { customer } from "@/lib/customer";
 import { SignInForm } from "@/components/sign-in-form";
 import { currentUser } from "@/lib/auth";
 import { safeNext } from "@/lib/auth-paths";
@@ -9,7 +10,7 @@ import { config } from "@/lib/config";
 
 export const metadata: Metadata = {
   title: "Sign in",
-  description: `Sign in to ${config.name} with a code sent to your email.`,
+  description: `Sign in to ${customer.assistant} with a code sent to your email.`,
 };
 
 /** Someone already signed in goes straight on to `next`. */
@@ -23,7 +24,7 @@ async function SignIn({
   if (!config.neonAuth) {
     return (
       <p className="text-muted-foreground">
-        Sign-in isn&apos;t set up on this copy of {config.name}.
+        Sign-in isn&apos;t set up on this copy of {customer.assistant}.
       </p>
     );
   }

@@ -1,12 +1,12 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 
+import { customer } from "@/lib/customer";
 import { Tickets } from "@/components/tickets";
 
 export const metadata: Metadata = {
   title: "Tickets",
-  description:
-    "The ticketing system's tickets and WorkBot's requests, and how far behind the copy is.",
+  description: `The ticketing system's tickets and ${customer.assistant}'s requests, and how far behind the copy is.`,
 };
 
 export default function AdminTicketsPage() {

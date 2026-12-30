@@ -9,14 +9,10 @@ import {
 } from "ai";
 import { z } from "zod";
 
-import { customer } from "./customer.ts";
+import { customer, teams } from "./customer.ts";
 import { reasonOf } from "./db.ts";
-import {
-  priorities,
-  requestInputSchema,
-  teams,
-  type WorkRequest,
-} from "./requests/model.ts";
+import { priorities, type WorkRequest } from "./requests/model.ts";
+import { requestInputSchema } from "./requests/schemas.ts";
 import { createRequest } from "./requests/store.ts";
 import { withTrace } from "./tracing.ts";
 
@@ -35,7 +31,7 @@ const triageTimeoutMs = 30_000;
 
 /**
  * What the model decides about a message. To change which team owns a kind of
- * question, change the team's line in content/customer.json. Lengths aren't
+ * question, change the team's line in the customer's file. Lengths aren't
  * limited here: the request schema checks them, so a title that's too long is
  * refused before the database.
  */

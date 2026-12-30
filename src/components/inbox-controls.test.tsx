@@ -31,7 +31,7 @@ beforeEach(() => {
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
-  act(() => root.render(<ReviewButtons id="item-1" />));
+  act(() => root.render(<ReviewButtons assistant="WorkBot" id="item-1" />));
 });
 
 afterEach(() => {

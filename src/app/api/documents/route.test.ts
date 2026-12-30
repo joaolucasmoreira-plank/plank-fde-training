@@ -2,7 +2,8 @@ import { MockLanguageModelV4 } from "ai/test";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { currentUser } from "@/lib/auth";
-import { canRun, type Task } from "@/lib/routing";
+import { canRun } from "@/lib/routing";
+import type { Task } from "@/lib/settings";
 import { query } from "@/lib/db";
 import { listDocuments } from "@/lib/documents";
 import { requestCreationLimit, takeRateLimit } from "@/lib/rate-limit";

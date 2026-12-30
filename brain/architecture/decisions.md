@@ -160,11 +160,12 @@ Reversed by D16, Day 24.
 ## D19. What varies by customer lives in one configuration file
 
 - **Day:** 26
+- **Changed by:** [D26](#d26-a-customer-is-a-file-and-a-build): each customer has its own file, which the browser no longer gets.
 - **Decision:** `content/customer.json` holds the customer's name, teams, filing rules, alerts and the knowledge sections the web chat reads. Server code and prompts read it from there. One deployment serves one customer.
 - **Why:** Each new customer was a copy of the code with its own changes, and every later change had to be merged into it. A wrong file fails the build and names the problem. The price: the whole file reaches the browser, so it can't hold a secret, and a team that still has requests can't be removed or renamed.
 - **Measured:** A new customer took changes in 16 source files, and now takes 2, with [the rules](#d22-rules-clean-what-has-a-right-answer) since Day 28. It takes 4 more when its documents need other folders or owners. A database that already has a chat prompt also needs a new version at `/admin/prompts`. [The counts](../../docs/architecture.md#the-counts) name the files.
 - **To reverse:** Medium. Put the values back in the modules and prompts that read them. Serving several customers from one deployment would be hard: every table and query would need to know the customer.
-- **Code:** [`content/customer.json`](../../content/customer.json), [`src/lib/customer.ts`](../../src/lib/customer.ts), [`src/lib/knowledge-layout.ts`](../../src/lib/knowledge-layout.ts)
+- **Code:** [`content/customers/fieldstone-supply.json`](../../content/customers/fieldstone-supply.json), [`src/lib/customer.ts`](../../src/lib/customer.ts), [`src/lib/knowledge-layout.ts`](../../src/lib/knowledge-layout.ts)
 
 ## D20. Tickets go through GitHub's MCP server, with our own sync
 
@@ -196,13 +197,14 @@ Reversed by D16, Day 24.
 ## D22. Rules clean what has a right answer
 
 - **Day:** 28
+- **Changed by:** [D26](#d26-a-customer-is-a-file-and-a-build): the rules that name a team or a role moved to a file per customer.
 - **Decision:** Phones, a contact's company, a GitHub ticket's team and the check on large invoices are decided by 7 rules in `content/rules.json`, as each row is saved. No model decides them. A row's `changes` keeps what each rule changed, with the value before it.
 - **Why:** The same input must always give the same answer, for free, and a person must be able to see why. A prompt gives neither. The price: a rule knows only its words, so a title that says "bill" and not "invoice" gets no team.
 - **Where it stops:** A rule never guesses a phone's country, never reads a ticket's text, and never replaces a company a document gave or a request's team.
 - **How an edited rule reaches old rows:** The hourly sync applies the rules to every saved ticket and contact again, starting from the value before each change.
 - **Principles:** It fails none of [the 7](principles.md). For 6, configuration, a new customer now edits 2 files, not 1, since the rules name its teams.
 - **To reverse:** Easy: empty the file, and the next sync puts every contact's phone and company back and takes the teams away. Invoices already flagged stay flagged.
-- **Code:** [`content/rules.json`](../../content/rules.json), [`src/lib/rules.ts`](../../src/lib/rules.ts), [`src/lib/tickets.ts`](../../src/lib/tickets.ts), [`src/lib/document-contacts.ts`](../../src/lib/document-contacts.ts). [`docs/data-layer.md`](../../docs/data-layer.md#the-rules) says how to add one.
+- **Code:** [`content/rules.json`](../../content/rules.json), [`fieldstone-supply.rules.json`](../../content/customers/fieldstone-supply.rules.json), [`src/lib/rules.ts`](../../src/lib/rules.ts), [`src/lib/tickets.ts`](../../src/lib/tickets.ts), [`src/lib/document-contacts.ts`](../../src/lib/document-contacts.ts). [`docs/data-layer.md`](../../docs/data-layer.md#the-rules) says how to add one.
 
 ## D23. Web pages are kept per person, for a day
 
@@ -218,7 +220,7 @@ Reversed by D16, Day 24.
 ## D24. Roles are in our own table
 
 - **Day:** 28
-- **Decision:** Who holds each role, starting with the finance lead, is in our `roles` table, given by an admin at `/admin/settings`. The list of roles is in `content/customer.json`, and a rule in `content/rules.json` names the role that reviews what it flags. Only an admin can hold one, and while nobody does, every admin reviews.
+- **Decision:** Who holds each role, starting with the finance lead, is in our `roles` table, given by an admin at `/admin/settings`. The list of roles is in the customer's file, and a rule in the file beside it names the role that reviews what it flags. Only an admin can hold one, and while nobody does, every admin reviews.
 - **Why not a variable:** `ADMIN_EMAILS` changes only with a deployment, and doesn't say who gave what or when. It still decides who is an admin, so nobody can lock everyone out from a page.
 - **Why not Neon Auth:** It holds the accounts, and someone can be given a role before their first sign-in. The workflows also need the holders' emails with nobody signed in, and one query in our database gives them.
 - **The price:** It directs work and leaves a name, but it's no barrier between admins, since any admin can take the role. Removing a role deletes its row, so the page shows who holds it now, not who did.
@@ -235,5 +237,17 @@ Reversed by D16, Day 24.
 - **Cost:** 930 lines of code, without tests, blank lines or comments, in the 5 modules below. No new service. [About 840 calls a month](../../docs/integrations.md#what-each-route-costs) to GitHub's server, and no model call.
 - **What we accept:** Nobody is told when a copy stops being refreshed, and contacts are never deleted. [The gaps](../../docs/data-layer.md#what-isnt-built) say what each waits for.
 - **Principles:** It fails none of [the 7](principles.md). It passes 2, with everything in Postgres, 6, with the rules and the repository in configuration, and 7, since Inngest already ran the jobs.
-- **To reverse:** Each part alone. Delete the webhook, and the pull carries on. Empty `content/rules.json`, and the next sync undoes the rules on tickets and contacts. Invoices already flagged stay flagged. Unset the token and the webhook's secret, and nothing is refreshed. Reading GitHub live instead is medium: `find_ticket` and `/admin/tickets` would need its search, and requests a place of their own in both.
+- **To reverse:** Each part alone. Delete the webhook, and the pull carries on. Empty `content/rules.json` and the customer's rules, and the next sync undoes the rules on tickets and contacts. Invoices already flagged stay flagged. Unset the token and the webhook's secret, and nothing is refreshed. Reading GitHub live instead is medium: `find_ticket` and `/admin/tickets` would need its search, and requests a place of their own in both.
 - **Code:** [`src/lib/tickets.ts`](../../src/lib/tickets.ts), [`src/lib/rules.ts`](../../src/lib/rules.ts), [`src/lib/page-cache.ts`](../../src/lib/page-cache.ts), [`src/lib/contacts.ts`](../../src/lib/contacts.ts), [`src/lib/document-contacts.ts`](../../src/lib/document-contacts.ts). [`docs/data-layer.md`](../../docs/data-layer.md) has the paths, the rules, the measurements and the gaps.
+
+## D26. A customer is a file and a build
+
+- **Day:** 29
+- **Decision:** Each customer has 2 files in `content/customers`: what it is, with the settings it changes, and its rules. `CUSTOMER` names the one to serve as the app is built, and the build keeps it. A setting comes from the product's defaults, then the customer, then the deployment, in one function, `resolve`.
+- **Why a build:** Next.js writes pages while it builds, with the customer's name on them. Were `CUSTOMER` read again at start, one customer's pages could show another's name.
+- **Why the browser gets less:** A file with every customer setting is a file someone will one day put something private in. A Client Component now gets the names it shows as props, and the module that reads the file can't be bundled for the browser.
+- **Measured:** Harbor Dental, the second customer, took 2 files and no code. Fieldstone Supply's prompts, models and rules came out the same, compared before and after.
+- **What we accept:** One deployment and one database per customer. Nothing stops a build from opening another customer's database, and every customer answers from the same sample documents, until each has its own.
+- **Principles:** It fails none of [the 7](principles.md). It makes 6 true for the first time: a new customer needs no code.
+- **To reverse:** Easy. Put one customer's values back in one file and drop `CUSTOMER`. Serving several from one deployment stays hard, as [D19](#d19-what-varies-by-customer-lives-in-one-configuration-file) says.
+- **Code:** [`src/lib/settings.ts`](../../src/lib/settings.ts), [`src/lib/customer.ts`](../../src/lib/customer.ts), [`content/defaults.json`](../../content/defaults.json), [`content/customers/harbor-dental.json`](../../content/customers/harbor-dental.json), [`next.config.ts`](../../next.config.ts). [`docs/architecture.md`](../../docs/architecture.md#customers) says how to add a customer.

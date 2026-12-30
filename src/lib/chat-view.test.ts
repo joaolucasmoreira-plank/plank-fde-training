@@ -22,7 +22,7 @@ const refused = (statusCode: number) =>
 
 describe("chatErrorMessage", () => {
   it("asks to sign in again on 401", () => {
-    expect(chatErrorMessage(refused(401))).toEqual({
+    expect(chatErrorMessage(refused(401), "WorkBot")).toEqual({
       text: "Your session ended. Sign in again.",
       offer: "sign-in",
     });
@@ -34,26 +34,28 @@ describe("chatErrorMessage", () => {
     [503, "isn't available right now", "retry"],
     [500, "Something went wrong", "retry"],
   ])("explains %i", (status, text, offer) => {
-    const message = chatErrorMessage(refused(status));
+    const message = chatErrorMessage(refused(status), "WorkBot");
     expect(message.text).toContain(text);
     expect(message.offer).toBe(offer);
   });
 
   it("shows the sentence of a model that didn't answer, and no other error's words", () => {
-    expect(chatErrorMessage(new Error(modelUnreachable))).toEqual({
+    expect(
+      chatErrorMessage(new Error(modelUnreachable("WorkBot")), "WorkBot"),
+    ).toEqual({
       text: "WorkBot cannot reach its model right now. Try again in a minute.",
       offer: "retry",
     });
-    expect(chatErrorMessage(new Error("529 overloaded")).text).toBe(
+    expect(chatErrorMessage(new Error("529 overloaded"), "WorkBot").text).toBe(
       "Something went wrong. Try again.",
     );
   });
 
   it("gives the generic message for an error without a status", () => {
-    expect(chatErrorMessage(new TypeError("Failed to fetch")).text).toBe(
-      "Something went wrong. Try again.",
-    );
-    expect(chatErrorMessage(undefined).text).toBe(
+    expect(
+      chatErrorMessage(new TypeError("Failed to fetch"), "WorkBot").text,
+    ).toBe("Something went wrong. Try again.");
+    expect(chatErrorMessage(undefined, "WorkBot").text).toBe(
       "Something went wrong. Try again.",
     );
   });

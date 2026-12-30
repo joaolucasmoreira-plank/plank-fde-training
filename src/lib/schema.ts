@@ -1,6 +1,6 @@
 import { kinds } from "./document-model.ts";
 import { inboxStatuses } from "./inbox-options.ts";
-import { customer } from "./customer.ts";
+import { teams } from "./customer.ts";
 import { priorities, statuses } from "./requests/options.ts";
 
 // The database schema, run in order every time the database opens. Each
@@ -9,7 +9,6 @@ import { priorities, statuses } from "./requests/options.ts";
 // `alter table ... add column if not exists ...`) instead of editing one here.
 
 // From the checked file, not options.ts: these go into the SQL as they are.
-const teams = customer.teams.map(({ id }) => id);
 
 const oneOf = (values: readonly string[]) =>
   values.map((value) => `'${value}'`).join(", ");
@@ -130,7 +129,7 @@ export const schema: readonly string[] = [
   `create index if not exists recordings_request_id_created_at_idx
     on recordings (request_id, created_at, seq)`,
   // A database keeps the team check it was created with, so the check is
-  // replaced when it lacks a team content/customer.json has. Don't remove
+  // replaced when it lacks a team the customer's file has. Don't remove
   // or rename a team that still has requests: they no longer fit the request
   // schema, so pages fail to read them, and the next check that's added
   // refuses them, so the database doesn't open.
@@ -295,7 +294,7 @@ export const schema: readonly string[] = [
   // `updated_at` is when it last changed there. `original` is the source's own
   // record, or null for a ticket copied before it was kept, until the next
   // pull. `changes` lists what rules changed. The rules are
-  // in content/rules.json.
+  // in src/lib/rules.ts.
   `create table if not exists shared_tickets (
     id text primary key,
     source text not null check (source in ('github', 'workbot')),
@@ -427,7 +426,7 @@ export const schema: readonly string[] = [
   )`,
   `create index if not exists page_reads_created_at_idx
     on page_reads (created_at)`,
-  // Who holds each role of content/customer.json (src/lib/roles.ts).
+  // Who holds each role of the customer's file (src/lib/roles.ts).
   `create table if not exists roles (
     email text not null,
     role text not null,

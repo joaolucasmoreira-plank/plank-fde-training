@@ -3,7 +3,7 @@ import "server-only";
 import { z } from "zod";
 
 import { query } from "@/lib/db";
-import { teams } from "@/lib/requests/options";
+import { teams } from "@/lib/customer";
 
 // The notifications outbox: the messages a mail or chat integration would
 // send. Nothing sends them yet; they're kept, so they can be read.

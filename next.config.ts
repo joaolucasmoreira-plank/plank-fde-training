@@ -3,6 +3,9 @@ import type { NextConfig } from "next";
 const nextConfig: NextConfig = {
   /* config options here */
   cacheComponents: true,
+  // Written into the code, so `next start` serves the customer that was built,
+  // whatever CUSTOMER says by then. Empty is the default in src/lib/config.ts.
+  env: { CUSTOMER: process.env.CUSTOMER ?? "" },
   partialPrefetching: true,
   // PGlite loads its WebAssembly and data files from its own folder at
   // runtime, so load it from node_modules instead of bundling it.
@@ -25,6 +28,8 @@ const nextConfig: NextConfig = {
   // tools (src/lib/knowledge-tools.ts) and the /knowledge pages read the
   // whole knowledge base.
   outputFileTracingIncludes: {
+    // src/lib/customer.ts and src/lib/rules.ts read the customer's files.
+    "/*": ["./content/customers/*.json"],
     "/policies": ["./content/knowledge/policies/*.md"],
     "/policies/*": ["./content/knowledge/policies/*.md"],
     "/api/chat": ["./content/knowledge/**/*.md"],

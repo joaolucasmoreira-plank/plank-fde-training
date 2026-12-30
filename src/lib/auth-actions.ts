@@ -4,6 +4,7 @@ import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 
+import { customer } from "@/lib/customer";
 import { emailAllowed, emailCodes, neonAuth } from "@/lib/auth";
 import { safeNext } from "@/lib/auth-paths";
 import {
@@ -24,7 +25,7 @@ export type SignInState =
 const emailSchema = z.email().max(254);
 const codeSchema = z.string().regex(/^\d{6}$/);
 
-const notSetUp = "Sign-in isn't set up on this copy of WorkBot.";
+const notSetUp = `Sign-in isn't set up on this copy of ${customer.assistant}.`;
 
 const tooMany = "Too many tries. Wait a few minutes, then try again.";
 const brokenMessage = "Sign-in isn't working right now. Try again in a minute.";

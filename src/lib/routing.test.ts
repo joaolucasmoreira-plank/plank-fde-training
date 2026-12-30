@@ -5,17 +5,8 @@ import { MockLanguageModelV4, simulateReadableStream } from "ai/test";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { anthropicModels, googleModels } from "./models";
-import {
-  allRoutes,
-  canRun,
-  chain,
-  defaultRoutes,
-  modelFor,
-  modelOf,
-  outageOf,
-  tasks,
-  withOverrides,
-} from "./routing";
+import { canRun, chain, modelFor, modelOf, outageOf } from "./routing";
+import { allRoutes, defaults } from "./settings";
 
 const settings = vi.hoisted(() => ({
   anthropicApiKey: undefined as string | undefined,
@@ -58,14 +49,6 @@ describe("modelOf", () => {
       expect(model.provider).toContain(provider);
       expect(listed?.price.input).toBeGreaterThan(0);
       expect(listed?.price.output).toBeGreaterThan(0);
-    }
-  });
-
-  it("resolves every route in the table", () => {
-    for (const task of tasks) {
-      for (const route of defaultRoutes[task]) {
-        expect(allRoutes).toContain(route);
-      }
     }
   });
 
@@ -116,8 +99,8 @@ describe("aiModel", () => {
 
 describe("modelFor", () => {
   it("judges the chat's answers on another model than the chat's", () => {
-    expect(defaultRoutes.judge[0]).toBe("anthropic/large");
-    expect(defaultRoutes.chat[0]).toBe("anthropic/small");
+    expect(defaults.routes.judge[0]).toBe("anthropic/large");
+    expect(defaults.routes.chat[0]).toBe("anthropic/small");
   });
 
   it("runs the first route of the table, or ROUTES's in its place", () => {
@@ -414,45 +397,6 @@ describe("an outage", () => {
   });
 });
 
-describe("withOverrides", () => {
-  it.each(["", "  "])("changes nothing for %j", (overrides) => {
-    expect(withOverrides(overrides)).toEqual(defaultRoutes);
-  });
-
-  it("puts a task's route first and keeps the others behind it, once each", () => {
-    expect(withOverrides("chat=anthropic/large, judge=google/large")).toEqual({
-      ...defaultRoutes,
-      chat: ["anthropic/large", "anthropic/small", "google/small"],
-      judge: [
-        "google/large",
-        "anthropic/large",
-        "anthropic/small",
-        "google/small",
-      ],
-    });
-  });
-
-  it.each([
-    "chat=anthropic/medium",
-    "chat=mistral/small",
-    "titles=google/small",
-    "toString=google/small",
-    "chat",
-    "chat=google/small=x",
-    "chat=google/small,",
-  ])("refuses %j, listing the tasks and the routes", (overrides) => {
-    expect(() => withOverrides(overrides)).toThrow(
-      /^Invalid ROUTES pair ".*"\. Expected task=provider\/size, with a task from: chat, generate, research, summarize, extract, triage, read, judge; and a route from: anthropic\/small, anthropic\/large, google\/small, google\/large\.$/,
-    );
-  });
-
-  it("refuses a task named twice", () => {
-    expect(() =>
-      withOverrides("chat=google/small,chat=anthropic/small"),
-    ).toThrow("ROUTES names chat twice.");
-  });
-});
-
 describe("canRun", () => {
   it.each([undefined, "", ' "sk-ant-test"', "sk-test"])(
     "needs an Anthropic key for a task on Anthropic, not %j",
@@ -483,6 +427,6 @@ describe("docs/routing.md", () => {
       [...row.matchAll(/`(\w+\/\w+)`/g)].map(([, route]) => route),
     ]);
 
-    expect(Object.fromEntries(rows)).toEqual(defaultRoutes);
+    expect(Object.fromEntries(rows)).toEqual(defaults.routes);
   });
 });

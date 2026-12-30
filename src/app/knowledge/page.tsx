@@ -1,13 +1,14 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 
+import { customer } from "@/lib/customer";
 import { DocumentsTable } from "@/components/documents-table";
 import { requireUser } from "@/lib/auth";
 import { listDocuments, sections, type Section } from "@/lib/knowledge";
 
 export const metadata: Metadata = {
   title: "Knowledge base",
-  description: "Every document WorkBot answers from, by section.",
+  description: `Every document ${customer.assistant} answers from, by section.`,
 };
 
 /** Each section's heading, and its first column's. */
@@ -49,7 +50,7 @@ export default function KnowledgePage() {
           Knowledge base
         </h1>
         <p className="text-muted-foreground">
-          Every document WorkBot answers from, by section.
+          Every document {customer.assistant} answers from, by section.
         </p>
       </div>
       <Suspense

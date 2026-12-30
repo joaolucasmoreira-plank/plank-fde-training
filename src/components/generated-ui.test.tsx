@@ -184,7 +184,11 @@ function requestForm(state: Record<string, unknown> = {}) {
 describe("GeneratedUI", () => {
   it("draws nothing before the root arrives", () => {
     const html = render(
-      <GeneratedUI spec={{ root: "", elements: {} }} loading />,
+      <GeneratedUI
+        assistant="WorkBot"
+        spec={{ root: "", elements: {} }}
+        loading
+      />,
     );
 
     expect(html.textContent).toBe("");
@@ -193,6 +197,7 @@ describe("GeneratedUI", () => {
   it("draws every component in the catalog", () => {
     const html = render(
       <GeneratedUI
+        assistant="WorkBot"
         spec={page({
           grid: {
             type: "Grid",
@@ -402,12 +407,15 @@ describe("GeneratedUI", () => {
       },
     } as unknown as Spec["elements"];
 
-    const html = render(<GeneratedUI spec={page(elements)} loading />);
+    const html = render(
+      <GeneratedUI assistant="WorkBot" spec={page(elements)} loading />,
+    );
     expect(html.textContent).toContain("By team");
     expect(html.textContent).not.toContain("Badge printer");
 
     render(
       <GeneratedUI
+        assistant="WorkBot"
         spec={page(elements, {
           rows: [["Badge printer"]],
           teams: [{ label: "it", value: 3 }],
@@ -437,12 +445,14 @@ describe("GeneratedUI", () => {
       } as unknown as Spec["elements"],
       { rows },
     );
-    const html = render(<GeneratedUI spec={spec} loading />);
+    const html = render(
+      <GeneratedUI assistant="WorkBot" spec={spec} loading />,
+    );
     expect(html.textContent).toContain("First");
 
     // useUIStream applies a patch such as /state/rows/- to the same array.
     rows.push(["Second"]);
-    render(<GeneratedUI spec={{ ...spec }} />);
+    render(<GeneratedUI assistant="WorkBot" spec={{ ...spec }} />);
 
     expect(html.textContent).toContain("Second");
   });
@@ -450,6 +460,7 @@ describe("GeneratedUI", () => {
   it("keeps the selected tab in state, where a visible condition reads it", () => {
     const html = render(
       <GeneratedUI
+        assistant="WorkBot"
         spec={page({
           tabs: {
             type: "Tabs",
@@ -491,6 +502,7 @@ describe("GeneratedUI", () => {
   it("switches tabs whose value isn't bound", () => {
     render(
       <GeneratedUI
+        assistant="WorkBot"
         spec={page({
           tabs: {
             type: "Tabs",
@@ -522,6 +534,7 @@ describe("GeneratedUI", () => {
     vi.mocked(fileFromPage).mockResolvedValue(failedSubmission);
     const html = render(
       <GeneratedUI
+        assistant="WorkBot"
         spec={page(
           {
             form: {
@@ -574,11 +587,14 @@ describe("GeneratedUI", () => {
 
     await act(async () => button("File request").click());
 
-    expect(fileFromPage).toHaveBeenCalledWith({
-      title: "Onboard Acme",
-      details: "A new vendor for payroll.",
-      team: "finance",
-    });
+    expect(fileFromPage).toHaveBeenCalledWith(
+      {
+        title: "Onboard Acme",
+        details: "A new vendor for payroll.",
+        team: "finance",
+      },
+      "WorkBot",
+    );
   });
 
   it("keeps what the person typed while later patches stream in", () => {
@@ -594,13 +610,18 @@ describe("GeneratedUI", () => {
       },
     } as unknown as Spec["elements"];
     const html = render(
-      <GeneratedUI spec={page(elements, { form: { title: "" } })} loading />,
+      <GeneratedUI
+        assistant="WorkBot"
+        spec={page(elements, { form: { title: "" } })}
+        loading
+      />,
     );
 
     type(html.querySelector("input")!, "Onboard Acme");
     // A later patch adds a sibling field and a new element.
     render(
       <GeneratedUI
+        assistant="WorkBot"
         loading
         spec={page(
           {
@@ -632,10 +653,17 @@ describe("GeneratedUI", () => {
         children: [],
       },
     } as unknown as Spec["elements"];
-    const html = render(<GeneratedUI spec={page(elements, { title: "" })} />);
+    const html = render(
+      <GeneratedUI assistant="WorkBot" spec={page(elements, { title: "" })} />,
+    );
     type(html.querySelector("input")!, "Typed");
 
-    render(<GeneratedUI spec={page(elements, { title: "From an edit" })} />);
+    render(
+      <GeneratedUI
+        assistant="WorkBot"
+        spec={page(elements, { title: "From an edit" })}
+      />,
+    );
 
     expect(html.querySelector("input")!.value).toBe("From an edit");
   });
@@ -675,6 +703,7 @@ describe("GeneratedUI", () => {
     } as unknown as Spec["elements"];
     const html = render(
       <GeneratedUI
+        assistant="WorkBot"
         spec={page(elements, { form: { title: "Old title" }, team: "it" })}
       />,
     );
@@ -683,21 +712,26 @@ describe("GeneratedUI", () => {
     // The edit moves the title and drops the team.
     render(
       <GeneratedUI
+        assistant="WorkBot"
         spec={page(elements, { form: {}, request: { title: "Old title" } })}
       />,
     );
     await act(async () => button("File request").click());
 
-    expect(fileFromPage).toHaveBeenCalledWith({
-      title: undefined,
-      team: undefined,
-      note: "Typed",
-    });
+    expect(fileFromPage).toHaveBeenCalledWith(
+      {
+        title: undefined,
+        team: undefined,
+        note: "Typed",
+      },
+      "WorkBot",
+    );
   });
 
   it("writes the tab shown by default into state, for visible conditions", () => {
     const html = render(
       <GeneratedUI
+        assistant="WorkBot"
         spec={page(
           {
             tabs: {
@@ -737,6 +771,7 @@ describe("GeneratedUI", () => {
   it("takes typing in a field that isn't bound", () => {
     const html = render(
       <GeneratedUI
+        assistant="WorkBot"
         spec={page({
           title: {
             type: "Input",
@@ -757,18 +792,23 @@ describe("GeneratedUI", () => {
     vi.mocked(fileFromPage).mockReturnValue(
       new Promise((resolve) => (answer = resolve)),
     );
-    const html = render(<GeneratedUI spec={requestForm()} />);
+    const html = render(
+      <GeneratedUI assistant="WorkBot" spec={requestForm()} />,
+    );
     type(html.querySelector("input")!, "Onboard Northwind");
     type(html.querySelector("textarea")!, "Tax ID attached.");
 
     await act(async () => button("File request").click());
 
-    expect(fileFromPage).toHaveBeenCalledWith({
-      title: "Onboard Northwind",
-      details: "Tax ID attached.",
-      team: "finance",
-      priority: "normal",
-    });
+    expect(fileFromPage).toHaveBeenCalledWith(
+      {
+        title: "Onboard Northwind",
+        details: "Tax ID attached.",
+        team: "finance",
+        priority: "normal",
+      },
+      "WorkBot",
+    );
     expect(html.textContent).toContain("Filing the request…");
     expect(html.querySelector("a")).toBeNull();
 
@@ -798,6 +838,7 @@ describe("GeneratedUI", () => {
     const form = requestForm();
     const html = render(
       <GeneratedUI
+        assistant="WorkBot"
         spec={{
           ...form,
           elements: {
@@ -863,7 +904,7 @@ describe("GeneratedUI", () => {
 
   it("files once while a request is on its way", async () => {
     vi.mocked(fileFromPage).mockReturnValue(new Promise(() => {}));
-    render(<GeneratedUI spec={requestForm()} />);
+    render(<GeneratedUI assistant="WorkBot" spec={requestForm()} />);
 
     await act(async () => button("File request").click());
     await act(async () => button("File request").click());
@@ -878,7 +919,9 @@ describe("GeneratedUI", () => {
         "The request wasn't filed. Enter a title. Describe what you need.",
       errors: { title: "Enter a title.", details: "Describe what you need." },
     });
-    const html = render(<GeneratedUI spec={requestForm()} />);
+    const html = render(
+      <GeneratedUI assistant="WorkBot" spec={requestForm()} />,
+    );
     type(html.querySelector("textarea")!, "Half a thought");
 
     await act(async () => button("File request").click());
@@ -899,10 +942,17 @@ describe("GeneratedUI", () => {
 
   it("keeps what happened on screen when an edit streams in", async () => {
     vi.mocked(fileFromPage).mockResolvedValue(failedSubmission);
-    const html = render(<GeneratedUI spec={requestForm()} />);
+    const html = render(
+      <GeneratedUI assistant="WorkBot" spec={requestForm()} />,
+    );
     await act(async () => button("File request").click());
 
-    render(<GeneratedUI spec={requestForm({ note: "Edited" })} />);
+    render(
+      <GeneratedUI
+        assistant="WorkBot"
+        spec={requestForm({ note: "Edited" })}
+      />,
+    );
 
     expect(html.textContent).toContain(failedSubmission.message);
   });
@@ -912,7 +962,11 @@ describe("GeneratedUI", () => {
     const onUnshownSubmission = vi.fn();
     const shown = requestForm();
     render(
-      <GeneratedUI spec={shown} onUnshownSubmission={onUnshownSubmission} />,
+      <GeneratedUI
+        assistant="WorkBot"
+        spec={shown}
+        onUnshownSubmission={onUnshownSubmission}
+      />,
     );
     await act(async () => button("File request").click());
     expect(onUnshownSubmission).not.toHaveBeenCalled();
@@ -934,7 +988,11 @@ describe("GeneratedUI", () => {
       },
     };
     render(
-      <GeneratedUI spec={bare} onUnshownSubmission={onUnshownSubmission} />,
+      <GeneratedUI
+        assistant="WorkBot"
+        spec={bare}
+        onUnshownSubmission={onUnshownSubmission}
+      />,
     );
     await act(async () => button("File request").click());
 
@@ -973,7 +1031,11 @@ describe("GeneratedUI", () => {
         },
       } as Spec;
       render(
-        <GeneratedUI spec={spec} onUnshownSubmission={onUnshownSubmission} />,
+        <GeneratedUI
+          assistant="WorkBot"
+          spec={spec}
+          onUnshownSubmission={onUnshownSubmission}
+        />,
       );
 
       await act(async () => button("File request").click());
@@ -985,6 +1047,7 @@ describe("GeneratedUI", () => {
   it("draws a Link only to a path on this site", () => {
     const html = render(
       <GeneratedUI
+        assistant="WorkBot"
         spec={page({
           inside: {
             type: "Link",
@@ -1021,6 +1084,7 @@ describe("GeneratedUI", () => {
   it("files nothing without a press, even when the page watches a field", async () => {
     const html = render(
       <GeneratedUI
+        assistant="WorkBot"
         spec={page(
           {
             title: {
@@ -1146,7 +1210,11 @@ describe("safeSpec with a half-built spec", () => {
 
   it("renders nothing and throws nothing without elements", () => {
     const html = render(
-      <GeneratedUI spec={{ root: "a" } as unknown as Spec} loading />,
+      <GeneratedUI
+        assistant="WorkBot"
+        spec={{ root: "a" } as unknown as Spec}
+        loading
+      />,
     );
 
     expect(html.textContent).toBe("");

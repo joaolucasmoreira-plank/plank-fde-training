@@ -7,13 +7,9 @@ import { APICallError, RetryError, wrapLanguageModel } from "ai";
 
 import type { Case } from "../src/lib/eval-suite.ts";
 import { stats } from "../src/lib/eval.ts";
-import {
-  allRoutes,
-  providerNames,
-  type ProviderName,
-  type Route,
-} from "../src/lib/routing.ts";
+import { providerNames, type ProviderName } from "../src/lib/routing.ts";
 import { evalTasks, type EvalTask } from "../src/lib/scoreboard.ts";
+import { allRoutes, type Route } from "../src/lib/settings.ts";
 import { spend, withTrace } from "../src/lib/tracing.ts";
 
 /** Who the run's model calls are charged to. */

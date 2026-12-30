@@ -49,9 +49,12 @@ export function createChat({
  */
 export function Chat({
   chat,
+  assistant,
   path = "/chat",
 }: {
   chat: ChatState<UIMessage>;
+  /** What the assistant is called. */
+  assistant: string;
   path?: string;
 }) {
   const { messages, sendMessage, regenerate, status, stop, error, clearError } =
@@ -72,7 +75,7 @@ export function Chat({
   }, [messages, status, error]);
 
   const busy = status === "submitted" || status === "streaming";
-  const problem = error ? chatErrorMessage(error) : null;
+  const problem = error ? chatErrorMessage(error, assistant) : null;
 
   function send(text: string) {
     if (error) clearError();
@@ -103,7 +106,7 @@ export function Chat({
         >
           {messages.length === 0 ? (
             <p className="text-sm text-muted-foreground">
-              Ask WorkBot anything about your requests and policies.
+              Ask {assistant} anything about your requests and policies.
             </p>
           ) : null}
           {messages.map((message, index) => (
@@ -116,7 +119,7 @@ export function Chat({
           {status === "submitted" ? (
             <span
               role="status"
-              aria-label="WorkBot is thinking"
+              aria-label={`${assistant} is thinking`}
               className="size-2.5 animate-pulse rounded-full bg-foreground/60"
             />
           ) : null}

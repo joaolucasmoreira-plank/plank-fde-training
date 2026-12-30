@@ -1,5 +1,6 @@
 import { connection } from "next/server";
 
+import { customer } from "@/lib/customer";
 import { ForgetEverything } from "@/components/forget-everything";
 import { PendingButton } from "@/components/pending-button";
 import { requireUser } from "@/lib/auth";
@@ -24,7 +25,7 @@ export async function MemoryList() {
   if (memories.length === 0) {
     return (
       <p className="text-sm text-muted-foreground">
-        WorkBot doesn’t remember anything about you yet.
+        {customer.assistant} doesn’t remember anything about you yet.
       </p>
     );
   }

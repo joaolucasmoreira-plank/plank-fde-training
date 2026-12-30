@@ -14,7 +14,8 @@ import "server-only";
 
 import { buildEditInstructions } from "@json-render/core";
 import { createTextStreamResponse, streamText, type LanguageModel } from "ai";
-import { catalog, catalogRules } from "./catalog.ts";
+import { catalogOf, catalogRules } from "./catalog.ts";
+import { customer, teams } from "./customer.ts";
 import { modelFor } from "./routing.ts";
 import type { InterfaceSpec } from "./interface-spec.ts";
 import type { RequestSummary } from "./requests/summary.ts";
@@ -39,7 +40,7 @@ export const generateRules = [
 ];
 
 // The catalog and the rules never change, so their prompt is built once.
-const basePrompt = catalog.prompt({
+const basePrompt = catalogOf({ ...customer, teams }).prompt({
   customRules: [...catalogRules, ...generateRules],
 });
 

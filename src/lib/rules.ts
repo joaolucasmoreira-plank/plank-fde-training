@@ -1,14 +1,17 @@
 // The rules that clean contacts and tickets as they're saved, and flag
-// invoices, with no model: everything in content/rules.json, checked. A wrong
-// file throws as this module loads, which fails the build and every program
-// that reads it. Rules run in the file's order. src/lib/db.ts reaches this
+// invoices, with no model: the product's in content/rules.json, which name no
+// team or role, then the customer's, beside its file in content/customers. A
+// wrong file throws as this module loads, which fails the build and every
+// program that reads it. Rules run in that order. src/lib/db.ts reaches this
 // file, so it can't import that one, and everything goes by relative path.
 
 import { z } from "zod";
 
 import file from "../../content/rules.json" with { type: "json" };
 
-import { customer } from "./customer.ts";
+import { checkFile } from "./check-file.ts";
+import { config } from "./config.ts";
+import { customer, readCustomerFile } from "./customer.ts";
 
 const id = z
   .string()
@@ -79,31 +82,36 @@ const Rule = z.discriminatedUnion(
   { error: "There is no such action" },
 );
 
-const Rules = z.array(Rule).superRefine((rules, context) => {
-  const ids = rules.map((rule) => rule.id);
-  ids.forEach((id, index) => {
-    if (ids.indexOf(id) !== index) {
-      context.addIssue({
-        code: "custom",
-        path: [index, "id"],
-        message: `The rule "${id}" is named twice`,
-      });
-    }
+/** Rules after `earlier` ones, whose ids they can't take. */
+const RulesAfter = (earlier: readonly z.infer<typeof Rule>[]) =>
+  z.array(Rule).superRefine((rules, context) => {
+    const seen = new Set(earlier.map((rule) => rule.id));
+    rules.forEach(({ id }, index) => {
+      if (seen.has(id)) {
+        context.addIssue({
+          code: "custom",
+          path: [index, "id"],
+          message: `The rule "${id}" is named twice`,
+        });
+      }
+      seen.add(id);
+    });
   });
-});
-type Rules = z.infer<typeof Rules>;
+type Rules = z.infer<typeof Rule>[];
 
-/** The file's contents as rules. Throws with every problem and where it is. */
-export function parseRules(contents: unknown): Rules {
-  const parsed = Rules.safeParse(contents);
-  if (parsed.success) return parsed.data;
-  const problems = parsed.error.issues.map(
-    ({ path, message }) => `${path.join(".") || "the file"}: ${message}`,
-  );
-  throw new Error(`content/rules.json is wrong. ${problems.join("; ")}.`);
-}
+/** A file's contents as rules, to run after `earlier`. Throws with every problem and where it is. */
+export const parseRules = (
+  contents: unknown,
+  file: string,
+  earlier: Rules = [],
+): Rules => checkFile(RulesAfter(earlier), contents, file);
 
-const rules = parseRules(file);
+const product = parseRules(file, "content/rules.json");
+const own = `${config.customer}.rules.json`;
+export const rules = [
+  ...product,
+  ...parseRules(readCustomerFile(own), `content/customers/${own}`, product),
+];
 
 /** What a rule changed: the field's value before and after. */
 export const Change = z.object({

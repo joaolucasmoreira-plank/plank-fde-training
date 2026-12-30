@@ -3,7 +3,8 @@ import { after } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { currentUser } from "@/lib/auth";
-import { canRun, type Task } from "@/lib/routing";
+import { canRun } from "@/lib/routing";
+import type { Task } from "@/lib/settings";
 import { query } from "@/lib/db";
 import { maxMessageLength } from "@/lib/intake";
 import { requestCreationLimit, takeRateLimit } from "@/lib/rate-limit";

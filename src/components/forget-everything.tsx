@@ -1,3 +1,4 @@
+import { customer } from "@/lib/customer";
 import { PendingButton } from "@/components/pending-button";
 import {
   AlertDialog,
@@ -28,8 +29,8 @@ export function ForgetEverything() {
         <AlertDialogHeader>
           <AlertDialogTitle>Forget everything?</AlertDialogTitle>
           <AlertDialogDescription>
-            WorkBot will forget everything it remembers about you. This can’t be
-            undone.
+            {customer.assistant} will forget everything it remembers about you.
+            This can’t be undone.
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>

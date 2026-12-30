@@ -17,8 +17,8 @@ import {
   type Case,
 } from "../src/lib/eval-suite.ts";
 import { canRun, hasKey, modelFor, modelOf } from "../src/lib/routing.ts";
-import type { Route } from "../src/lib/routing.ts";
 import type { EvalTask } from "../src/lib/scoreboard.ts";
+import type { Route } from "../src/lib/settings.ts";
 import { systemPrompt, systemVersion } from "../src/lib/system-prompt.ts";
 import { printable } from "./commands.ts";
 import {

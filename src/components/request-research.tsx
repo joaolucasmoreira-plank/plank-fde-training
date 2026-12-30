@@ -1,3 +1,4 @@
+import { customer } from "@/lib/customer";
 import { InvestigateForm } from "@/components/investigate-button";
 import { ChatMarkdown } from "@/components/markdown";
 import { linkDocuments, reportIsCurrent, type Report } from "@/lib/reports";
@@ -53,7 +54,7 @@ export function RequestResearch({
               {report.dollars.toFixed(4)}
             </>
           ) : (
-            "No report yet. Investigate to have WorkBot look into this request in the knowledge base and on the web."
+            `No report yet. Investigate to have ${customer.assistant} look into this request in the knowledge base and on the web.`
           )}
         </p>
         {report && !reportIsCurrent(report, request) && (

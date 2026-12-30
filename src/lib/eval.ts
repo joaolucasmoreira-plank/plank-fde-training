@@ -12,10 +12,20 @@ import { cachedSystem, chatTools, maxOutputTokens } from "./chat.ts";
 import { maxMessageLength, minMessageLength } from "./intake.ts";
 import type { Prompt } from "./prompts.ts";
 import { maxRounds } from "./providers.ts";
-import { priorities, teams } from "./requests/model.ts";
+import { config } from "./config.ts";
+import { teams } from "./customer.ts";
+import { priorities } from "./requests/model.ts";
 import { margin } from "./scoreboard.ts";
 import { customerTools } from "./tools.ts";
 import { withTrace } from "./tracing.ts";
+
+// Another customer's assistant would be scored on answers and teams that
+// aren't its own, and recorded beside Fieldstone Supply's runs.
+if (config.customer !== "fieldstone-supply") {
+  throw new Error(
+    `The evals' cases are Fieldstone Supply's, and CUSTOMER is "${config.customer}". Run them with CUSTOMER=fieldstone-supply.`,
+  );
+}
 
 const goldenKinds = [
   "answer",

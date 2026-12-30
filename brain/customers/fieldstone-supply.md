@@ -4,7 +4,7 @@
 
 ## Its teams
 
-Requests go to one of 6 teams, set in [`content/customer.json`](../../content/customer.json): Operations, Engineering, Finance, People, IT and Support.
+Requests go to one of 6 teams, set in [`content/customers/fieldstone-supply.json`](../../content/customers/fieldstone-supply.json): Operations, Engineering, Finance, People, IT and Support.
 
 When a document becomes a request, the same file's `filing` picks the team:
 

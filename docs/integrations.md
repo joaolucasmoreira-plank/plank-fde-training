@@ -202,7 +202,7 @@ To file as each person, we would:
 
 ## Where the settings go
 
-- **The repository's name** varies by customer, so it is `ticketRepository` in [`content/customer.json`](../content/customer.json). A customer without one has no ticketing system.
+- **The repository's name** varies by customer, so it is `ticketRepository` in [`content/customers/fieldstone-supply.json`](../content/customers/fieldstone-supply.json). A customer without one has no ticketing system.
 - **The token** is a secret, and that file reaches the browser. So the token goes in the environment, read by [`src/lib/config.ts`](../src/lib/config.ts).
 
 ## Turning it off, or removing it

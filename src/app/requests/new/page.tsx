@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { FileText } from "lucide-react";
 import { Suspense } from "react";
 
+import { customer, teamLabels } from "@/lib/customer";
 import { FileUpload } from "@/components/file-upload";
 import { RequestForm } from "@/components/request-form";
 import { Track } from "@/lib/analytics";
@@ -27,8 +28,8 @@ async function NewRequestForm() {
         className="flex flex-col gap-3 rounded-lg border p-4"
       >
         <p className="text-sm text-muted-foreground">
-          Have an invoice, email, letter or job posting? WorkBot reads it and
-          files the request for you.
+          Have an invoice, email, letter or job posting? {customer.assistant}{" "}
+          reads it and files the request for you.
         </p>
         <FileUpload
           action={submitDocument}
@@ -40,7 +41,7 @@ async function NewRequestForm() {
           icon={<FileText aria-hidden />}
         />
       </section>
-      <RequestForm />
+      <RequestForm teams={teamLabels} defaultTeam={customer.defaultTeam} />
       <Track event="request_form_viewed" properties={{}} />
     </>
   );

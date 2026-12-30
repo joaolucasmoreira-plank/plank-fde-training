@@ -9,7 +9,7 @@ import { Chat, createChat } from "@/components/chat";
  * The console's assistant: one conversation for this visit, kept apart from
  * the saved ones on /chat. Nothing is stored, so a reload starts afresh.
  */
-export function Assistant() {
+export function Assistant({ assistant }: { assistant: string }) {
   // Keep the new id out of the prerendered page: the build would otherwise
   // bake one id into the HTML that every visitor shares.
   use(io());
@@ -17,5 +17,5 @@ export function Assistant() {
     createChat({ id: crypto.randomUUID(), onMessages: () => {} }),
   );
 
-  return <Chat chat={chat} path="/admin/assistant" />;
+  return <Chat chat={chat} assistant={assistant} path="/admin/assistant" />;
 }

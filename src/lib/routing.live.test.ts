@@ -12,7 +12,8 @@ import { summarize } from "./context";
 import { query } from "./db";
 import { Invoice } from "./document-model";
 import { extract } from "./extract";
-import { allRoutes, modelOf } from "./routing";
+import { modelOf } from "./routing";
+import { allRoutes } from "./settings";
 
 const noGemini = config.geminiApiKey === undefined;
 

@@ -23,6 +23,7 @@ import {
 } from "ai";
 
 import { modelUnreachable } from "./chat-view.ts";
+import { customer } from "./customer.ts";
 import type { Exchange } from "./memory.ts";
 import { maxRounds } from "./providers.ts";
 import type { Prompt } from "./prompts.ts";
@@ -59,7 +60,7 @@ export function cachedSystem(text: string): SystemModelMessage {
 }
 
 /** What a refusal says when the model gives no words of its own. */
-export const refused = "WorkBot can't help with that.";
+export const refused = `${customer.assistant} can't help with that.`;
 
 /**
  * The tools the chat offers, the customer set unless others are passed, from
@@ -315,7 +316,7 @@ export async function streamReply({
       onError: (error) => {
         failed = true;
         log("The chat's model failed:", error);
-        return modelUnreachable;
+        return modelUnreachable(customer.assistant);
       },
       onEnd: ({ isAborted, isCancelled, outcome, responseMessage }) => {
         if (!onReply || failed || isAborted || isCancelled) return;

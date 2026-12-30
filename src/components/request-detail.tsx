@@ -8,6 +8,7 @@ import {
   TeamBadge,
 } from "@/components/request-tags";
 import { RequestStatusActions } from "@/components/request-status-actions";
+import { teamLabels } from "@/lib/customer";
 import type { WorkRequest } from "@/lib/requests/model";
 
 /** A fixed locale and time zone, so the server and every reader see the same date. */
@@ -42,7 +43,7 @@ export function RequestDetail({ request }: { request: WorkRequest }) {
 
       <header className="flex flex-col gap-3">
         <div className="flex flex-wrap gap-2">
-          <TeamBadge team={request.team} />
+          <TeamBadge team={request.team} label={teamLabels[request.team]} />
           <PriorityBadge priority={request.priority} />
           <StatusBadge status={request.status} />
         </div>

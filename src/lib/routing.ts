@@ -1,9 +1,9 @@
 import "server-only";
 
-// Which model does each kind of work. A call names its task, and this table
-// picks the provider and the size, so moving a task to another model is one
-// change here, or one ROUTES pair with no deploy of code. A call its model
-// can't answer for now goes to the task's next one. cli/ runs this file in
+// Which model does each kind of work. A call names its task, and the settings
+// (src/lib/settings.ts) pick the provider and the size, so moving a task to
+// another model changes content/defaults.json, a customer's file or ROUTES,
+// and no code. A call its model can't answer for now goes to the task's next. cli/ runs this file in
 // Node, outside Next.js, so it imports relative paths only.
 
 import { createAnthropic } from "@ai-sdk/anthropic";
@@ -16,7 +16,9 @@ import {
 } from "ai";
 
 import { config } from "./config.ts";
+import { settings } from "./customer.ts";
 import { anthropicModels, googleModels, type Model } from "./models.ts";
+import type { Route, Task } from "./settings.ts";
 import { traced, withTrace } from "./tracing.ts";
 
 type Size = "small" | "large";
@@ -28,77 +30,9 @@ const models = {
 
 export type ProviderName = keyof typeof models;
 
-/** A provider and a size, such as `anthropic/small`. */
-export type Route = `${ProviderName}/${Size}`;
-
 export const providerNames = Object.keys(models) as ProviderName[];
 
-export const allRoutes = providerNames.flatMap((provider) =>
-  (Object.keys(models[provider]) as Size[]).map(
-    (size): Route => `${provider}/${size}`,
-  ),
-);
-
-/** Each task's routes, in the order a call tries them. */
-type Table<Task extends string> = Record<Task, readonly [Route, ...Route[]]>;
-
-// Claude's other size before Google, whose free tier may use what it's sent.
-const small = ["anthropic/small", "anthropic/large", "google/small"] as const;
-
-export const defaultRoutes = {
-  // The web chat's replies.
-  chat: small,
-  // Dashboards and other generated pages.
-  generate: ["anthropic/large", "anthropic/small", "google/large"],
-  // Investigations: the small model did as well as the large (docs/routing.md).
-  research: small,
-  // A long conversation's middle.
-  summarize: small,
-  // A document's record, and the facts to remember from an exchange.
-  extract: small,
-  // Intake, the voice line, and telling a document's kind.
-  triage: small,
-  // Web pages, screenshots and recordings.
-  read: small,
-  // Scoring the chat's answers in `pnpm eval`, so not on the chat's own model.
-  judge: ["anthropic/large", "anthropic/small", "google/small"],
-} as const satisfies Table<string>;
-
-export type Task = keyof typeof defaultRoutes;
-
-export const tasks = Object.keys(defaultRoutes) as Task[];
-
-/**
- * The table with `overrides`, ROUTES's comma-separated `task=provider/size`
- * pairs, each put ahead of its task's other routes. A pair that names no task
- * or no route, or a task named twice, throws rather than run on a default.
- */
-export function withOverrides(overrides: string): Table<Task> {
-  const table: Table<Task> = { ...defaultRoutes };
-  if (overrides.trim() === "") return table;
-  const named = new Set<Task>();
-  for (const pair of overrides.split(",")) {
-    const [name, value, ...rest] = pair.trim().split("=");
-    const task = tasks.find((known) => known === name);
-    const route = allRoutes.find((known) => known === value);
-    if (!task || !route || rest.length > 0) {
-      throw new Error(
-        `Invalid ROUTES pair "${pair.trim()}". Expected task=provider/size, with a task from: ${tasks.join(", ")}; and a route from: ${allRoutes.join(", ")}.`,
-      );
-    }
-    if (named.has(task)) throw new Error(`ROUTES names ${task} twice.`);
-    named.add(task);
-    table[task] = [
-      route,
-      ...defaultRoutes[task].filter((other) => other !== route),
-    ];
-  }
-  return table;
-}
-
-// Checked as this module loads, so a bad pair fails the first request that
-// needs a model, and `next build`.
-export const routes = withOverrides(config.routes);
+const { routes } = settings;
 
 /**
  * The ids of the models OUTAGE takes down: comma-separated providers and

@@ -5,7 +5,6 @@ import { notify } from "@/lib/notify";
 import { query } from "@/lib/db";
 import { schema } from "@/lib/schema";
 
-import { workRequestSchema } from "./model";
 import {
   createRequest,
   deleteRequest,
@@ -15,6 +14,7 @@ import {
   updateRequest,
   updateRequestStatus,
 } from "./store";
+import { workRequestSchema } from "./schemas";
 
 const valid = {
   title: "Badge printer out of labels",

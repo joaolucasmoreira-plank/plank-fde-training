@@ -1,11 +1,12 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 
+import { customer } from "@/lib/customer";
 import { Traces } from "@/components/traces";
 
 export const metadata: Metadata = {
   title: "Traces",
-  description: "What WorkBot's model calls cost, and how they went.",
+  description: `What ${customer.assistant}'s model calls cost, and how they went.`,
 };
 
 export default function AdminTracesPage() {

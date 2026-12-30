@@ -277,10 +277,23 @@ function checkAdminsAllowed(
   return admins;
 }
 
+function readCustomer(): string {
+  const value = process.env.CUSTOMER || "fieldstone-supply";
+  // It becomes a file's name.
+  if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(value)) {
+    throw new Error(
+      `Invalid CUSTOMER "${value}". Expected a name like harbor-dental, a file in content/customers.`,
+    );
+  }
+  return value;
+}
+
 const allowedEmails = readEmailList("AUTH_ALLOWED_EMAILS", true);
 
 export const config = {
-  name: "WorkBot",
+  // The customer to serve, a file in content/customers. next.config.ts writes
+  // the build's into the code, so a build serves one customer.
+  customer: readCustomer(),
   environment: readEnvironment(),
   // The first 7 characters of the deployed commit, or "local".
   commit: readCommit(),
@@ -295,7 +308,7 @@ export const config = {
   githubMcpToken: readGitHubMcpToken(),
   githubWebhookSecret: readGitHubWebhookSecret(),
   inngest: readInngest(),
-  // ROUTES as it is: src/lib/routing.ts, which knows the tasks, checks it.
+  // ROUTES as it is: src/lib/settings.ts, which knows the tasks, checks it.
   routes: process.env.ROUTES ?? "",
   // OUTAGE too: the providers and models that fail on purpose, as a rehearsal.
   outage: process.env.OUTAGE ?? "",

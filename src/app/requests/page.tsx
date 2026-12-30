@@ -3,6 +3,7 @@ import Link from "next/link";
 import { connection } from "next/server";
 import { Suspense } from "react";
 
+import { customer } from "@/lib/customer";
 import { RequestFilters } from "@/components/request-filters";
 import { RequestsTable } from "@/components/requests-table";
 import { buttonVariants } from "@/components/ui/button";
@@ -13,7 +14,7 @@ import { listRequests } from "@/lib/requests/store";
 
 export const metadata: Metadata = {
   title: "Requests",
-  description: "Every request submitted to WorkBot, newest first.",
+  description: `Every request submitted to ${customer.assistant}, newest first.`,
 };
 
 /** Reads the store on every visit, so new requests show up straight away. */

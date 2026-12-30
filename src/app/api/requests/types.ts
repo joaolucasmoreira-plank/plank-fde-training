@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { requestInputSchema, workRequestSchema } from "@/lib/requests/model";
+import { requestInputSchema, workRequestSchema } from "@/lib/requests/schemas";
 
 /** GET takes no query parameters; unknown ones are ignored. */
 export const GetRequestsRequest = z.object({});

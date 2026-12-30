@@ -6,6 +6,7 @@ import { createHash } from "node:crypto";
 
 import { z } from "zod";
 
+import { settings } from "./customer.ts";
 import { query, reasonOf, stripRefused, type Row } from "./db.ts";
 import { checkUrl, readPage, type WebOptions } from "./web.ts";
 
@@ -21,9 +22,9 @@ export type Reader = {
 };
 
 /** Under this many seconds, a copy is used as it is. Older, it's also replaced. */
-const freshFor = 60 * 60;
+const freshFor = settings.webPages.freshHours * 60 * 60;
 /** Over this many seconds, a copy is no longer used. */
-const keptFor = 24 * 60 * 60;
+const keptFor = settings.webPages.keptHours * 60 * 60;
 
 /** How long the database may take before a page is read without it. */
 const databaseTimeoutMs = 2_000;

@@ -5,6 +5,7 @@ import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import { cache, Suspense } from "react";
 
+import { customer, teamLabels } from "@/lib/customer";
 import { RequestForm } from "@/components/request-form";
 import { currentUser, requireUser } from "@/lib/auth";
 import { editRequest } from "@/lib/requests/actions";
@@ -22,7 +23,10 @@ export async function generateMetadata({
   if (!(await currentUser())) return { title: "Edit request" };
   const request = await getRequestOnce((await params).id);
   return request
-    ? { title: `Edit ${request.title}`, description: "Edit a WorkBot request." }
+    ? {
+        title: `Edit ${request.title}`,
+        description: `Edit a ${customer.assistant} request.`,
+      }
     : { title: "Request not found" };
 }
 
@@ -55,6 +59,8 @@ async function EditContent({
       <h1 className="text-2xl font-semibold tracking-tight">Edit request</h1>
 
       <RequestForm
+        teams={teamLabels}
+        defaultTeam={customer.defaultTeam}
         action={editRequest.bind(null, id)}
         initialState={{ values: { title, details, team, priority } }}
         submitLabel="Save changes"

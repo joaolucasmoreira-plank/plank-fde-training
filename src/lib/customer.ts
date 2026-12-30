@@ -1,13 +1,19 @@
-// The customer WorkBot serves: everything in content/customer.json, checked.
-// A wrong file throws as this module loads, which fails the build and every
-// program that reads it. Client Components read the teams from
-// src/lib/requests/options.ts instead, which doesn't bring Zod with it.
+import "server-only";
+
+// The customer this build serves: its file in content/customers, which
+// CUSTOMER names, checked. A wrong file throws as this module loads, which
+// fails the build and every program that reads it. The browser never gets it:
+// a Client Component takes the names and teams it shows as props.
+
+import { readFileSync } from "node:fs";
+import path from "node:path";
 
 import { z } from "zod";
 
-import file from "../../content/customer.json" with { type: "json" };
-
+import { checkFile } from "./check-file.ts";
+import { config } from "./config.ts";
 import { sections } from "./knowledge-layout.ts";
+import { defaults, Overrides, resolve } from "./settings.ts";
 
 const text = z.string().trim().min(1);
 
@@ -74,6 +80,8 @@ const customerSchema = z
       .string()
       .regex(/^[\w.-]+\/[\w.-]+$/, "Use <owner>/<repository>")
       .optional(),
+    /** What this customer changes in content/defaults.json. */
+    settings: Overrides.default({}),
   })
   .superRefine((customer, context) => {
     const ids = customer.teams.map(({ id }) => id);
@@ -124,17 +132,44 @@ const customerSchema = z
   });
 export type Customer = z.infer<typeof customerSchema>;
 
-/** The file's contents as a customer. Throws with every problem and where it is. */
-export function parseCustomer(contents: unknown): Customer {
-  const parsed = customerSchema.safeParse(contents);
-  if (parsed.success) return parsed.data;
-  const problems = parsed.error.issues.map(
-    ({ path, message }) => `${path.join(".") || "the file"}: ${message}`,
-  );
-  throw new Error(`content/customer.json is wrong. ${problems.join("; ")}.`);
+/** One of the customer's 2 files, by its name in the repository. */
+export function readCustomerFile(name: string): unknown {
+  const file = path.join(process.cwd(), "content", "customers", name);
+  let contents: string;
+  try {
+    contents = readFileSync(file, "utf8");
+  } catch (cause) {
+    throw new Error(
+      `CUSTOMER is "${config.customer}", and content/customers/${name} can't be read.`,
+      { cause },
+    );
+  }
+  try {
+    return JSON.parse(contents);
+  } catch (cause) {
+    throw new Error(`content/customers/${name} isn't JSON.`, { cause });
+  }
 }
 
-export const customer = parseCustomer(file);
+/** A file's contents as a customer. Throws with every problem and where it is. */
+export const parseCustomer = (contents: unknown, file: string): Customer =>
+  checkFile(customerSchema, contents, file);
+
+const file = `${config.customer}.json`;
+export const customer = parseCustomer(
+  readCustomerFile(file),
+  `content/customers/${file}`,
+);
+
+/** The settings this deployment runs on: src/lib/settings.ts has the order. */
+export const settings = resolve(defaults, customer.settings, config);
+
+export const teams = customer.teams.map(({ id }) => id);
+
+/** Each team's name, by its id. */
+export const teamLabels: Record<string, string> = Object.fromEntries(
+  customer.teams.map(({ id, label }) => [id, label]),
+);
 
 /** The teams employees can ask, as a phrase: "Engineering, Finance or IT". */
 export function teamList({ teams }: Customer): string {

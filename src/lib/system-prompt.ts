@@ -13,7 +13,7 @@ export const systemName = "workbot/system";
 /** What the terminal chat's traces carry: it always sends the prompt below. */
 export const systemVersion = `${systemName}@code`;
 
-/** The prompt for a customer: only the words in content/customer.json vary. */
+/** The prompt for a customer: only the words in the customer's file vary. */
 export const systemPromptFor = (customer: Customer): string => {
   const { assistant, company, exampleMatter, teams } = customer;
   const exampleTeam = teams.find(({ id }) => id === exampleMatter.team);
