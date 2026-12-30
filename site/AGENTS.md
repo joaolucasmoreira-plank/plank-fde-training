@@ -26,14 +26,14 @@ Today it is one landing page (`app/page.tsx`): the product in one sentence and 3
 
 - **Not the app.** Requests, policies, the admin area and the API live in the root app. Link to the app; don't rebuild its features here.
 - **Not dynamic.** The site has no database, sign-in, forms or API routes. Every page is static and prerendered at build.
-- **Not sharing code yet.** It imports nothing from the root app (`src/`, `@/lib/config`, its components or styles), and the root app imports nothing from here. Shared packages come on Day 29; until then, copy what you need.
+- **Not sharing code yet.** It imports nothing from the root app (`src/`, `@/lib/config`, its components or styles), and the root app imports nothing from here. Until they need the same module, copy what you need: `docs/checks.md` has the layout to move to then.
 
 ## Commands
 
 Run them from the repository root, which has the only lockfile:
 
 - `pnpm --filter workbot-site dev`: serve the site at http://localhost:3001.
-- `pnpm --filter workbot-site check`: lint, typecheck, tests and build. The root `pnpm check` runs it last.
+- `pnpm --filter workbot-site check`: lint, typecheck, tests and build. The root `pnpm check` runs the same 4 tasks beside the app's.
 - Add a dependency with `pnpm --filter workbot-site add <package>`.
 
 Prettier is configured at the root, and the root `pnpm format` and `pnpm format:check` cover this folder too.

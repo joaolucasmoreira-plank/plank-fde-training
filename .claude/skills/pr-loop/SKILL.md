@@ -64,8 +64,8 @@ Build what the spec says, and nothing more.
 
 ## 6. Run the tests
 
-1. Delete the build caches so the run matches CI: `git clean -fdX .next next-env.d.ts tsconfig.tsbuildinfo`.
-2. Run `pnpm check`. If it fails, fix the cause and run it again until it passes. Don't skip or weaken a lint rule or a test to make it pass.
+1. Run `pnpm check`. It restores the tasks whose inputs didn't change, so don't delete the build files first. Use `pnpm check --force`, which runs everything, after a new version of Node or when a restored result looks wrong.
+2. If it fails, fix the cause and run it again until it passes. Don't skip or weaken a lint rule or a test to make it pass.
 3. Show the user `git status --short` and `git diff --stat`, plus a one-line commit message in the imperative ("Add …", "Fix …") that says what the change does.
 4. Ask the user, as a question on its own line, to approve committing, pushing the branch, opening the PR and posting the review log as a PR comment. Stop until they answer.
 
@@ -81,7 +81,7 @@ After the user approves:
    - **## Brief**: starts with `Closes WB-<n>.`, so Linear links the PR to the ticket. If the ticket links a GitHub issue, add it on the same line (`Closes WB-<n>. Closes #<issue>.`), so merging the PR closes the issue too. Then the goal, the acceptance criteria and the constraints, as approved in the spec.
    - **## Plan**: what the change does, as bullets that each start with the piece in bold and name its files.
    - **## Session**: a line for each session that produced the work, with the CLI's name and session ID only, such as `Claude Code: <session ID>`. In Claude Code the ID is `$CLAUDE_CODE_SESSION_ID`. Never link or paste a transcript, since the repository is public.
-   - **## Checks**: the tests added or changed and what each checks, and that `pnpm check` passes from a clean state, with the test count. Then **How to check**: what the reviewer does to see it working. For a screen, the direct preview links, built as `https://plank-fde-training-git-<branch without underscores>-plank-fde-training.vercel.app/<path>`, and what to see at desktop and phone widths. With nothing visible, the commands to run locally and what they print, and say there's no UI change.
+   - **## Checks**: the tests added or changed and what each checks, and that `pnpm check` passes, with the test count. Then **How to check**: what the reviewer does to see it working. For a screen, the direct preview links, built as `https://plank-fde-training-git-<branch without underscores>-plank-fde-training.vercel.app/<path>`, and what to see at desktop and phone widths. With nothing visible, the commands to run locally and what they print, and say there's no UI change.
 5. Run the Codex plugin's review of the branch against `main`. It's the same review as `/codex:review`:
 
    ```

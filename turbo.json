@@ -1,0 +1,60 @@
+{
+  "$schema": "./node_modules/turbo/schema.json",
+  "ui": "stream",
+  "noUpdateNotifier": true,
+  "cacheMaxSize": "500MB",
+  "tasks": {
+    "//#generate:check": {
+      "inputs": ["$TURBO_DEFAULT$", "!site/app/**"]
+    },
+    "//#lint": {
+      "inputs": ["$TURBO_DEFAULT$", "!site/app/**"]
+    },
+    "//#format:check": {},
+    "//#typecheck": {
+      "inputs": ["$TURBO_DEFAULT$", "!site/app/**"]
+    },
+    "//#test": {
+      "inputs": ["$TURBO_DEFAULT$", "!site/app/**"],
+      "env": ["CUSTOMER"]
+    },
+    "//#build": {
+      "dependsOn": ["//#typecheck"],
+      "inputs": ["$TURBO_DEFAULT$", "!site/app/**", ".env*"],
+      "env": [
+        "ADMIN_EMAILS",
+        "ALERT_DAILY_DOLLARS",
+        "ANTHROPIC_API_KEY",
+        "AUTH_ALLOWED_EMAILS",
+        "BRAVE_SEARCH_API_KEY",
+        "CHAT_CONTEXT_BUDGET",
+        "COHERE_API_KEY",
+        "CUSTOMER",
+        "DATABASE_URL",
+        "GEMINI_API_KEY",
+        "GITHUB_MCP_TOKEN",
+        "GITHUB_WEBHOOK_SECRET",
+        "INNGEST_EVENT_KEY",
+        "INNGEST_SIGNING_KEY",
+        "NEON_AUTH_BASE_URL",
+        "NEON_AUTH_COOKIE_SECRET",
+        "OUTAGE",
+        "POSTHOG_HOST",
+        "POSTHOG_KEY",
+        "ROUTES",
+        "VERCEL_ENV",
+        "VERCEL_GIT_COMMIT_SHA",
+        "VOYAGE_API_KEY"
+      ],
+      "outputs": [".next/**", "!.next/cache/**", "!.next/dev/**"]
+    },
+    "lint": {},
+    "typecheck": {},
+    "test": {},
+    "build": {
+      "dependsOn": ["typecheck"],
+      "inputs": ["$TURBO_DEFAULT$", ".env*"],
+      "outputs": [".next/**", "!.next/cache/**", "!.next/dev/**"]
+    }
+  }
+}
