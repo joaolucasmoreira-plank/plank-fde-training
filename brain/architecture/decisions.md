@@ -275,3 +275,16 @@ Reversed by D16, Day 24.
 - **Principles:** It fails none of [the 7](principles.md). For 5, it's one model call, and one more after a mistake, not an agent. It adds no table and no package.
 - **To reverse:** Easy: delete the 2 files in `cli` and the script. The rules it wrote stay, since they're like any other.
 - **Code:** [`cli/proposal.ts`](../../cli/proposal.ts), [`cli/rule.ts`](../../cli/rule.ts), [`src/lib/rules.ts`](../../src/lib/rules.ts). [`docs/config.md`](../../docs/config.md#have-a-model-write-it) says how to use it.
+
+## D29. Entities are generated from a description
+
+- **Day:** 29
+- **Decision:** A kind of record that is only added and listed, such as vendors, is described in a file in `content/entities`. `pnpm generate` writes its table, API, page, link and test, and the files are committed. The generated files are short: the behavior is in shared code written by hand.
+- **Why:** By hand, one new field on a request touches 20 files. Here it touches one description, and a second entity, locations, took no other change.
+- **Why files, and not one page that reads the descriptions as it runs:** Next.js finds pages and routes by their files, so each entity keeps a real address, a test and a diff to review. `pnpm generate --check` keeps them from drifting.
+- **Why so little is generated:** A fix to a form or a check on access reaches every entity at once, without writing its files again.
+- **Why text columns with no checks:** A check on a choice or a required field would fail on the records saved before it changed. Each new record is checked in code as it's saved.
+- **What we accept:** No editing or deleting yet. Every customer gets every entity. A removed field or entity leaves its data in the database, for someone to drop by hand.
+- **Principles:** It fails none of [the 7](principles.md). It improves 2 of the 4 questions: how many places a new field touches, and whether an agent can regenerate a part from configuration.
+- **To reverse:** Easy: delete the first line of each generated file and keep them as hand-written code, then drop the generator.
+- **Code:** [`cli/generator.ts`](../../cli/generator.ts), [`src/lib/entity.ts`](../../src/lib/entity.ts), [`content/entities/vendor.json`](../../content/entities/vendor.json). [`docs/entities.md`](../../docs/entities.md) says how to add one.

@@ -1,0 +1,19 @@
+{
+  "name": "location",
+  "plural": "locations",
+  "label": "Locations",
+  "access": "admin",
+  "fields": [
+    { "name": "name", "label": "Name", "type": "text", "required": true },
+    { "name": "address", "label": "Address", "type": "text", "required": true },
+    {
+      "name": "kind",
+      "label": "Kind",
+      "type": "choice",
+      "options": ["Warehouse", "Office", "Store"],
+      "default": "Warehouse"
+    },
+    { "name": "phone", "label": "Phone", "type": "phone" },
+    { "name": "notes", "label": "Notes", "type": "text", "multiline": true }
+  ]
+}

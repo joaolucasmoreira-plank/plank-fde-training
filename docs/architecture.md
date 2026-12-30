@@ -207,7 +207,7 @@ The build carries the customer, so `pnpm start` ignores `CUSTOMER`. The browser 
 
 **What exists**
 
-- **Limits.** Per person: 20 chat and voice turns every 5 minutes; every 10 minutes, 10 new requests, 20 generated dashboards, 30 voice clips, 5 investigations and 5 recordings. Agents also stop on steps, and some on dollars and time. Reading a recording stops at 240 seconds.
+- **Limits.** Per person: 20 chat and voice turns every 5 minutes; every 10 minutes, 10 new requests, 30 records of [entities](entities.md), 20 generated dashboards, 30 voice clips, 5 investigations and 5 recordings. Agents also stop on steps, and some on dollars and time. Reading a recording stops at 240 seconds.
 - **Retries.** The app's model calls retry twice, and intake and voice once, each time through [every model of the task](routing.md#a-model-that-fails). Extraction gets 3 tries to fit its schema. Each workflow step retries 3 times; then a document not yet stored, rejected or expired is marked `failed`.
 - **Guards.** Every page and route that reads or changes requests checks sign-in. `read_url` opens only public addresses, and in the chat only links from the conversation. Keys on messages and one run per item stop duplicates.
 - **Alerts.** An hourly check messages operations if over 10% of the hour's calls failed, out of at least 10, or if 24 hours' spend passed $5 (`ALERT_DAILY_DOLLARS`): at most one failure alert an hour and one spend alert a day.
@@ -320,10 +320,10 @@ The score, dollars and seconds of each case:
 
 ### The 4 questions
 
-- **How many places does a new field touch?** 20 files, or 12 for plain text.
+- **How many places does a new field touch?** On a request, 20 files, or 12 for plain text. On an [entity](entities.md), one description.
 - **What happens when a provider is down?** [Reliability](#reliability) has the table. Models, search and transcription have a fallback; Postgres, Neon Auth and Inngest don't.
 - **Can one engineer run it all locally?** Almost. `pnpm dev` uses an embedded Postgres when `DATABASE_URL` isn't set, and `pnpm inngest` runs the workflows. Sign-in still needs Neon Auth, and replies need a model key.
-- **Can an agent regenerate a part from configuration?** The model routes, the chat's prompt, the knowledge base and the customer's teams and filing rules, yes.
+- **Can an agent regenerate a part from configuration?** The model routes, the chat's prompt, the knowledge base, the customer's teams and filing rules, and the [entities](entities.md), yes.
 
 ### The 2 migrations
 
@@ -347,7 +347,7 @@ flowchart TB
   subgraph Clients["Clients"]
     Browser["Browser (signed-in employee)"]
     Visitor["Public visitor"]
-    Terminal["Terminal: pnpm chat / scrape / browse / video / extract / eval / eval:generate / routes / rule / knowledge:index"]
+    Terminal["Terminal: pnpm chat / scrape / browse / video / extract / eval / eval:generate / routes / rule / generate / knowledge:index"]
     ClaudeCode["Claude Code (.mcp.json)"]
   end
 
@@ -366,7 +366,7 @@ flowchart TB
         PChat["/chat"]
         PVoice["/voice"]
         PKnow["/knowledge · /policies (public)"]
-        PAdmin["/admin · overview · inbox · traces · prompts · evals · tickets · assistant · settings"]
+        PAdmin["/admin · overview · inbox · traces · prompts · evals · tickets · assistant · settings<br/>generated: vendors · locations"]
         PDash["/dashboards · /settings"]
       end
 
@@ -388,6 +388,7 @@ flowchart TB
         RHealth["/health"]
         RInngest["/inngest"]
         RHook["/github-webhook"]
+        REntities["/admin/vendors · /admin/locations<br/>(generated)"]
       end
 
       subgraph Core["Domain libs (src/lib)"]
@@ -412,6 +413,7 @@ flowchart TB
         Tickets["tickets.ts: syncTickets · reconcile · receiveIssue<br/>ticketOf · saveTickets · listTickets · findTickets"]
         Contacts["contacts.ts: findContacts · listContacts<br/>document-contacts.ts: contactOf"]
         Rules["rules.ts: cleanContact · teamOf · reviewReasons · reviewerRole<br/>rule-language.ts: readRules · printRules<br/>content/rules.rules · customers/*.rules"]
+        Entities["entities.ts · entity-links.ts (generated)<br/>entity.ts · entity-store.ts · entity-route.ts · entity-actions.ts<br/>content/entities"]
         Roles["roles.ts: heldRoles · reviewersOf<br/>role-actions.ts: changeRole"]
         TicketTools["ticket-tools.ts: find_ticket · find_contact<br/>file_ticket · comment_on_ticket · filings.ts: writeOnce"]
       end
@@ -436,7 +438,7 @@ flowchart TB
   end
 
   subgraph External["External services"]
-    Neon[("Neon Postgres + pgvector<br/>requests · notes · memories · memory_resets<br/>chunks · reports · recordings · documents · rate_limits<br/>inbox · notifications · traces · prompts · shared_tickets · contacts · syncs · ticket_log · page_copies · page_reads · filings · roles")]
+    Neon[("Neon Postgres + pgvector<br/>requests · notes · memories · memory_resets<br/>chunks · reports · recordings · documents · rate_limits<br/>inbox · notifications · traces · prompts · shared_tickets · contacts · syncs · ticket_log · page_copies · page_reads · filings · roles<br/>generated: vendors · locations")]
     Anthropic["Anthropic API"]
     Gemini["Gemini API"]
     Cohere["Cohere cohere-transcribe-2.0"]
@@ -513,6 +515,8 @@ flowchart TB
   IClient -- "dev mode" --> IDev
   PAdmin -- "inbox-actions.ts: send events" --> IClient
   PAdmin --> Roles
+  PAdmin --> Entities --> Neon
+  REntities --> Entities
   IFuncs --> Roles
   Roles --> Rules
   Roles --> Neon

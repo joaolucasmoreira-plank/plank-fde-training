@@ -52,6 +52,13 @@ export const transcriptionLimit: RateLimit = {
   windowSeconds: 10 * 60,
 };
 
+/** Records added to any of the entities in content/entities, by form and API together. */
+export const entityLimit: RateLimit = {
+  name: "entities",
+  limit: 30,
+  windowSeconds: 10 * 60,
+};
+
 /** Codes sent to one email at the first sign-in step. */
 export const signInSendEmailLimit: RateLimit = {
   name: "signin-send-email",

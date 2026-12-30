@@ -2,6 +2,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { AdminNav } from "@/components/admin-nav";
+import { entityLinks } from "@/lib/entity-links";
 
 const usePathname = vi.hoisted(() => vi.fn(() => "/admin/overview"));
 vi.mock("next/navigation", () => ({ usePathname }));
@@ -33,6 +34,19 @@ describe("AdminNav", () => {
     expect(markup.indexOf("Settings")).toBeLessThan(
       markup.indexOf("Assistant"),
     );
+  });
+
+  it("links to the generated entities at the end", () => {
+    const hrefs = [
+      ...renderToStaticMarkup(<AdminNav />).matchAll(/href="([^"]+)"/g),
+    ].map(([, href]) => href);
+    const entities = entityLinks.admin.map(({ href }) => href);
+
+    expect(entities).toContain("/admin/vendors");
+    expect(hrefs.slice(-entities.length - 1)).toEqual([
+      "/admin/assistant",
+      ...entities,
+    ]);
   });
 
   it("marks the assistant as current on its page", () => {

@@ -1,6 +1,8 @@
 import { kinds } from "./document-model.ts";
 import { inboxStatuses } from "./inbox-options.ts";
 import { teams } from "./customer.ts";
+import { entities } from "./entities.ts";
+import { tableStatements } from "./entity.ts";
 import { priorities, statuses } from "./requests/options.ts";
 
 // The database schema, run in order every time the database opens. Each
@@ -445,4 +447,6 @@ export const schema: readonly string[] = [
     end if;
   end
   $$`,
+  // The tables `pnpm generate` makes, from content/entities.
+  ...entities.flatMap(tableStatements),
 ];

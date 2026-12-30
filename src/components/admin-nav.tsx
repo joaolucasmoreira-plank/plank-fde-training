@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 
 import { buttonVariants } from "@/components/ui/button";
+import { entityLinks } from "@/lib/entity-links";
 
 /** The admin sections, in the order the side navigation lists them. */
 export const adminSections = [
@@ -16,7 +17,8 @@ export const adminSections = [
   { href: "/admin/tickets", label: "Tickets" },
   { href: "/admin/settings", label: "Settings" },
   { href: "/admin/assistant", label: "Assistant" },
-] as const;
+  ...entityLinks.admin,
+];
 
 /** Links to each admin section, highlighting the one being viewed. */
 export function AdminNav() {

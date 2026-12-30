@@ -6,6 +6,7 @@ import { SignOutForm } from "@/components/sign-out-form";
 import { buttonVariants } from "@/components/ui/button";
 import { currentUser } from "@/lib/auth";
 import { signOut } from "@/lib/auth-actions";
+import { entityLinks } from "@/lib/entity-links";
 
 // Tighter on phones, so the logo and the link fit a 320px screen.
 const navLink = cn(buttonVariants({ variant: "ghost" }), "px-2 sm:px-2.5");
@@ -18,7 +19,8 @@ const menuItem = cn(
 /**
  * The header's links, which depend on who's signed in: only Sign in for a
  * visitor; for a signed-in person, a menu under their name with Chat,
- * Requests, Voice, Policies, Knowledge base, Dashboards, Admin for admins, Settings and Sign out.
+ * Requests, Voice, Policies, Knowledge base, Dashboards, the entities open to
+ * anyone signed in, Admin for admins, Settings and Sign out.
  */
 export async function AccountNav() {
   const user = await currentUser();
@@ -52,6 +54,11 @@ export async function AccountNav() {
       <Link href="/dashboards" className={menuItem}>
         Dashboards
       </Link>
+      {entityLinks.user.map(({ href, label }) => (
+        <Link key={href} href={href} className={menuItem}>
+          {label}
+        </Link>
+      ))}
       {user.admin ? (
         <Link href="/admin" className={menuItem}>
           Admin

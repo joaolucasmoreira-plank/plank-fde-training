@@ -1,3 +1,5 @@
+import { entityLinks } from "@/lib/entity-links";
+
 // What the proxy needs to know about sign-in. Not server-only, so
 // src/proxy.ts can import it; src/lib/auth.ts makes the real check.
 
@@ -6,7 +8,8 @@ export const SESSION_COOKIE = "__Secure-neon-auth.session_token";
 
 /**
  * The paths only a signed-in person may open: chat, dashboards, requests,
- * settings, the admin area, the voice line and the knowledge base.
+ * settings, the admin area, the voice line, the knowledge base, and the pages
+ * of the entities open to anyone signed in.
  */
 const guardedRoots = [
   "/chat",
@@ -16,6 +19,7 @@ const guardedRoots = [
   "/admin",
   "/voice",
   "/knowledge",
+  ...entityLinks.user.map(({ href }) => href),
 ];
 
 /** Whether `pathname` is one of the guarded paths, or under one. */

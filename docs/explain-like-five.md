@@ -82,6 +82,14 @@ rule large-invoice
 
 The 7 rules do exactly what they did before. What changes is what happens when someone makes a mistake: WorkBot refuses to be built and names the file, the line and the column, like a teacher pointing at the misspelled word. It can also turn its rules back into text. The page `docs/config.md` explains the whole language, with an example of each kind of rule. A new kind of rule still needs a programmer.
 
+**Propose a rule from a sentence (telling a helper what you want on a sticky note).** You no longer have to learn the rules' language to add a rule. In the terminal, you type what it should do, such as `pnpm rule "Send tickets about access, accounts, passwords or laptops to IT"`, and then:
+
+1. **It writes.** An AI model turns your sentence into one rule. If the rule has a mistake, the model gets one more try. If no rule can do what you asked, it says why.
+2. **It practices.** WorkBot tries the rule on up to 100 saved tickets, contacts or invoices, and shows what would change, before and after. Nothing is saved yet.
+3. **You decide.** Only if you type `yes` does the rule go in the customer's file. Adding `--approve` to the command says yes in advance.
+
+The first rule made this way sends tickets with words like "password" or "laptop" in the title to IT. Each try costs about a cent. The practice uses the records on your own computer, not the live ones, so it can miss something. The live site follows a new rule only once the change is merged and deployed.
+
 **Give people roles, starting with the finance lead (a name on the door).** WorkBot already stopped large invoices so the finance lead could check them, but it didn't know who that was, so it asked every admin. Now an admin can open `/admin/settings` and press "Make finance lead" beside a person. The page shows who gave the role and when.
 
 - **An invoice over 5,000 in the inbox:** only the finance leads get the message and the daily reminder, and only they can approve or reject it. Other admins see "Waiting for the finance lead".

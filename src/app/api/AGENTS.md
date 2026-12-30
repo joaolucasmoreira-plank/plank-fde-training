@@ -6,6 +6,8 @@ The one exception is `/api/inngest`: Inngest's SDK writes its handler (`serve` f
 
 `/api/github-webhook` is called by GitHub, never a person, so the signature GitHub puts on the raw body takes the place of the sign-in, and it has no rate limit. It reads the body with `readCapped`, checks the signature before it parses anything, and answers 204 to a delivery that isn't about a ticket.
 
+The routes of the entities in `content/entities`, such as `/api/admin/vendors`, are written by `pnpm generate`: never edit them. Each is a `route.ts` that calls `getRecords` and `postRecord` from `src/lib/entity-route.ts`, which follow the rules below. They have no `types.ts`: `inputSchema` and `EntityRecord` in `src/lib/entity.ts` are the contract, and an unknown field is refused. `docs/entities.md` has the rest.
+
 ## A route is a folder with three files
 
 `src/app/api/<name>/`, with `<name>` in kebab-case:
