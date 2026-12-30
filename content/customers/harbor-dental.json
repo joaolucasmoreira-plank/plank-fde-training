@@ -1,0 +1,47 @@
+{
+  "company": {
+    "name": "Harbor Dental",
+    "description": "a dental practice that treats patients by appointment"
+  },
+  "assistant": "DeskBot",
+  "teams": [
+    {
+      "id": "frontdesk",
+      "label": "Front desk",
+      "files": "the practice day to day: appointments, patients, rooms, supplies, equipment, computers and anything that fits no other team",
+      "helpsEmployees": true
+    },
+    {
+      "id": "billing",
+      "label": "Billing",
+      "files": "money: invoices, insurance claims, refunds, expenses and payments",
+      "helpsEmployees": true
+    }
+  ],
+  "roles": [
+    {
+      "id": "billing-lead",
+      "name": "billing lead"
+    }
+  ],
+  "defaultTeam": "frontdesk",
+  "alertTeam": "frontdesk",
+  "exampleMatter": {
+    "matter": "Insurance claims",
+    "team": "billing"
+  },
+  "filing": {
+    "invoice": "billing",
+    "complaintEmail": "frontdesk",
+    "questionEmail": "frontdesk",
+    "otherEmail": "frontdesk",
+    "letter": "frontdesk",
+    "job": "frontdesk"
+  },
+  "chatSections": ["faq", "policies"],
+  "settings": {
+    "routes": {
+      "chat": ["anthropic/small", "anthropic/large"]
+    }
+  }
+}

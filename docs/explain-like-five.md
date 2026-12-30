@@ -4,7 +4,7 @@ What each finished ticket added to WorkBot, in plain words, for someone new to t
 
 ## One WorkBot, many customers
 
-**Move the customer into configuration (a name tag and a seating chart).** WorkBot now reads who it works for from one file, `content/customer.json`: the company's name, its 6 teams, what each team takes care of, and who gets each kind of document. Before, those facts were scattered over 16 files of code, and most mistakes went unnoticed. Now, if the file sends letters to a team that doesn't exist, WorkBot refuses to start and says exactly what's wrong. To add a team, you write it in that file and publish WorkBot again, and people can then send it requests. Two things are still done by hand: the chat on the live site keeps its old instructions until an admin adds the new ones at `/admin/prompts`, the page that holds them, and a customer whose documents are sorted into different folders needs a few code changes too.
+**Move the customer into configuration (a name tag and a seating chart).** WorkBot now reads who it works for from one file, `content/customers/fieldstone-supply.json`: the company's name, its 6 teams, what each team takes care of, and who gets each kind of document. Before, those facts were scattered over 16 files of code, and most mistakes went unnoticed. Now, if the file sends letters to a team that doesn't exist, WorkBot refuses to start and says exactly what's wrong. To add a team, you write it in that file and publish WorkBot again, and people can then send it requests. Two things are still done by hand: the chat on the live site keeps its old instructions until an admin adds the new ones at `/admin/prompts`, the page that holds them, and a customer whose documents are sorted into different folders needs a few code changes too.
 
 ## Requests
 
@@ -51,7 +51,7 @@ Each ticket gets a short name, such as `REQ-88`, written in its last line. Ask a
 
 Admins can see it at `/admin/tickets`: how many tickets and contacts there are, how late changes usually arrive, and what the last day's counts found. Two buttons, Sync now and Reconcile now, run the round and the count right away. The table now lists WorkBot's own requests next to GitHub's tickets, but only the requests show a team for now.
 
-**Clean tickets, contacts and invoices with rules (a mail room with a checklist).** Before anything is put away, WorkBot now tidies it by following 7 written rules, with no AI and no guessing by mood: the same thing always gets the same answer. The rules live in one file, `content/rules.json`, and each change is noted with the rule that made it and what was there before.
+**Clean tickets, contacts and invoices with rules (a mail room with a checklist).** Before anything is put away, WorkBot now tidies it by following 7 written rules, with no AI and no guessing by mood: the same thing always gets the same answer. The rules live in 2 files, `content/rules.json` for every customer and one more for each customer's own, and each change is noted with the rule that made it and what was there before.
 
 - **Phones** are written one way, so `(209) 555-0147` becomes `+12095550147`. You can search for a number however you type it. If WorkBot can't tell which country a number is from, it leaves it alone.
 - **Companies** are filled in from the email address when a contact has none: someone at `brightline-retail.example` is from Brightline Retail. The page says "(a guess)" beside it, and a later document that names the company replaces it.

@@ -14,7 +14,8 @@ import path from "node:path";
 import { createInterface } from "node:readline/promises";
 
 import { parseGolden } from "../src/lib/eval.ts";
-import { canRun, modelFor, modelOf, routes } from "../src/lib/routing.ts";
+import { settings } from "../src/lib/customer.ts";
+import { canRun, modelFor, modelOf } from "../src/lib/routing.ts";
 import { systemPrompt, systemVersion } from "../src/lib/system-prompt.ts";
 import { withTrace } from "../src/lib/tracing.ts";
 import {
@@ -106,7 +107,7 @@ try {
     if (!canRun("judge"))
       throw new Error("Set ANTHROPIC_API_KEY in .env.local.");
     // With no fallback: another model's scores would pass for this one's.
-    const model = modelOf(routes.judge[0]);
+    const model = modelOf(settings.routes.judge[0]);
     print(`${replies.length} replies, judged by ${model.modelId}\n`);
     await withTrace({ tenant: "eval" }, () =>
       compareScores(replies, model, print),

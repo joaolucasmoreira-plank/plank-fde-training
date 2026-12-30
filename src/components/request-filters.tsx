@@ -1,10 +1,11 @@
 import { cn } from "cn";
 import Link from "next/link";
 
-import { statusDisplay, teamDisplay } from "@/components/request-tags";
+import { statusDisplay } from "@/components/request-tags";
 import { buttonVariants } from "@/components/ui/button";
+import { teamLabels } from "@/lib/customer";
 import { filterHref, type Filters } from "@/lib/requests/filter";
-import { statuses, teams } from "@/lib/requests/options";
+import { statuses } from "@/lib/requests/options";
 import type { Sort } from "@/lib/requests/sort";
 
 type Option = { label: string; change: Filters; active: boolean };
@@ -57,8 +58,8 @@ export function RequestFilters({
 }) {
   const teamOptions: Option[] = [
     { label: "All teams", change: { team: undefined }, active: !filters.team },
-    ...teams.map((team) => ({
-      label: teamDisplay[team].label,
+    ...Object.entries(teamLabels).map(([team, label]) => ({
+      label,
       change: { team },
       active: filters.team === team,
     })),

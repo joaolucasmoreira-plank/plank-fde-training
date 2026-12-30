@@ -3,6 +3,7 @@
 import { refresh } from "next/cache";
 import { z } from "zod";
 
+import { customer } from "@/lib/customer";
 import { inngest } from "@/inngest/client";
 import {
   documentReceived,
@@ -90,7 +91,7 @@ export async function uploadDocuments(
       console.error("Discarding the inbox items failed; left behind:", ids);
     }
     return {
-      error: "WorkBot couldn't start reading these documents. Try again.",
+      error: `${customer.assistant} couldn't start reading these documents. Try again.`,
     };
   }
   refresh();
@@ -118,7 +119,8 @@ export async function reviewDocument(
     id: formData.get("id"),
     decision: formData.get("decision"),
   });
-  if (!parsed.success) return { error: "That isn't a decision WorkBot takes." };
+  if (!parsed.success)
+    return { error: `That isn't a decision ${customer.assistant} takes.` };
   const item = await getItem(parsed.data.id);
   if (item?.status !== "awaiting_review") {
     return { error: "This document isn't waiting for a review." };
@@ -138,7 +140,9 @@ export async function reviewDocument(
     );
   } catch (error) {
     console.error("Sending a review failed:", reasonOf(error));
-    return { error: "WorkBot couldn't send this decision. Try again." };
+    return {
+      error: `${customer.assistant} couldn't send this decision. Try again.`,
+    };
   }
   refresh();
   return {};
@@ -151,7 +155,9 @@ export async function runReminders(): Promise<UploadState> {
     await inngest.send(remindersRequested.create({}));
   } catch (error) {
     console.error("Starting the reminders failed:", reasonOf(error));
-    return { error: "WorkBot couldn't start the reminders. Try again." };
+    return {
+      error: `${customer.assistant} couldn't start the reminders. Try again.`,
+    };
   }
   refresh();
   return {};

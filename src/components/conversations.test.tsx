@@ -128,7 +128,9 @@ beforeEach(async () => {
     storageKey(owner),
     JSON.stringify([conversation(older, 1)]),
   );
-  await act(async () => root.render(<Conversations owner={owner} />));
+  await act(async () =>
+    root.render(<Conversations owner={owner} assistant="WorkBot" />),
+  );
   await openFirst();
 });
 

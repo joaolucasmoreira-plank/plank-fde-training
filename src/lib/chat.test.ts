@@ -820,7 +820,7 @@ describe("streamReply", () => {
     );
 
     const failed = stream.find(({ type }) => type === "tool-output-error");
-    expect(failed?.errorText).not.toBe(modelUnreachable);
+    expect(failed?.errorText).not.toBe(modelUnreachable("WorkBot"));
     expect(log).not.toHaveBeenCalled();
     expect(onReply).toHaveBeenCalledExactlyOnceWith({
       user: "What is 6 * 7?",
@@ -860,7 +860,7 @@ describe("streamReply", () => {
     });
     const text = await response.text();
 
-    expect(text).toContain(JSON.stringify(modelUnreachable));
+    expect(text).toContain(JSON.stringify(modelUnreachable("WorkBot")));
     expect(text).not.toContain("sk-ant-secret");
     expect(log).toHaveBeenCalledWith(
       "The chat's model failed:",

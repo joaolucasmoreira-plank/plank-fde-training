@@ -1,11 +1,12 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 
+import { customer } from "@/lib/customer";
 import { MemoryList } from "@/components/memory-list";
 
 export const metadata: Metadata = {
   title: "Settings",
-  description: "What WorkBot remembers about you, and a way to forget it.",
+  description: `What ${customer.assistant} remembers about you, and a way to forget it.`,
 };
 
 export default function SettingsPage() {
@@ -17,8 +18,9 @@ export default function SettingsPage() {
         <div className="flex flex-col gap-1">
           <h2 className="text-muted-foreground">Memory</h2>
           <p className="text-sm text-muted-foreground">
-            What WorkBot has learned about you from your conversations. It uses
-            this to answer better, and forgets anything you ask it to.
+            What {customer.assistant} has learned about you from your
+            conversations. It uses this to answer better, and forgets anything
+            you ask it to.
           </p>
         </div>
         <Suspense

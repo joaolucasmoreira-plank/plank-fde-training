@@ -7,7 +7,7 @@ import { customer } from "@/lib/customer";
 import { query } from "@/lib/db";
 import { reviewerRole } from "@/lib/rules";
 
-// Who holds each role of content/customer.json. Only an admin has a role's
+// Who holds each role of the customer's file. Only an admin has a role's
 // powers: a row for anyone else is kept, and counts for nothing.
 
 const HeldRole = z.object({

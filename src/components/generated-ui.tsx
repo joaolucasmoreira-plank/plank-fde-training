@@ -825,18 +825,20 @@ function buttonPaths(spec: Spec, button: unknown) {
  */
 function Actions({
   spec,
+  assistant,
   onUnshownSubmission,
   children,
 }: {
   spec: Spec | null;
+  assistant: string;
   onUnshownSubmission?: (submission: Submission) => void;
   children: ReactNode;
 }) {
   const store = useStateStore();
   // ActionProvider takes its handlers once, so they read the latest of these.
-  const latest = useRef({ store, spec, onUnshownSubmission });
+  const latest = useRef({ store, spec, assistant, onUnshownSubmission });
   useEffect(() => {
-    latest.current = { store, spec, onUnshownSubmission };
+    latest.current = { store, spec, assistant, onUnshownSubmission };
   });
   const busy = useRef(false);
 
@@ -859,7 +861,7 @@ function Actions({
       );
       try {
         show(filing);
-        const submission = await fileFromPage(values);
+        const submission = await fileFromPage(values, latest.current.assistant);
         const { store, spec } = latest.current;
         if (submission.status === "filed" && spec) {
           // Only the fields still holding what was sent: text typed while
@@ -896,10 +898,13 @@ function Actions({
  */
 export function GeneratedUI({
   spec,
+  assistant,
   loading = false,
   onUnshownSubmission,
 }: {
   spec: Spec | null;
+  /** What the assistant is called. */
+  assistant: string;
   loading?: boolean;
   onUnshownSubmission?: (submission: Submission) => void;
 }) {
@@ -935,7 +940,11 @@ export function GeneratedUI({
 
   return (
     <JSONUIProvider registry={registry} store={store}>
-      <Actions spec={shown} onUnshownSubmission={onUnshownSubmission}>
+      <Actions
+        spec={shown}
+        assistant={assistant}
+        onUnshownSubmission={onUnshownSubmission}
+      >
         <Renderer spec={shown} registry={registry} loading={loading} />
       </Actions>
     </JSONUIProvider>

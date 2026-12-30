@@ -17,12 +17,11 @@ import {
 } from "@/lib/extract";
 import type { Usage } from "@/lib/models";
 import {
-  requestInputSchema,
-  workRequestSchema,
   type Priority,
   type Team,
   type WorkRequest,
 } from "@/lib/requests/model";
+import { requestInputSchema, workRequestSchema } from "@/lib/requests/schemas";
 import { columns as requestColumns } from "@/lib/requests/store";
 import { reviewReasons, withReasons } from "@/lib/rules";
 import type { WebOptions } from "@/lib/web";
@@ -188,7 +187,7 @@ const articles: Record<Kind, string> = {
 
 /**
  * The request a document files, for the team `filing` in
- * content/customer.json gives its kind, with an email's urgency as the
+ * the customer's file gives its kind, with an email's urgency as the
  * priority and normal otherwise. The title and details are cut to fit the
  * request's limits, and are never empty.
  */
@@ -205,7 +204,7 @@ export function toRequest(record: DocumentRecord): {
       clip(
         details.filter((part) => part.trim()).join("\n\n"),
         maxDetailsChars,
-      ) || `Filed from ${articles[record.kind]} WorkBot read.`,
+      ) || `Filed from ${articles[record.kind]} ${customer.assistant} read.`,
     team,
     priority,
   };

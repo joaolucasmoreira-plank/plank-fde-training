@@ -19,7 +19,6 @@ import {
 
 import { Badge } from "@/components/ui/badge";
 import type { Priority, Status, Team } from "@/lib/requests/model";
-import { teamLabels } from "@/lib/requests/options";
 
 type Display = { label: string; icon: LucideIcon };
 
@@ -33,12 +32,8 @@ const teamIcons: Record<string, LucideIcon> = {
   support: Headset,
 };
 
-export const teamDisplay: Record<Team, Display> = Object.fromEntries(
-  Object.entries(teamLabels).map(([team, label]) => [
-    team,
-    { label, icon: teamIcons[team] ?? UsersRound },
-  ]),
-);
+/** A team as the pages show it: its id, which picks the icon, and its name. */
+type ShownTeam = { team: Team; label: string };
 
 /** Colours run from calm to alarming: green, yellow, orange, red. */
 export const priorityDisplay: Record<
@@ -97,8 +92,8 @@ export const statusDisplay: Record<Status, Display & { badgeClass: string }> = {
 };
 
 /** Icon and name of a team, for lists and select options. */
-export function TeamLabel({ team }: { team: Team }) {
-  const { label, icon: Icon } = teamDisplay[team];
+export function TeamLabel({ team, label }: ShownTeam) {
+  const Icon = teamIcons[team] ?? UsersRound;
   return (
     <>
       <Icon aria-hidden className="text-muted-foreground" />
@@ -120,14 +115,12 @@ export function PriorityLabel({ priority }: { priority: Priority }) {
 
 export function TeamBadge({
   team,
+  label,
   className,
-}: {
-  team: Team;
-  className?: string;
-}) {
+}: ShownTeam & { className?: string }) {
   return (
     <Badge variant="secondary" className={className}>
-      <TeamLabel team={team} />
+      <TeamLabel team={team} label={label} />
     </Badge>
   );
 }

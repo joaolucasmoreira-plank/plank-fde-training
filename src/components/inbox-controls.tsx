@@ -62,7 +62,14 @@ type Sent = UploadState & { sentAt?: number };
  * decision reached the engine before the run began to wait for it, the
  * buttons come back, to send it again.
  */
-export function ReviewButtons({ id }: { id: string }) {
+export function ReviewButtons({
+  id,
+  assistant,
+}: {
+  id: string;
+  /** What the assistant is called. */
+  assistant: string;
+}) {
   const [state, action, pending] = useActionState<Sent, FormData>(
     async (previous, formData) => {
       const answer = await reviewDocument(previous, formData);
@@ -101,7 +108,7 @@ export function ReviewButtons({ id }: { id: string }) {
       <p aria-live="polite" className="text-sm text-destructive empty:hidden">
         {state.error ??
           (stalled
-            ? "WorkBot hasn't taken this decision yet. Send it again."
+            ? `${assistant} hasn't taken this decision yet. Send it again.`
             : null)}
       </p>
     </form>

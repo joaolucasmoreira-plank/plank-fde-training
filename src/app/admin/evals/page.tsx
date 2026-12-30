@@ -1,11 +1,12 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 
+import { customer } from "@/lib/customer";
 import { Evals } from "@/components/evals";
 
 export const metadata: Metadata = {
   title: "Evals",
-  description: "How WorkBot scored in each recorded eval.",
+  description: `How ${customer.assistant} scored in each recorded eval.`,
 };
 
 export default function AdminEvalsPage() {

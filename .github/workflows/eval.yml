@@ -11,7 +11,8 @@ on:
     paths:
       - pnpm-lock.yaml
       - .github/workflows/eval.yml
-      - content/customer.json
+      - content/customers/**
+      - content/defaults.json
       - content/knowledge/**
       - content/eval/**
       - "!content/eval/scoreboard.jsonl"
@@ -24,6 +25,8 @@ on:
       - cli/route-table.ts
       - src/lib/system-prompt.ts
       - src/lib/customer.ts
+      - src/lib/settings.ts
+      - src/lib/check-file.ts
       - src/lib/chat.ts
       - src/lib/eval.ts
       - src/lib/eval-suite.ts
@@ -48,6 +51,7 @@ on:
       - src/lib/scoreboard.ts
       - src/lib/requests/options.ts
       - src/lib/requests/model.ts
+      - src/lib/requests/schemas.ts
   schedule:
     - cron: "17 3 * * *"
   workflow_dispatch:

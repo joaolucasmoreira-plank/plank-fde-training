@@ -25,6 +25,7 @@ import {
 } from "ai";
 import { z } from "zod";
 
+import { customer } from "./customer.ts";
 import { usageOf, type Usage } from "./models.ts";
 import { kinds, schemas, type Kind } from "./document-model.ts";
 import { withTrace } from "./tracing.ts";
@@ -356,7 +357,7 @@ export class UnfitDocumentError extends Error {
   readonly classification: Classification;
   constructor(classification: Classification) {
     super(
-      "WorkBot files invoices, emails, letters and job postings. This doesn't look like one.",
+      `${customer.assistant} files invoices, emails, letters and job postings. This doesn't look like one.`,
     );
     this.classification = classification;
   }

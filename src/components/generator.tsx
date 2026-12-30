@@ -32,16 +32,14 @@ const examples = [
 ] as const;
 
 /** What /api/generate's error bodies say, in words for the page. */
-const errorMessages: Record<string, string> = {
+const errorMessages = (assistant: string): Record<string, string> => ({
   "Sign in first": "Your session ended. Sign in again to build pages.",
   "Too many requests":
     "You've asked for a lot of pages lately. Try again in a few minutes.",
-  "The model isn't available": "WorkBot can't build pages right now.",
-  "The database didn't answer":
-    "WorkBot can't read the requests right now. Try again.",
-  "Invalid request":
-    "WorkBot couldn't read that description. Change it and try again.",
-};
+  "The model isn't available": `${assistant} can't build pages right now.`,
+  "The database didn't answer": `${assistant} can't read the requests right now. Try again.`,
+  "Invalid request": `${assistant} couldn't read that description. Change it and try again.`,
+});
 
 type Notice = {
   tone: "info" | "error";
@@ -55,7 +53,7 @@ type Notice = {
  * page starts over. A form on the page files real requests, and shows what
  * happened itself; this shows it above the page only when the page doesn't.
  */
-export function Generator() {
+export function Generator({ assistant }: { assistant: string }) {
   const [prompt, setPrompt] = useState<string>(examples[0].prompt);
   const [notice, setNotice] = useState<Notice | null>(null);
   // A new page gets a new key, so GeneratedUI starts with an empty store.
@@ -90,7 +88,7 @@ export function Generator() {
           tone: "error",
           text: drawn
             ? "This page was cut short, so what's shown may be incomplete. Press New page to start over."
-            : "WorkBot couldn't be reached. Check your connection and try again.",
+            : `${assistant} couldn't be reached. Check your connection and try again.`,
         });
         return;
       }
@@ -98,8 +96,8 @@ export function Generator() {
       // unreadable: starting over is what helps then, not a new description.
       const text =
         error.message === "Invalid request" && sent.current !== null
-          ? "WorkBot couldn't read that change. Change the description, or press New page to start over."
-          : (errorMessages[error.message] ??
+          ? `${assistant} couldn't read that change. Change the description, or press New page to start over.`
+          : (errorMessages(assistant)[error.message] ??
             "Something went wrong. Try again.");
       setNotice({
         tone: "error",
@@ -233,6 +231,7 @@ export function Generator() {
         <GeneratedUI
           key={page}
           spec={spec}
+          assistant={assistant}
           loading={isStreaming}
           onUnshownSubmission={showSubmission}
         />

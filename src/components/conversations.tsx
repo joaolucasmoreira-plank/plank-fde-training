@@ -25,6 +25,12 @@ import {
   withUnsaved,
 } from "@/lib/conversations";
 
+type Props = {
+  owner: string;
+  /** What the assistant is called. */
+  assistant: string;
+};
+
 /**
  * The chat with the person's saved conversations beside it: a sidebar on
  * wider screens, a select and a New chat button on a phone. The page opens on
@@ -32,12 +38,12 @@ import {
  * sign-out, in this tab or another, starts it afresh: a chat still in memory
  * would otherwise save again what the sign-out cleared.
  */
-export function Conversations({ owner }: { owner: string }) {
+export function Conversations(props: Props) {
   const signOut = useSyncExternalStore(subscribe, lastSignOut, () => null);
-  return <OpenConversations key={signOut} owner={owner} />;
+  return <OpenConversations key={signOut} {...props} />;
 }
 
-function OpenConversations({ owner }: { owner: string }) {
+function OpenConversations({ owner, assistant }: Props) {
   // Keep the new id out of the prerendered page: the build would otherwise
   // bake one id into the HTML that every visitor shares.
   use(io());
@@ -172,7 +178,7 @@ function OpenConversations({ owner }: { owner: string }) {
         </Button>
       </div>
 
-      <Chat key={activeId} chat={chat} />
+      <Chat key={activeId} chat={chat} assistant={assistant} />
     </div>
   );
 }

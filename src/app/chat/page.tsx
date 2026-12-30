@@ -9,7 +9,7 @@ import { documentTitles } from "@/lib/knowledge";
 
 export const metadata: Metadata = {
   title: "Chat",
-  description: "Ask WorkBot, and watch each tool it calls.",
+  description: `Ask ${customer.assistant}, and watch each tool it calls.`,
 };
 
 /** The chat and the person's saved conversations, once they're signed in. */
@@ -17,7 +17,7 @@ async function SignedInChat() {
   const user = await requireUser("/chat");
   return (
     <DocumentTitlesProvider titles={documentTitles(customer.chatSections)}>
-      <Conversations owner={user.email} />
+      <Conversations owner={user.email} assistant={customer.assistant} />
     </DocumentTitlesProvider>
   );
 }

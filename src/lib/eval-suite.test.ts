@@ -7,7 +7,8 @@ import { kinds } from "./document-model";
 import { parseGolden, parseIntake } from "./eval";
 import { parseExpected } from "./eval-documents";
 import { chatSuite, documentCase, triageCase, triageSuite } from "./eval-suite";
-import { priorities, teams } from "./requests/model";
+import { teams } from "./customer";
+import { priorities } from "./requests/model";
 
 const read = async (name: string) =>
   JSON.parse(await readFile(`content/eval/${name}`, "utf8"));

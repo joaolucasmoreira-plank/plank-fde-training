@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 import type { z } from "zod";
 
-import { catalog, catalogPrompt, catalogRules } from "./catalog";
-import { priorities, teams } from "./requests/options";
+import { catalog, catalogOf, catalogRules } from "./catalog";
+import { customer, teams } from "./customer";
+import { priorities } from "./requests/options";
 
 const components = catalog.data.components;
 type Name = keyof typeof components;
@@ -36,6 +37,8 @@ const names: Name[] = [
   "Checkbox",
   "Button",
 ];
+
+const full = catalogOf({ ...customer, teams });
 
 describe("catalog", () => {
   it("has the 23 components and the submit_request action", () => {
@@ -149,10 +152,19 @@ describe("catalog", () => {
   });
 
   it("defaults team and priority when submit_request leaves them out", () => {
-    const params = catalog.data.actions.submit_request.params;
+    const { params } = full.data.actions.submit_request;
     expect(
       params.parse({ title: "New laptop", details: "Mine broke." }),
     ).toMatchObject({ team: "operations", priority: "normal" });
+  });
+
+  it("checks the team only when it's built with the teams", () => {
+    const request = { title: "Chairs", details: "Two.", team: "legal" };
+    const accepts = (built: typeof catalog) =>
+      built.data.actions.submit_request.params.safeParse(request).success;
+    expect(accepts(full)).toBe(false);
+    expect(accepts(catalog)).toBe(true);
+    expect(catalog.prompt()).not.toContain("finance");
   });
 
   describe("prompt", () => {
@@ -183,8 +195,8 @@ describe("catalog", () => {
     });
   });
 
-  describe("catalogPrompt", () => {
-    const prompt = catalogPrompt();
+  describe("the prompt with the teams and the rules", () => {
+    const prompt = full.prompt({ customRules: catalogRules });
 
     it("is the catalog's prompt plus the rules on null props", () => {
       expect(prompt).toContain("- Page: {");

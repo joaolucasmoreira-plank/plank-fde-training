@@ -4,12 +4,8 @@ import { z } from "zod";
 
 import { query } from "../db.ts";
 
-import {
-  requestInputSchema,
-  workRequestSchema,
-  type Status,
-  type WorkRequest,
-} from "./model.ts";
+import { type Status, type WorkRequest } from "./model.ts";
+import { requestInputSchema, workRequestSchema } from "./schemas.ts";
 
 // Every query selects these, so each row has the shape of a WorkRequest.
 // The time is formatted in SQL as an ISO string in UTC, as

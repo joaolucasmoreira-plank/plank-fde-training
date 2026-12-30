@@ -1,0 +1,16 @@
+{
+  "routes": {
+    "chat": ["anthropic/small", "anthropic/large", "google/small"],
+    "generate": ["anthropic/large", "anthropic/small", "google/large"],
+    "research": ["anthropic/small", "anthropic/large", "google/small"],
+    "summarize": ["anthropic/small", "anthropic/large", "google/small"],
+    "extract": ["anthropic/small", "anthropic/large", "google/small"],
+    "triage": ["anthropic/small", "anthropic/large", "google/small"],
+    "read": ["anthropic/small", "anthropic/large", "google/small"],
+    "judge": ["anthropic/large", "anthropic/small", "google/small"]
+  },
+  "webPages": {
+    "freshHours": 1,
+    "keptHours": 24
+  }
+}

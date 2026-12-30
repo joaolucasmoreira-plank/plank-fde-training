@@ -22,10 +22,10 @@ import {
   type IntakeCase,
 } from "../src/lib/eval.ts";
 import { minMessageLength, Triage } from "../src/lib/intake.ts";
-import { customer } from "../src/lib/customer.ts";
+import { customer, teams } from "../src/lib/customer.ts";
 import { customerSections } from "../src/lib/knowledge-tools.ts";
 import { loadKnowledge, pathOf } from "../src/lib/knowledge.ts";
-import { priorities, teams } from "../src/lib/requests/model.ts";
+import { priorities } from "../src/lib/requests/model.ts";
 import { withTrace } from "../src/lib/tracing.ts";
 
 const maxCount = 50;

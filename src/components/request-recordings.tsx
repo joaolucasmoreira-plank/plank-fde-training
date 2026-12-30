@@ -1,5 +1,6 @@
 import { Video } from "lucide-react";
 
+import { customer } from "@/lib/customer";
 import { FileUpload } from "@/components/file-upload";
 import { RecordingQuestion } from "@/components/recording-question";
 import type { RecordingSummary } from "@/lib/recordings";
@@ -20,7 +21,7 @@ export const readAt = new Intl.DateTimeFormat("en-GB", {
 /** "1 on this request", "3 on this request", or none yet. */
 function recordingCount(count: number): string {
   return count === 0
-    ? "None yet. Attach a screen recording of up to 4 MB and WorkBot reads it into a timeline."
+    ? `None yet. Attach a screen recording of up to 4 MB and ${customer.assistant} reads it into a timeline.`
     : `${count} on this request`;
 }
 
@@ -88,7 +89,7 @@ export function RequestRecordings({
             </ol>
             {upTo !== null && (
               <p className="text-sm text-muted-foreground">
-                WorkBot read the first {clock(upTo)}.
+                {customer.assistant} read the first {clock(upTo)}.
               </p>
             )}
             <RecordingQuestion

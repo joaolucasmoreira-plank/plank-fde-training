@@ -16,9 +16,14 @@ const submits = (name: string, value: string) =>
 const shows = (id: string, label: string) =>
   new RegExp(`<button[^>]*id="${id}"[^>]*>.*?</svg>${label}</span>`);
 
+const teamProps = {
+  teams: { operations: "Operations", finance: "Finance", it: "IT" },
+  defaultTeam: "operations",
+};
+
 describe("RequestForm", () => {
   it("has the four labelled fields and the submit button", () => {
-    const markup = renderToStaticMarkup(<RequestForm />);
+    const markup = renderToStaticMarkup(<RequestForm {...teamProps} />);
 
     for (const [name, label] of [
       ["title", "Title"],
@@ -37,7 +42,7 @@ describe("RequestForm", () => {
   });
 
   it("starts on the operations team and normal priority", () => {
-    const markup = renderToStaticMarkup(<RequestForm />);
+    const markup = renderToStaticMarkup(<RequestForm {...teamProps} />);
 
     expect(markup).toMatch(submits("team", "operations"));
     expect(markup).toMatch(submits("priority", "normal"));
@@ -48,6 +53,7 @@ describe("RequestForm", () => {
   it("shows each field's error and what was typed", () => {
     const markup = renderToStaticMarkup(
       <RequestForm
+        {...teamProps}
         initialState={{
           errors: { title: "Enter a title." },
           values: {
@@ -74,6 +80,7 @@ describe("RequestForm", () => {
   it("shows a whole-form error as an alert, with what was typed", () => {
     const markup = renderToStaticMarkup(
       <RequestForm
+        {...teamProps}
         initialState={{
           values: { title: "Printer jammed", details: "Again." },
           formError: "You've filed too many requests. Try again in 4 minutes.",
@@ -88,12 +95,17 @@ describe("RequestForm", () => {
   });
 
   it("shows no alert without a whole-form error", () => {
-    expect(renderToStaticMarkup(<RequestForm />)).not.toContain('role="alert"');
+    expect(renderToStaticMarkup(<RequestForm {...teamProps} />)).not.toContain(
+      'role="alert"',
+    );
   });
 
   it("marks an invalid select and links it to its error", () => {
     const markup = renderToStaticMarkup(
-      <RequestForm initialState={{ errors: { team: "Choose a team." } }} />,
+      <RequestForm
+        {...teamProps}
+        initialState={{ errors: { team: "Choose a team." } }}
+      />,
     );
 
     expect(markup).toMatch(
@@ -105,6 +117,7 @@ describe("RequestForm", () => {
   it("falls back to the default when a submitted option is not on the list", () => {
     const markup = renderToStaticMarkup(
       <RequestForm
+        {...teamProps}
         initialState={{
           errors: { team: "Choose a team." },
           values: { team: "marketing", priority: "asap" },
@@ -121,6 +134,7 @@ describe("RequestForm", () => {
     const action = vi.fn(async () => ({}));
     const markup = renderToStaticMarkup(
       <RequestForm
+        {...teamProps}
         action={action}
         initialState={{
           values: {
@@ -151,7 +165,9 @@ describe("RequestForm", () => {
       document.body.append(host);
       const root = createRoot(host);
       const action = vi.fn(async () => ({ errors }));
-      act(() => root.render(<RequestForm action={action} {...props} />));
+      act(() =>
+        root.render(<RequestForm {...teamProps} action={action} {...props} />),
+      );
       expect(host.querySelector('[role="alert"]')).toBeNull();
 
       const form = host.querySelector("form")!;

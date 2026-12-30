@@ -15,6 +15,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { teamLabels } from "@/lib/customer";
 import { filterHref, isFiltered, type Filters } from "@/lib/requests/filter";
 import type { WorkRequest } from "@/lib/requests/model";
 import { sortHref, type Sort, type SortKey } from "@/lib/requests/sort";
@@ -151,7 +152,7 @@ export function RequestsTable({
               </Link>
             </TableCell>
             <TableCell>
-              <TeamBadge team={request.team} />
+              <TeamBadge team={request.team} label={teamLabels[request.team]} />
             </TableCell>
             <TableCell>
               <PriorityBadge priority={request.priority} />

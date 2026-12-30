@@ -9,8 +9,7 @@ import {
 } from "ai";
 import { z } from "zod";
 
-import { customer } from "./customer.ts";
-import { teamLabels } from "./requests/options.ts";
+import { customer, teamLabels } from "./customer.ts";
 import { reasonOf } from "./db.ts";
 import { intake } from "./intake.ts";
 import type { WorkRequest } from "./requests/model.ts";

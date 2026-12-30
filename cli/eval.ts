@@ -21,7 +21,9 @@ import {
   triageSuite,
   type Case,
 } from "../src/lib/eval-suite.ts";
-import { canRun, modelFor, routes, type Task } from "../src/lib/routing.ts";
+import { settings } from "../src/lib/customer.ts";
+import { canRun, modelFor } from "../src/lib/routing.ts";
+import type { Task } from "../src/lib/settings.ts";
 import {
   readScoreboard,
   scoreboardFile,
@@ -107,9 +109,9 @@ try {
         smoke: only === "smoke",
         cases: cases.length,
         runs,
-        route: routes[task][0],
+        route: settings.routes[task][0],
         prompt: task === "chat" ? id.replace(/^.*@/, "") : "code",
-        judge: task === "chat" ? routes.judge[0] : null,
+        judge: task === "chat" ? settings.routes.judge[0] : null,
         mean,
         sd,
         hard: hard.reduce((sum, { times }) => sum + times, 0),

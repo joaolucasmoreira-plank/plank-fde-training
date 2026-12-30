@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import { cache, Suspense } from "react";
 
+import { customer } from "@/lib/customer";
 import { RequestDetail } from "@/components/request-detail";
 import { RequestDocuments } from "@/components/request-documents";
 import { RequestRecordings } from "@/components/request-recordings";
@@ -31,7 +32,10 @@ export async function generateMetadata({
   if (!(await currentUser())) return { title: "Request" };
   const request = await getRequestOnce((await params).id);
   return request
-    ? { title: request.title, description: "A request submitted to WorkBot." }
+    ? {
+        title: request.title,
+        description: `A request submitted to ${customer.assistant}.`,
+      }
     : { title: "Request not found" };
 }
 

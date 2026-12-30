@@ -1,10 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import file from "../../content/customer.json";
+import file from "../../content/customers/fieldstone-supply.json";
 
 import { customer, parseCustomer, teamList } from "./customer";
 
 const [operations, ...others] = file.teams;
+const name = "content/customers/x.json";
 const legal = {
   id: "legal",
   label: "Legal",
@@ -14,7 +15,7 @@ const legal = {
 
 describe("parseCustomer", () => {
   it("reads the file", () => {
-    expect(customer).toEqual(file);
+    expect(customer).toEqual({ ...file, settings: {} });
   });
 
   it.each([
@@ -74,18 +75,49 @@ describe("parseCustomer", () => {
       'roles.1.id: The role "finance-lead" is named twice',
     ],
     ["a key it doesn't know", { teem: "it" }, "teem"],
+    [
+      "a task that doesn't exist",
+      { settings: { routes: { titles: ["google/small"] } } },
+      "settings.routes",
+    ],
+    [
+      "a model that doesn't exist",
+      { settings: { routes: { chat: ["mistral/small"] } } },
+      "settings.routes.chat.0",
+    ],
+    [
+      "a task with no models",
+      { settings: { routes: { chat: [] } } },
+      "settings.routes.chat",
+    ],
+    [
+      "a model named twice",
+      { settings: { routes: { chat: ["google/small", "google/small"] } } },
+      "settings.routes.chat: A route is named twice",
+    ],
+    [
+      "an age that isn't above 0",
+      { settings: { webPages: { freshHours: 0 } } },
+      "settings.webPages.freshHours",
+    ],
+    [
+      "a page fresh for longer than the default keeps it",
+      { settings: { webPages: { freshHours: 25 } } },
+      "settings.webPages: A page can't be fresh for longer than it's kept",
+    ],
+    ["an unknown setting", { settings: { theme: "dark" } }, "theme"],
   ])("refuses %s", (_, change, problem) => {
-    expect(() => parseCustomer({ ...file, ...change })).toThrow(
-      "content/customer.json is wrong.",
+    expect(() => parseCustomer({ ...file, ...change }, name)).toThrow(
+      `${name} is wrong.`,
     );
-    expect(() => parseCustomer({ ...file, ...change })).toThrow(problem);
+    expect(() => parseCustomer({ ...file, ...change }, name)).toThrow(problem);
   });
 });
 
 it("takes a customer with no ticketing system", () => {
   const { ticketRepository, ...rest } = file;
   expect(ticketRepository).toBeDefined();
-  expect(parseCustomer(rest).ticketRepository).toBeUndefined();
+  expect(parseCustomer(rest, name).ticketRepository).toBeUndefined();
 });
 
 describe("teamList", () => {
@@ -98,16 +130,21 @@ describe("teamList", () => {
 
 describe("another customer's file", () => {
   afterEach(() => {
-    vi.doUnmock("../../content/customer.json");
+    vi.doUnmock("node:fs");
     vi.resetModules();
   });
 
   /** Loads the modules after the file changed. */
   function change(contents: object) {
     vi.resetModules();
-    vi.doMock("../../content/customer.json", () => ({
-      default: { ...file, ...contents },
-    }));
+    vi.doMock("node:fs", async (importOriginal) => {
+      const fs = await importOriginal<typeof import("node:fs")>();
+      const readFileSync = (path: string, ...rest: [BufferEncoding]) =>
+        path.endsWith("fieldstone-supply.json")
+          ? JSON.stringify({ ...file, ...contents })
+          : fs.readFileSync(path, ...rest);
+      return { ...fs, readFileSync };
+    });
   }
 
   it("adds a team everywhere, on a database that already exists", async () => {
@@ -122,13 +159,11 @@ describe("another customer's file", () => {
     for (const statement of schema) await query(statement);
     await query(insert);
     await query("truncate requests cascade");
-    const { requestInputSchema } = await import("./requests/model");
+    const { requestInputSchema } = await import("./requests/schemas");
     expect(requestInputSchema.shape.team.parse("legal")).toBe("legal");
-    const { teams } = await import("./requests/options");
+    const { teamLabels, teams } = await import("./customer");
     expect(teams).toContain("legal");
-    const { teamDisplay } = await import("@/components/request-tags");
-    expect(teamDisplay.legal.label).toBe("Legal");
-    expect(teamDisplay.legal.icon).toBeDefined();
+    expect(teamLabels.legal).toBe("Legal");
     const { Triage } = await import("./intake");
     expect(Triage.shape.team.description).toContain("legal for contracts.");
   });
@@ -163,7 +198,7 @@ describe("another customer's file", () => {
     expect(email("complaint")).toBe("finance");
     expect(email("question")).toBe("people");
     expect(email("request")).toBe("engineering");
-    const { requestInputSchema } = await import("./requests/model");
+    const { requestInputSchema } = await import("./requests/schemas");
     expect(
       requestInputSchema.parse({ title: "Chairs", details: "Two broke." }).team,
     ).toBe("people");

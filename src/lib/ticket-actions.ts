@@ -2,6 +2,7 @@
 
 import { refresh } from "next/cache";
 
+import { customer } from "@/lib/customer";
 import { requireAdmin } from "@/lib/auth";
 import { reasonOf } from "@/lib/db";
 import {
@@ -15,13 +16,17 @@ import {
 /** Syncs the tickets and contacts now, without waiting for the scheduled run. Admins only. */
 export async function syncNow(): Promise<{ error?: string }> {
   await requireAdmin("/admin/tickets");
-  return attempt("Syncing the tickets", "WorkBot couldn't sync.", async () => {
-    // First what doesn't need GitHub, so it runs even while GitHub is down.
-    await mapRequests();
-    await mapContacts();
-    await applyRules();
-    await syncTickets();
-  });
+  return attempt(
+    "Syncing the tickets",
+    `${customer.assistant} couldn't sync.`,
+    async () => {
+      // First what doesn't need GitHub, so it runs even while GitHub is down.
+      await mapRequests();
+      await mapContacts();
+      await applyRules();
+      await syncTickets();
+    },
+  );
 }
 
 /** Reconciles the copy with GitHub now, without waiting for the night. Admins only. */
@@ -29,7 +34,7 @@ export async function reconcileNow(): Promise<{ error?: string }> {
   await requireAdmin("/admin/tickets");
   return attempt(
     "Reconciling the tickets",
-    "WorkBot couldn't reconcile, so it dropped nothing.",
+    `${customer.assistant} couldn't reconcile, so it dropped nothing.`,
     reconcile,
   );
 }

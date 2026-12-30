@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 
 import { buttonVariants } from "@/components/ui/button";
-import { config } from "@/lib/config";
+import { customer } from "@/lib/customer";
 
 export const metadata: Metadata = {
   title: "Page not found",
@@ -21,7 +21,7 @@ export default function NotFound() {
           href="/"
           className={buttonVariants({ size: "lg", className: "px-4" })}
         >
-          Back to {config.name}
+          Back to {customer.assistant}
         </Link>
       </div>
     </main>

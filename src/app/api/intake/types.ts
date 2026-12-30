@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 import { maxMessageLength, minMessageLength } from "@/lib/intake";
-import { workRequestSchema } from "@/lib/requests/model";
+import { workRequestSchema } from "@/lib/requests/schemas";
 
 const lengthMessage = `Write the message in ${minMessageLength} to ${maxMessageLength.toLocaleString("en-US")} characters.`;
 

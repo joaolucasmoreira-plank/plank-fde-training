@@ -1,10 +1,22 @@
-import {
-  InvalidRequestResponse,
-  PostRequestsResponse,
-} from "@/app/api/requests/types";
+import { z } from "zod";
+
 import { minutesToWait } from "@/lib/wait";
 
-import { requestInputSchema } from "./model";
+import { RequestDraft } from "./model";
+
+// What this reads of POST /api/requests's answers. Its own schemas check the
+// customer's teams, which stay on the server.
+const Filed = z.object({
+  request: z.object({ id: z.uuid(), title: z.string() }),
+});
+const Refused = z.object({
+  issues: z.array(
+    z.object({
+      path: z.array(z.union([z.string(), z.number()])),
+      message: z.string(),
+    }),
+  ),
+});
 
 const fields = ["title", "details", "team", "priority"] as const;
 
@@ -70,15 +82,15 @@ function invalid(errors: Partial<Record<Field, string>>): Submission {
 /**
  * Files a request from a form on a generated page (the submit_request
  * action). The params come from the page, which a model wrote, so they're
- * checked with the request schema first, and values that fail never leave
- * the browser. Valid values go to POST /api/requests, which signs in, checks
- * again and counts the limit; its answer becomes what the page shows.
+ * checked first, and values that fail never leave the browser. The rest go to POST /api/requests, which signs in, checks
+ * them again with the team and counts the limit; its answer becomes what the page shows.
  */
 export async function fileFromPage(
   params: unknown,
+  assistant: string,
   post: typeof fetch = fetch,
 ): Promise<Submission> {
-  const parsed = requestInputSchema.safeParse(params);
+  const parsed = RequestDraft.safeParse(params);
   if (!parsed.success) {
     return invalid(fieldErrors(parsed.error.issues));
   }
@@ -92,14 +104,14 @@ export async function fileFromPage(
     });
   } catch {
     return failed(
-      "WorkBot couldn't be reached. Check your connection and try again.",
+      `${assistant} couldn't be reached. Check your connection and try again.`,
     );
   }
 
   const body: unknown = await response.json().catch(() => null);
   switch (response.status) {
     case 201: {
-      const created = PostRequestsResponse.safeParse(body);
+      const created = Filed.safeParse(body);
       if (!created.success) break;
       const { id, title } = created.data.request;
       return {
@@ -111,7 +123,7 @@ export async function fileFromPage(
       };
     }
     case 400: {
-      const refused = InvalidRequestResponse.safeParse(body);
+      const refused = Refused.safeParse(body);
       return invalid(refused.success ? fieldErrors(refused.data.issues) : {});
     }
     case 401:
@@ -124,7 +136,7 @@ export async function fileFromPage(
       );
     }
     case 503:
-      return failed("WorkBot can't save right now. Try again.");
+      return failed(`${assistant} can't save right now. Try again.`);
   }
-  return failed("WorkBot couldn't file the request. Try again.");
+  return failed(`${assistant} couldn't file the request. Try again.`);
 }

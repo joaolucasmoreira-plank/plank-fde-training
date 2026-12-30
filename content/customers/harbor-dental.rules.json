@@ -1,0 +1,34 @@
+[
+  {
+    "id": "team-billing",
+    "on": "ticket",
+    "field": "team",
+    "when": {
+      "titleHas": [
+        "invoice",
+        "invoices",
+        "refund",
+        "refunds",
+        "payment",
+        "payments",
+        "billing",
+        "insurance",
+        "claim",
+        "claims"
+      ]
+    },
+    "do": "set",
+    "to": "billing"
+  },
+  {
+    "id": "large-invoice",
+    "on": "invoice",
+    "field": "total",
+    "when": {
+      "over": 1000
+    },
+    "do": "review",
+    "reviewer": "billing-lead",
+    "reason": "Over 1,000, so the billing lead should check it."
+  }
+]

@@ -1,5 +1,6 @@
 import { filterParams, type Filters } from "./filter";
-import { priorities, statuses, teamLabels } from "./options";
+import { teamLabels } from "../customer";
+import { priorities, statuses } from "./options";
 import type { WorkRequest } from "./model";
 
 export const sortKeys = ["title", "team", "priority", "status"] as const;

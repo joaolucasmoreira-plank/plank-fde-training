@@ -1,5 +1,6 @@
 import { NonRetriableError } from "inngest";
 
+import { customer } from "@/lib/customer";
 import { requestProperties, trackAs } from "@/lib/analytics";
 import { DocumentRecord, schemas, type Kind } from "@/lib/document-model";
 import { saveDocument, toRequest } from "@/lib/documents";
@@ -101,7 +102,7 @@ export const documentApproval = inngest.createFunction(
         const item = await itemOf(itemId);
         await notify(
           item.uploader,
-          `WorkBot couldn't file "${item.name}": ${item.error}`,
+          `${customer.assistant} couldn't file "${item.name}": ${item.error}`,
           "/admin/inbox",
           `${itemId}:rejected`,
         );
@@ -243,7 +244,7 @@ export const documentApproval = inngest.createFunction(
       const item = await itemOf(itemId);
       await notify(
         item.uploader,
-        `WorkBot filed "${filed.title}" for ${filed.team}.`,
+        `${customer.assistant} filed "${filed.title}" for ${filed.team}.`,
         `/requests/${filed.id}`,
         `${itemId}:filed`,
       );

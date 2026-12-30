@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises";
 
 import { describe, expect, it } from "vitest";
 
+import ownFile from "../../content/customers/fieldstone-supply.rules.json";
 import file from "../../content/rules.json";
 
 import {
@@ -9,14 +10,31 @@ import {
   parseRules,
   reviewerRole,
   reviewReasons,
+  rules,
   teamOf,
 } from "./rules";
 
-const [phone, company, label, finance, , , invoice] = file;
+const [phone, company, label] = file;
+const [finance, , , invoice] = ownFile;
+const name = "content/rules.json";
 
 describe("parseRules", () => {
-  it("reads the file", () => {
-    expect(parseRules(file)).toEqual(file);
+  it("runs the product's rules, then the customer's", () => {
+    expect(rules).toEqual([...file, ...ownFile]);
+  });
+
+  it("names no team or role in the product's rules", () => {
+    for (const rule of file) {
+      expect(rule).not.toHaveProperty("to");
+      expect(rule).not.toHaveProperty("reviewer");
+    }
+  });
+
+  it("refuses a customer's rule with the id of a product's", () => {
+    const own = "content/customers/x.rules.json";
+    expect(() =>
+      parseRules([{ ...finance, id: phone.id }], own, parseRules(file, name)),
+    ).toThrow(`${own} is wrong. 0.id: The rule "phone-format" is named twice.`);
   });
 
   it.each([
@@ -57,8 +75,10 @@ describe("parseRules", () => {
     ],
     ["no list", {}, "the file: "],
   ])("refuses %s", (_, contents, problem) => {
-    expect(() => parseRules(contents)).toThrow("content/rules.json is wrong.");
-    expect(() => parseRules(contents)).toThrow(problem);
+    expect(() => parseRules(contents, name)).toThrow(
+      "content/rules.json is wrong.",
+    );
+    expect(() => parseRules(contents, name)).toThrow(problem);
   });
 });
 
@@ -180,10 +200,13 @@ describe("reviewReasons", () => {
 
   it("takes the reason and the reviewer from the first rule that fits", () => {
     const { reviewer, ...anyone } = invoice;
-    const two = parseRules([
-      { ...anyone, id: "huge", when: { over: 10_000 }, reason: "Huge." },
-      invoice,
-    ]);
+    const two = parseRules(
+      [
+        { ...anyone, id: "huge", when: { over: 10_000 }, reason: "Huge." },
+        invoice,
+      ],
+      name,
+    );
     const huge = { kind: "invoice", data: { total: 12_000 } };
     const large = { kind: "invoice", data: { total: 9000 } };
 
@@ -200,6 +223,6 @@ describe("docs/data-layer.md", () => {
     const section = doc.split("\n## The rules\n")[1].split("\n## ")[0];
     const rows = [...section.matchAll(/^\| `([\w-]+)`/gm)].map(([, id]) => id);
 
-    expect(rows).toEqual(file.map(({ id }) => id));
+    expect(rows).toEqual(rules.map(({ id }) => id));
   });
 });

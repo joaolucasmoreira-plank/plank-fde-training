@@ -4,7 +4,7 @@ import { Suspense } from "react";
 import { OutsideChat } from "@/components/outside-chat";
 import { SiteFooter } from "@/components/site-footer";
 import { SiteHeader } from "@/components/site-header";
-import { config } from "@/lib/config";
+import { customer } from "@/lib/customer";
 
 import "./globals.css";
 
@@ -24,10 +24,13 @@ const description =
 // Link previews fall back to each page's own <title> and description, so
 // the Open Graph and Twitter tags here only set what's shared by every page.
 export const metadata: Metadata = {
-  title: { default: config.name, template: `%s · ${config.name}` },
+  title: {
+    default: customer.assistant,
+    template: `%s · ${customer.assistant}`,
+  },
   description,
-  applicationName: config.name,
-  openGraph: { type: "website", siteName: config.name, locale: "en_US" },
+  applicationName: customer.assistant,
+  openGraph: { type: "website", siteName: customer.assistant, locale: "en_US" },
   twitter: { card: "summary" },
 };
 

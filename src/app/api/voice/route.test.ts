@@ -4,7 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { currentUser } from "@/lib/auth";
 import { withTrace } from "@/lib/tracing";
-import { canRun, type Task } from "@/lib/routing";
+import { canRun } from "@/lib/routing";
+import type { Task } from "@/lib/settings";
 import { query } from "@/lib/db";
 import {
   chatReplyLimit,

@@ -1,9 +1,8 @@
 import { z } from "zod";
 
-import { customer } from "../customer.ts";
-import { priorities, statuses, teams } from "./options.ts";
+import { priorities, statuses } from "./options.ts";
 
-export { priorities, statuses, teams };
+export { priorities, statuses };
 
 // Postgres can't store a null character in a text column, so text holding one
 // is refused here, as invalid input, instead of failing when it's saved.
@@ -12,8 +11,11 @@ const noNullCharacter = [
   "Remove the null character.",
 ] as const;
 
-/** What someone submits when they file a request. */
-export const requestInputSchema = z.object({
+/**
+ * A request as the browser composes it, before the server checks its team:
+ * the browser doesn't have the customer's teams.
+ */
+export const RequestDraft = z.object({
   title: z
     .string({ error: "Enter a title." })
     .trim()
@@ -26,23 +28,37 @@ export const requestInputSchema = z.object({
     .min(1, "Describe what you need.")
     .max(2000, "Keep the details to 2,000 characters or fewer.")
     .refine(...noNullCharacter),
-  team: z
-    .enum(teams, { error: "Choose a team." })
-    .default(customer.defaultTeam),
+  team: z.string({ error: "Choose a team." }).optional(),
   priority: z
     .enum(priorities, { error: "Choose a priority." })
     .default("normal"),
 });
 
-/** A request as WorkBot stores it. */
-export const workRequestSchema = requestInputSchema.extend({
-  id: z.uuid(),
-  status: z.enum(statuses),
-  createdAt: z.iso.datetime(),
-});
+/** The schemas for a customer's teams. src/lib/requests/schemas.ts has this customer's. */
+export function requestModel({
+  teams,
+  defaultTeam,
+}: {
+  teams: readonly string[];
+  defaultTeam: string;
+}) {
+  /** What someone submits when they file a request. */
+  const requestInputSchema = RequestDraft.extend({
+    team: z.enum(teams, { error: "Choose a team." }).default(defaultTeam),
+  });
+  /** A request as WorkBot stores it. */
+  const workRequestSchema = requestInputSchema.extend({
+    id: z.uuid(),
+    status: z.enum(statuses),
+    createdAt: z.iso.datetime(),
+  });
+  return { requestInputSchema, workRequestSchema };
+}
 
-export type Team = (typeof teams)[number];
+type Schemas = ReturnType<typeof requestModel>;
+
+export type Team = string;
 export type Priority = (typeof priorities)[number];
 export type Status = (typeof statuses)[number];
-export type RequestInput = z.input<typeof requestInputSchema>;
-export type WorkRequest = z.infer<typeof workRequestSchema>;
+export type RequestInput = z.input<Schemas["requestInputSchema"]>;
+export type WorkRequest = z.infer<Schemas["workRequestSchema"]>;

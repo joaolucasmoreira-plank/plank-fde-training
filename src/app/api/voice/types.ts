@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { workRequestSchema } from "@/lib/requests/model";
+import { workRequestSchema } from "@/lib/requests/schemas";
 import { maxTurnLength } from "@/lib/voice-model";
 
 /** The most turns a call sends. */

@@ -30,7 +30,7 @@ const words = (delta: string) => [
   { type: "text-start", id: "t1" },
   { type: "text-delta", id: "t1", delta },
 ];
-const failed = { type: "error", errorText: modelUnreachable };
+const failed = { type: "error", errorText: modelUnreachable("WorkBot") };
 const answered = () =>
   events(
     { type: "start" },
@@ -54,7 +54,7 @@ async function ask(...answers: Response[]) {
     messages: [question],
     onMessages: () => {},
   });
-  act(() => root.render(<Chat chat={chat} path="/chat" />));
+  act(() => root.render(<Chat chat={chat} assistant="WorkBot" path="/chat" />));
   await act(() => chat.regenerate());
 }
 
@@ -82,7 +82,7 @@ describe("Chat, when no model answers", () => {
   it("keeps the message, with the sentence and Retry under it", async () => {
     await ask(events({ type: "start" }, failed));
 
-    expect(alert()).toBe(modelUnreachable);
+    expect(alert()).toBe(modelUnreachable("WorkBot"));
     expect(log()).toMatch(/How many days off do I get\?.*cannot reach.*Retry$/);
   });
 

@@ -3,7 +3,7 @@ import { z } from "zod";
 import { StoredDocument } from "@/lib/documents";
 import { maxTextChars, mediaTypes } from "@/lib/extract";
 import { maxUploadBytes } from "@/lib/upload";
-import { workRequestSchema } from "@/lib/requests/model";
+import { workRequestSchema } from "@/lib/requests/schemas";
 import { checkUrl } from "@/lib/web";
 
 const textLength = `Send the text in 1 to ${maxTextChars.toLocaleString("en-US")} characters.`;

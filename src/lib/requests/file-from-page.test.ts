@@ -39,7 +39,11 @@ describe("fileFromPage", () => {
       },
     });
 
-    await fileFromPage({ ...valid, status: "done", id: "forged" }, post);
+    await fileFromPage(
+      { ...valid, status: "done", id: "forged" },
+      "WorkBot",
+      post,
+    );
 
     expect(post).toHaveBeenCalledWith("/api/requests", {
       method: "POST",
@@ -64,7 +68,7 @@ describe("fileFromPage", () => {
       },
     });
 
-    expect(await fileFromPage(valid, post)).toEqual({
+    expect(await fileFromPage(valid, "WorkBot", post)).toEqual({
       status: "filed",
       tone: "success",
       message: "Filed: Onboard Northwind Supplies",
@@ -77,7 +81,7 @@ describe("fileFromPage", () => {
     const post = answer(201, {});
 
     expect(
-      await fileFromPage({ title: " ", details: 42, team: "marketing" }, post),
+      await fileFromPage({ title: " ", details: 42, team: 7 }, "WorkBot", post),
     ).toEqual({
       status: "failed",
       tone: "danger",
@@ -98,7 +102,7 @@ describe("fileFromPage", () => {
     async (params) => {
       const post = answer(201, {});
 
-      expect(await fileFromPage(params, post)).toMatchObject({
+      expect(await fileFromPage(params, "WorkBot", post)).toMatchObject({
         status: "failed",
       });
       expect(post).not.toHaveBeenCalled();
@@ -111,7 +115,7 @@ describe("fileFromPage", () => {
       issues: [{ path: ["title"], message: "Remove the null character." }],
     });
 
-    expect(await fileFromPage(valid, post)).toMatchObject({
+    expect(await fileFromPage(valid, "WorkBot", post)).toMatchObject({
       status: "failed",
       errors: { title: "Remove the null character." },
     });
@@ -120,7 +124,7 @@ describe("fileFromPage", () => {
   it("says the request wasn't filed when a 400 names no field", async () => {
     const post = answer(400, { error: "Invalid JSON" });
 
-    expect(await fileFromPage(valid, post)).toMatchObject({
+    expect(await fileFromPage(valid, "WorkBot", post)).toMatchObject({
       status: "failed",
       message: "The request wasn't filed. Check the values and try again.",
       errors: {},
@@ -130,7 +134,7 @@ describe("fileFromPage", () => {
   it("asks to sign in again on a 401", async () => {
     const post = answer(401, { error: "Sign in first" });
 
-    expect(await fileFromPage(valid, post)).toEqual({
+    expect(await fileFromPage(valid, "WorkBot", post)).toEqual({
       status: "failed",
       tone: "danger",
       message: "Your session ended. Sign in again to file requests.",
@@ -146,7 +150,7 @@ describe("fileFromPage", () => {
       { "Retry-After": "240" },
     );
 
-    expect(await fileFromPage(valid, post)).toMatchObject({
+    expect(await fileFromPage(valid, "WorkBot", post)).toMatchObject({
       status: "failed",
       message: "You've filed too many requests. Try again in 4 minutes.",
     });
@@ -155,7 +159,7 @@ describe("fileFromPage", () => {
   it("says it can't save on a 503", async () => {
     const post = answer(503, { error: "The database didn't answer" });
 
-    expect(await fileFromPage(valid, post)).toMatchObject({
+    expect(await fileFromPage(valid, "WorkBot", post)).toMatchObject({
       status: "failed",
       message: "WorkBot can't save right now. Try again.",
     });
@@ -166,7 +170,7 @@ describe("fileFromPage", () => {
       throw new TypeError("Failed to fetch");
     });
 
-    expect(await fileFromPage(valid, post)).toMatchObject({
+    expect(await fileFromPage(valid, "WorkBot", post)).toMatchObject({
       status: "failed",
       message:
         "WorkBot couldn't be reached. Check your connection and try again.",
@@ -179,7 +183,9 @@ describe("fileFromPage", () => {
   ])(
     "says it couldn't file on an answer it doesn't expect (%i)",
     async (status, body) => {
-      expect(await fileFromPage(valid, answer(status, body))).toMatchObject({
+      expect(
+        await fileFromPage(valid, "WorkBot", answer(status, body)),
+      ).toMatchObject({
         status: "failed",
         link: null,
         message: "WorkBot couldn't file the request. Try again.",
@@ -192,7 +198,7 @@ describe("fileFromPage", () => {
       async () => new Response("<html>", { status: 502 }),
     );
 
-    expect(await fileFromPage(valid, post)).toMatchObject({
+    expect(await fileFromPage(valid, "WorkBot", post)).toMatchObject({
       message: "WorkBot couldn't file the request. Try again.",
     });
   });

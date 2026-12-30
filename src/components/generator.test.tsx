@@ -59,7 +59,7 @@ beforeEach(() => {
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
-  act(() => root.render(<Generator />));
+  act(() => root.render(<Generator assistant="WorkBot" />));
 });
 
 afterEach(() => {
@@ -324,10 +324,13 @@ describe("Generator", () => {
 
     await press("File request");
 
-    expect(fileFromPage).toHaveBeenCalledWith({
-      title: "Onboard Acme",
-      team: "finance",
-    });
+    expect(fileFromPage).toHaveBeenCalledWith(
+      {
+        title: "Onboard Acme",
+        team: "finance",
+      },
+      "WorkBot",
+    );
     expect(host.textContent).toContain("Filed: Onboard Acme");
     expect(
       host.querySelector(

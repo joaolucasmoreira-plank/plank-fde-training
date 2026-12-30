@@ -9,6 +9,7 @@ import { redirect } from "next/navigation";
 import { after } from "next/server";
 import { z } from "zod";
 
+import { customer } from "@/lib/customer";
 import { requestProperties, track } from "@/lib/analytics";
 import { requireUser } from "@/lib/auth";
 import { databaseUnavailable, reasonOf } from "@/lib/db";
@@ -44,7 +45,8 @@ import {
   summarize,
 } from "@/lib/video";
 
-import { requestInputSchema, statuses, type Status } from "./model";
+import { statuses, type Status } from "./model";
+import { requestInputSchema } from "./schemas";
 import {
   createRequest,
   deleteRequest as removeRequest,
@@ -109,7 +111,7 @@ function readForm(formData: FormData):
 }
 
 /** Shown on the form when the database doesn't answer. */
-const unavailable = "WorkBot can't save right now. Try again.";
+const unavailable = `${customer.assistant} can't save right now. Try again.`;
 
 /**
  * Runs a read or write on the database for a form. When the database doesn't
@@ -381,7 +383,9 @@ export async function attachRecording(
         `ffmpeg couldn't read a recording on ${id}:`,
         reasonOf(error),
       );
-      return { error: "WorkBot couldn't read this file as a video." };
+      return {
+        error: `${customer.assistant} couldn't read this file as a video.`,
+      };
     }
     const [frames, length] = read;
 
@@ -446,7 +450,9 @@ export async function attachRecording(
     if (deadline?.aborted) {
       return { error: "That recording took too long to read." };
     }
-    return { error: "WorkBot couldn't read the recording. Try again." };
+    return {
+      error: `${customer.assistant} couldn't read the recording. Try again.`,
+    };
   } finally {
     if (dir) {
       try {
@@ -517,10 +523,14 @@ export async function submitDocument(
     if (error instanceof UnfitDocumentError) return { error: error.message };
     if (error instanceof BadAnswerError) {
       console.error("WorkBot couldn't read a document:", error.message);
-      return { error: "WorkBot couldn't read this document. Try another." };
+      return {
+        error: `${customer.assistant} couldn't read this document. Try another.`,
+      };
     }
     console.error("Filing a request from a document failed:", reasonOf(error));
-    return { error: "WorkBot couldn't file this document. Try again." };
+    return {
+      error: `${customer.assistant} couldn't file this document. Try again.`,
+    };
   }
   redirect(`/requests/${id}`);
 }
@@ -573,7 +583,7 @@ export async function askAboutRecording(
     );
     return {
       question: question.data,
-      error: "WorkBot couldn't answer. Try again.",
+      error: `${customer.assistant} couldn't answer. Try again.`,
     };
   }
 }

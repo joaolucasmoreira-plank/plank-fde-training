@@ -16,7 +16,7 @@ flowchart LR
 
   subgraph App["WorkBot app: Next.js on Vercel"]
     Routes["Pages, Server Actions<br/>and route handlers"]
-    Config["Configuration<br/>routing table, prompt versions,<br/>customer.json, rules.json, content/knowledge"]
+    Config["Configuration<br/>defaults.json, content/customers,<br/>rules.json, prompt versions,<br/>content/knowledge"]
     Lib["src/lib<br/>agents, tools, extraction,<br/>queries, tracing"]
     Steps["/api/inngest<br/>workflow steps"]
   end
@@ -99,7 +99,7 @@ When comparing the three, count what isn't shared. LangGraph has its plan, its s
 
 Everything else is **fixed model calls** that choose no tools. Intake, document classification, extraction and memory take one call each, with a schema. A voice turn takes up to two, a recording one per 8 frames plus one to merge them, and a conversation summary is one call for plain text. A generated dashboard is one call.
 
-**One table picks the model.** Each call names one of 8 tasks, and `src/lib/routing.ts` gives the task its models in order. Haiku comes first for most; Sonnet for generated pages and the evals' judge. After a rate limit, a server error or a failed connection, the call goes to Claude's other size, then to Google's Gemini. The research chain, the reply pipeline, the framework comparison and the terminal chat's replies aren't routed. [Routing](routing.md) has the table with the reason for each row, how the providers differ, what the person sees when models fail, and how each model scored in `pnpm routes`: on chat, extraction and triage Haiku came within 0.04 of Sonnet, for a 16th to a 19th of the cost, and the large Gemini was too overloaded to measure.
+**One table picks the model.** Each call names one of 8 tasks, and `content/defaults.json` gives the task its models in order, unless [the customer's file](#customers) has its own. Haiku comes first for most; Sonnet for generated pages and the evals' judge. After a rate limit, a server error or a failed connection, the call goes to Claude's other size, then to Google's Gemini. The research chain, the reply pipeline, the framework comparison and the terminal chat's replies aren't routed. [Routing](routing.md) has the table with the reason for each row, how the providers differ, what the person sees when models fail, and how each model scored in `pnpm routes`: on chat, extraction and triage Haiku came within 0.04 of Sonnet, for a 16th to a 19th of the cost, and the large Gemini was too overloaded to measure.
 
 **Prices** per million tokens, from `src/lib/models.ts`:
 
@@ -151,9 +151,34 @@ A role says who is responsible for something, such as the finance lead for large
 - **Who can hold it:** an admin, since reviews happen in the admin inbox. Someone removed from `ADMIN_EMAILS` loses its powers with that deployment. Their row stays, so they get the role back if they're added again.
 - **When it counts:** it's read at each message, page and decision. A new holder can decide on what already waits, and hears of it in the next daily reminder.
 - **What it isn't:** a barrier between admins. Any admin can take the role, and the page then says so.
-- **To add one:** add its `id` and `name` to `roles` in `content/customer.json`, and name the `id` as the `reviewer` of a review rule in `content/rules.json`. Both files are checked as the app builds. A role that no rule names does nothing.
+- **To add one:** add its `id` and `name` to `roles` in the customer's file, and name the `id` as the `reviewer` of a review rule in its rules, beside it. Both files are checked as the app builds. A role that no rule names does nothing.
 
 `src/lib/roles.ts` reads them, and [D24](../brain/architecture/decisions.md#d24-roles-are-in-our-own-table) says why they're in our own table.
+
+### Customers
+
+A deployment serves one customer, from its own files. `CUSTOMER` names it as the app is built: `fieldstone-supply` when unset, or `harbor-dental`, a made-up dental practice whose assistant is DeskBot.
+
+A setting is decided in this order, and the last one that names it wins:
+
+1. **The product's defaults,** `content/defaults.json`: each task's models, and how long a web page counts as fresh and is kept.
+2. **The customer,** `settings` in its file. It replaces one task's models, or one age, and leaves the rest.
+3. **The deployment,** `ROUTES`, for models only. Its model goes first for its task, with the others behind it.
+
+`resolve` in `src/lib/settings.ts` holds that order. An unknown name in any of them fails the build.
+
+**To add a customer:**
+
+1. Copy `content/customers/harbor-dental.json` to `content/customers/<id>.json` and change what it says. `settings` can be left out.
+2. Write its rules in `content/customers/<id>.rules.json`, or `[]` for none.
+3. Give it a database of its own, and its own sign-in lists. A database keeps the chat's prompt and the list of teams, and nothing stops a build from opening another customer's.
+4. Build it with `CUSTOMER=<id>`. To try one on this machine, on an empty database that goes away when it stops:
+
+   ```
+   CUSTOMER=harbor-dental pnpm build && DATABASE_URL=memory:// pnpm start
+   ```
+
+The build carries the customer, so `pnpm start` ignores `CUSTOMER`. The browser gets the assistant's name and the teams it shows, not the file. Every customer still answers from the same 52 sample documents, so DeskBot can name a team that Harbor Dental doesn't have. [D26](../brain/architecture/decisions.md#d26-a-customer-is-a-file-and-a-build) says why a customer is a build.
 
 ## Technology
 
@@ -208,23 +233,23 @@ A role says who is responsible for something, such as the finance lead for large
 
 What each principle of Day 26 costs WorkBot, counted on 2026-12-24 at commit `5ab049c`. Files are source files, without tests; tests are named apart.
 
-| Principle                                                    | What WorkBot does                                                                                                                                                                                                    | Files                                                                                           | Deploys                                                         | Failure modes                                                                                                                                           |
-| ------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- | --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **One deployable, with modules**                             | One Next.js app, and a second one, `site/`, that isn't deployed. Workflow steps run in the app, called by Inngest                                                                                                    | The site's page is 47 lines, with [11 files around it](#the-counts)                             | 1. The site would be a second                                   | Inngest down: inbox uploads are refused. The site: none, since nobody can open it                                                                       |
-| **Postgres with JSONB, no document database**                | One Postgres, 15 tables. 9 JSONB columns hold what a model shapes: records, findings, scenes                                                                                                                         | Nothing extra                                                                                   | Nothing extra                                                   | Postgres down stops requests and chat: there is no fallback                                                                                             |
-| **Tools to find and read, no retrieval pipeline by default** | Models use `find`, `ls`, `cat` and `grep`. Embeddings serve only `find`                                                                                                                                              | 1, `embeddings.ts` (189 lines)                                                                  | 1 step by hand: `pnpm knowledge:index` after a document changes | A forgotten step leaves `find` on old text. Voyage down: search matches words                                                                           |
-| **Thin routes, plain functions, typed queries**              | Routes and actions call functions in `src/lib`, which hold their own SQL. No controller, service or repository classes                                                                                               | Nothing: no layer to pass through. A typed column has [its own price](#the-counts)              | Nothing                                                         | Nothing                                                                                                                                                 |
-| **One agent, and a second only when an eval shows it helps** | 1 design delegates, with no eval of it: the terminal's reply pipeline (3 subagents). The research analyst's 2 specialists went in WB-171, when the eval showed no gain                                               | 2: `reply.ts` and `reply-hooks.ts` (820 lines)                                                  | Nothing                                                         | Nothing in production: the pipeline runs only in the terminal. [Dollars and seconds](#what-delegation-costs) are below                                  |
-| **Configuration for what varies by customer**                | Models, prompt versions, documents and, since WB-170, the customer: `content/customer.json` holds its names, teams, roles, filing rules and the sections the chat reads, and `content/rules.json` its cleaning rules | [2 for a new customer](#the-counts), and 4 more when its documents need other folders or owners | 1 more for each customer: one deployment serves one customer    | A wrong file fails the build. Removing a team that still has requests breaks the pages that read them, and renaming one stops the database from opening |
-| **Boring technology**                                        | Postgres, a hosted queue and serverless functions. Inbox files are bytes in Postgres, not in object storage; other uploads aren't kept                                                                               | 6 for the finished framework comparison (1,589 lines, 6 packages)                               | Nothing: it never runs in the app                               | Nothing in production                                                                                                                                   |
+| Principle                                                    | What WorkBot does                                                                                                                                                                                                           | Files                                                                                           | Deploys                                                         | Failure modes                                                                                                                                           |
+| ------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- | --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **One deployable, with modules**                             | One Next.js app, and a second one, `site/`, that isn't deployed. Workflow steps run in the app, called by Inngest                                                                                                           | The site's page is 47 lines, with [11 files around it](#the-counts)                             | 1. The site would be a second                                   | Inngest down: inbox uploads are refused. The site: none, since nobody can open it                                                                       |
+| **Postgres with JSONB, no document database**                | One Postgres, 15 tables. 9 JSONB columns hold what a model shapes: records, findings, scenes                                                                                                                                | Nothing extra                                                                                   | Nothing extra                                                   | Postgres down stops requests and chat: there is no fallback                                                                                             |
+| **Tools to find and read, no retrieval pipeline by default** | Models use `find`, `ls`, `cat` and `grep`. Embeddings serve only `find`                                                                                                                                                     | 1, `embeddings.ts` (189 lines)                                                                  | 1 step by hand: `pnpm knowledge:index` after a document changes | A forgotten step leaves `find` on old text. Voyage down: search matches words                                                                           |
+| **Thin routes, plain functions, typed queries**              | Routes and actions call functions in `src/lib`, which hold their own SQL. No controller, service or repository classes                                                                                                      | Nothing: no layer to pass through. A typed column has [its own price](#the-counts)              | Nothing                                                         | Nothing                                                                                                                                                 |
+| **One agent, and a second only when an eval shows it helps** | 1 design delegates, with no eval of it: the terminal's reply pipeline (3 subagents). The research analyst's 2 specialists went in WB-171, when the eval showed no gain                                                      | 2: `reply.ts` and `reply-hooks.ts` (820 lines)                                                  | Nothing                                                         | Nothing in production: the pipeline runs only in the terminal. [Dollars and seconds](#what-delegation-costs) are below                                  |
+| **Configuration for what varies by customer**                | Models, prompt versions, documents and, since WB-170, the customer: a file in `content/customers` holds its names, teams, roles, filing rules, models and the sections the chat reads, and one beside it its cleaning rules | [2 for a new customer](#the-counts), and 4 more when its documents need other folders or owners | 1 more for each customer: one deployment serves one customer    | A wrong file fails the build. Removing a team that still has requests breaks the pages that read them, and renaming one stops the database from opening |
+| **Boring technology**                                        | Postgres, a hosted queue and serverless functions. Inbox files are bytes in Postgres, not in object storage; other uploads aren't kept                                                                                      | 6 for the finished framework comparison (1,589 lines, 6 packages)                               | Nothing: it never runs in the app                               | Nothing in production                                                                                                                                   |
 
 ### The counts
 
-**A new customer: 2 files**, `content/customer.json` and, since WB-184, `content/rules.json`, which names teams and roles. `src/lib/customer.ts` and `src/lib/rules.ts` check them. It was 16 until WB-170.
+**A new customer: 2 new files and no code**, `content/customers/<id>.json` and `<id>.rules.json`, since WB-191. `src/lib/customer.ts` and `src/lib/rules.ts` check them. It was 16 files of code until WB-170.
 
 - **4 more when its documents need other folders or owners:** `src/lib/knowledge-layout.ts`, `src/lib/policies.ts`, `src/lib/policy-slugs.ts` and `src/app/knowledge/page.tsx` describe the knowledge base's sections and owners.
 - **By hand on a database that already has a chat prompt:** a new version at `/admin/prompts`, since the chat reads its prompt from there.
-- **Not renamed:** the pages, the refusals and the eval judge say WorkBot, the product's name. `assistant` changes only what the prompts call it.
+- **Not renamed:** the public site, the terminal, logs, traces, the eval judge and the signatures on GitHub tickets say WorkBot, the product's name.
 - **Not counted:** the customer's documents and eval cases, which are content, and the tests that name Fieldstone Supply's teams.
 
 **A new request field: 20 files**, for one used everywhere `priority` is.
@@ -377,6 +402,7 @@ flowchart TB
         Voice["voice-model.ts (reducer) · voice.ts<br/>recorder.ts (client)"]
         Transcribe["transcribe.ts: ffmpeg → 16 kHz FLAC"]
         Knowledge["knowledge.ts · embeddings.ts<br/>content/knowledge"]
+        Customer["customer.ts: customer · settings<br/>settings.ts: resolve · check-file.ts<br/>content/customers · defaults.json"]
         Providers["routing.ts: task → model<br/>providers.ts · models.ts · catalog.ts"]
         Analytics["analytics (PostHog events)"]
         Prompts["prompts.ts: promptOf<br/>versions · split"]
@@ -385,7 +411,7 @@ flowchart TB
         GitHubMcp["github.ts: withGitHub<br/>mcp.ts: connect · withConnection"]
         Tickets["tickets.ts: syncTickets · reconcile · receiveIssue<br/>ticketOf · saveTickets · listTickets · findTickets"]
         Contacts["contacts.ts: findContacts · listContacts<br/>document-contacts.ts: contactOf"]
-        Rules["rules.ts: cleanContact · teamOf · reviewReasons · reviewerRole<br/>content/rules.json"]
+        Rules["rules.ts: cleanContact · teamOf · reviewReasons · reviewerRole<br/>content/rules.json · customers/*.rules.json"]
         Roles["roles.ts: heldRoles · reviewersOf<br/>role-actions.ts: changeRole"]
         TicketTools["ticket-tools.ts: find_ticket · find_contact<br/>file_ticket · comment_on_ticket · filings.ts: writeOnce"]
       end

@@ -1,3 +1,4 @@
+import { customer } from "@/lib/customer";
 import { DocumentFields } from "@/components/document-fields";
 import { readAt } from "@/components/request-recordings";
 import { Badge } from "@/components/ui/badge";
@@ -32,8 +33,8 @@ export function RequestDocuments({
           Documents
         </h2>
         <p className="text-sm text-muted-foreground">
-          What this request was filed from, as WorkBot read it. Check the marked
-          fields.
+          What this request was filed from, as {customer.assistant} read it.
+          Check the marked fields.
         </p>
       </div>
 
