@@ -24,6 +24,7 @@ describe("parseRules", () => {
       "team-support",
       "team-operations",
       "large-invoice",
+      "team-it",
     ]);
   });
 
@@ -195,7 +196,9 @@ describe("teamOf", () => {
     ["Label printer jams", "operations"],
     ["Invoice-12 is late", "finance"],
     ["Invoicing is slow", null],
-    ["New starter needs warehouse system access", null],
+    ["New starter needs warehouse system access", "it"],
+    ["Customer can't open their account", "support"],
+    ["The meeting room is cold", null],
   ])(
     "sends %j to %s, by the first rule with a whole word of it",
     (title, to) => {

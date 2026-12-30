@@ -8,6 +8,7 @@ beforeEach(() => {
   vi.stubEnv("ROUTES", "");
 });
 
+// It loads most of the app again, which takes CI close to the usual 5 seconds.
 it("serves Harbor Dental from its files", async () => {
   vi.stubEnv("CUSTOMER", "harbor-dental");
   vi.stubEnv("ANTHROPIC_API_KEY", "sk-ant-api03-test");
@@ -51,7 +52,7 @@ it("serves Harbor Dental from its files", async () => {
   await expect(
     createRequest({ ...request, team: "finance" } as never),
   ).rejects.toThrow();
-});
+}, 20_000);
 
 it.each([undefined, "", "fieldstone-supply"])(
   "serves Fieldstone Supply for %j",

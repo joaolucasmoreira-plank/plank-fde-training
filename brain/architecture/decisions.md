@@ -263,3 +263,15 @@ Reversed by D16, Day 24.
 - **Principles:** It fails none of [the 7](principles.md). For 7, boring technology, it adds a package, since nothing we ran could read a language of our own.
 - **To reverse:** Easy: the parser already gives the rules in their old shape. Save them as JSON and check that with the same schema.
 - **Code:** [`src/lib/rule-language.ts`](../../src/lib/rule-language.ts), [`src/lib/rules.ts`](../../src/lib/rules.ts), [`content/rules.rules`](../../content/rules.rules), [`content/customers/harbor-dental.rules`](../../content/customers/harbor-dental.rules).
+
+## D28. A model proposes a rule, and a person approves it
+
+- **Day:** 29
+- **Decision:** `pnpm rule` has a model write a rule from a sentence. WorkBot checks it as it checks the rules files and shows what it would change on saved records. A person says yes, and only then is it added to the customer's file.
+- **Why a model:** Someone who knows what a rule should do no longer has to learn the language first. The model writes the rule once. It still never decides a record, as [D22](#d22-rules-clean-what-has-a-right-answer) says.
+- **Why a person:** The checks catch a rule that is wrong in the language, not one that says the wrong thing. A rule runs on every record, so one bad guess would repeat on all of them.
+- **What `--approve` skips:** the question, and nothing else. The rule still has to pass the checks and the dry run, and the change still goes through a pull request. It's for an agent or a script acting on a person's request.
+- **What we accept:** The dry run sees up to 100 records in a developer's database, so it can miss what happens live. The rule goes at the end of the file, where an earlier one can win over it, and moving it is up to the person.
+- **Principles:** It fails none of [the 7](principles.md). For 5, it's one model call, and one more after a mistake, not an agent. It adds no table and no package.
+- **To reverse:** Easy: delete the 2 files in `cli` and the script. The rules it wrote stay, since they're like any other.
+- **Code:** [`cli/proposal.ts`](../../cli/proposal.ts), [`cli/rule.ts`](../../cli/rule.ts), [`src/lib/rules.ts`](../../src/lib/rules.ts). [`docs/config.md`](../../docs/config.md#have-a-model-write-it) says how to use it.
