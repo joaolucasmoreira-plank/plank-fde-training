@@ -10,10 +10,10 @@ Built, on Day 28:
 | ----------------------------------------------- | ------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
 | [One shape](#one-shape)                         | GitHub's issues and WorkBot's requests in one table, contacts in another  | A request's ticket: never behind. A contact from a document: saved with it              |
 | [Three paths](#how-the-ticket-copy-stays-fresh) | A webhook, an hourly pull and a nightly reconciliation of GitHub's issues | Seconds by webhook, up to an hour by pull, a day for a deletion that the webhook missed |
-| [The rules](#the-rules)                         | 7 rules clean contacts and tickets, and flag large invoices               | An edited rule reaches saved rows within the hour                                       |
+| [The rules](#the-rules)                         | 7 rules clean contacts and tickets, and flag large invoices               | An edited rule reaches saved tickets and contacts within the hour                       |
 | [The page cache](#the-web-pages-we-keep)        | Keeps each web page a person had WorkBot read                             | Up to a day, and the answer says how old                                                |
 
-**Not built:** deals, a second external system, an alert for a stale copy, a cache age for each field, and deleting old contacts and logs. [What isn't built](#what-isnt-built) says what each waits for.
+**Not built:** deals, a second external system, an alert for a stale copy, a cache age for each field, a contact's age, and deleting old contacts and logs. [What isn't built](#what-isnt-built) says what each waits for.
 
 The ages above assume that the jobs run and GitHub answers. When they don't, a copy gets older, and `/admin/tickets` shows when the last pull was.
 
@@ -107,7 +107,7 @@ WorkBot keeps the text of each web page it reads, so the same page isn't downloa
 | Stale | Between an hour and a day   | It's used at once, and a new one is fetched after it, for next time   |
 | Miss  | None, or one over a day old | The page is fetched first, then kept. One that can't be read never is |
 
-- **Who uses it:** the web chat, the terminal chat and investigations, through `read_url`. The scraper, documents, the evals and the framework comparison fetch every page.
+- **Who uses it:** the web chat, the terminal chat and investigations, through `read_url`. The terminal's `/research`, the scraper, documents, the evals and the framework comparison fetch every page.
 - **What it stores:** in `page_copies`, the person's email (or `terminal`), a hash of the link, which can hold a private key, up to 8,000 characters of text and when it was fetched. Nobody gets a page another person read. The terminal's users share one set of copies per database.
 - **What the model gets:** the page under a line such as "Fetched at 14:02 UTC on 29 December 2026, 12 minutes before this read". `read_url`'s description asks it to say so in its answer, since the prompts tell it to follow nothing a page says.
 - **A copy doesn't get past the rules.** Which links may be opened is checked first, on every read.
@@ -120,18 +120,19 @@ WorkBot keeps the text of each web page it reads, so the same page isn't downloa
 
 In production, from 2026-12-29 to 2026-12-30, on the 14 test tickets of `workbot-tickets`. All of these are our own numbers.
 
-| What                        | Result  | Readings | The run                                                                                     |
-| --------------------------- | ------- | -------- | ------------------------------------------------------------------------------------------- |
-| Lag by webhook              | Pending | Pending  | 10 edits to the titles of tickets 1 to 4, about 7 seconds apart, on 2026-12-29 at 18:30 UTC |
-| Lag by pull                 | Pending | Pending  | 8 edits to the same titles, from 18:47 to 21:17 UTC that day, with the webhook off          |
-| What a reconciliation found | Pending | Pending  | The nightly run of 2026-12-30 at 3:00 UTC                                                   |
-| Page cache                  | Pending | Pending  | Pending                                                                                     |
+| What                        | Result                                                                                    | Readings | The run                                                                                         |
+| --------------------------- | ----------------------------------------------------------------------------------------- | -------- | ----------------------------------------------------------------------------------------------- |
+| Lag by webhook              | Median 2 seconds, from 1 to 3                                                             | 10       | 10 edits to the titles of tickets 1 to 4, about 7 seconds apart, on 2026-12-29 at 18:30 UTC     |
+| Lag by pull                 | Median 13 minutes 16 seconds, from 4 minutes 13 seconds to 47 minutes 36 seconds          | 5        | 5 edits to the titles of tickets 1 to 3, from 18:47 to 19:48 UTC that day, with the webhook off |
+| What a reconciliation found | 0 corrections: the hourly pulls had brought all 5 edits                                   | 1 run    | The nightly run of 2026-12-30 at 3:00 UTC, over 14 tickets, with the webhook still off          |
+| Page cache                  | Hit rate 50%, 1 hit and 1 miss. Median age of the copies used: 20 seconds, from the 1 hit | 2        | The reads of the day up to 2026-12-30 at 12:34 UTC. Normal use, and too little of it to rely on |
 
 - **A lag is in whole seconds,** from GitHub's date for the change, which stops at the second, to when it was saved.
 - **The pull's lag isn't its speed.** It's mostly how long before the hour each edit was made, which we chose. Edits at random times would wait about 30 minutes on average, and an hour at most.
-- **Half of the edits put a title back** as it was. They count as readings too, since each is a change like any other.
+- **The pull has 5 readings, not the 8 we planned,** because the script that made the edits stopped early. It also left the webhook off overnight, until 12:29 UTC.
+- **Some of the edits put a title back** as it was. They count as readings too, since each is a change like any other.
 
-**To repeat it:** change the titles of a few test tickets with the webhook on, then turn it off in the repository's settings on GitHub, change more across a few hours, and turn it on again. Then run this in Neon's SQL editor, on production's database, with your own times in the first `between`. It only reads:
+**To repeat it:** change the titles of a few test tickets with the webhook on, then turn it off in the repository's settings on GitHub, change more across a few hours, and turn it on again after the nightly reconciliation, at 3:00 UTC. For the cache, use WorkBot as usual for a day. Then run this in Neon's SQL editor, on production's database, with your own times in the first `between`, on the day of that reconciliation: its count and the page reads go back 1 day. It only reads:
 
 ```sql
 with readings as (
@@ -169,7 +170,7 @@ group by outcome
 order by what;
 ```
 
-`/admin/tickets` shows the same medians over 7 days, without the number of readings.
+`/admin/tickets` shows the 2 lag medians over 7 days, without the number of readings, and the cache's numbers over the last 24 hours.
 
 **Not measured:**
 
@@ -187,5 +188,6 @@ order by what;
 | A second external system           | Only GitHub's issues are copied into the shape. `source` allows `github` and `workbot` only                               | A customer system with an account we can use. It then needs a mapping like `ticketOf`, its own sync, and its name in the table's check |
 | An alert when the copy stays stale | `/admin/tickets` shows when the last pull was, and nobody is told                                                         | WB-190, in the backlog                                                                                                                 |
 | Cache ages per field               | A page is one text with one age: an hour, then a day                                                                      | A source whose fields go out of date at different speeds, such as a price beside a name                                                |
+| A contact's age                    | `find_contact` gives a contact without saying when it was saved, unlike `find_ticket` and `read_url`                      | Someone misled by an old phone or email                                                                                                |
 | Deleting contacts                  | None is ever deleted, even once its request is. [The README](../README.md#personal-data) lists what is kept               | How long the customer wants them kept                                                                                                  |
 | Deleting the logs                  | `ticket_log` and `page_reads` only grow. Neither names a person, and the page reads only the last 7 days and the last day | Enough rows to matter                                                                                                                  |
