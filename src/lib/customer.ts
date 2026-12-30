@@ -132,22 +132,24 @@ const customerSchema = z
   });
 export type Customer = z.infer<typeof customerSchema>;
 
-/** One of the customer's 2 files, by its name in the repository. */
-export function readCustomerFile(name: string): unknown {
+/** The text of one of the customer's 2 files, by its name in content/customers. */
+export function readCustomerFile(name: string): string {
   const file = path.join(process.cwd(), "content", "customers", name);
-  let contents: string;
   try {
-    contents = readFileSync(file, "utf8");
+    return readFileSync(file, "utf8");
   } catch (cause) {
     throw new Error(
       `CUSTOMER is "${config.customer}", and content/customers/${name} can't be read.`,
       { cause },
     );
   }
+}
+
+function parseJson(text: string, file: string): unknown {
   try {
-    return JSON.parse(contents);
+    return JSON.parse(text);
   } catch (cause) {
-    throw new Error(`content/customers/${name} isn't JSON.`, { cause });
+    throw new Error(`${file} isn't JSON.`, { cause });
   }
 }
 
@@ -155,10 +157,11 @@ export function readCustomerFile(name: string): unknown {
 export const parseCustomer = (contents: unknown, file: string): Customer =>
   checkFile(customerSchema, contents, file);
 
-const file = `${config.customer}.json`;
+const name = `${config.customer}.json`;
+const file = `content/customers/${name}`;
 export const customer = parseCustomer(
-  readCustomerFile(file),
-  `content/customers/${file}`,
+  parseJson(readCustomerFile(name), file),
+  file,
 );
 
 /** The settings this deployment runs on: src/lib/settings.ts has the order. */

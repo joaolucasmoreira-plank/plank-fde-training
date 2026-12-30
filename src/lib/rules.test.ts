@@ -2,9 +2,6 @@ import { readFile } from "node:fs/promises";
 
 import { describe, expect, it } from "vitest";
 
-import ownFile from "../../content/customers/fieldstone-supply.rules.json";
-import file from "../../content/rules.json";
-
 import {
   cleanContact,
   parseRules,
@@ -14,71 +11,95 @@ import {
   teamOf,
 } from "./rules";
 
-const [phone, company, label] = file;
-const [finance, , , invoice] = ownFile;
-const name = "content/rules.json";
+const name = "content/rules.rules";
+const reason = "Over 5,000, so the finance lead should check it.";
 
 describe("parseRules", () => {
   it("runs the product's rules, then the customer's", () => {
-    expect(rules).toEqual([...file, ...ownFile]);
+    expect(rules.map(({ id }) => id)).toEqual([
+      "phone-format",
+      "company-from-email",
+      "team-from-label",
+      "team-finance",
+      "team-support",
+      "team-operations",
+      "large-invoice",
+    ]);
   });
 
-  it("names no team or role in the product's rules", () => {
-    for (const rule of file) {
+  it("names no team or role in the product's rules", async () => {
+    for (const rule of parseRules(await readFile(name, "utf8"), name)) {
       expect(rule).not.toHaveProperty("to");
       expect(rule).not.toHaveProperty("reviewer");
     }
   });
 
   it("refuses a customer's rule with the id of a product's", () => {
-    const own = "content/customers/x.rules.json";
-    expect(() =>
-      parseRules([{ ...finance, id: phone.id }], own, parseRules(file, name)),
-    ).toThrow(`${own} is wrong. 0.id: The rule "phone-format" is named twice.`);
+    const own = "content/customers/x.rules";
+    const label = "rule team-from-label on ticket team do take-label";
+    expect(() => parseRules(label, own, parseRules(label, name))).toThrow(
+      `${own} is wrong. Line 1, column 1: The rule "team-from-label" is named twice.`,
+    );
   });
 
   it.each([
     [
       "a repeated id",
-      [phone, { ...label, id: "phone-format" }],
-      '1.id: The rule "phone-format" is named twice',
+      "rule a on contact phone do format-phone\n\n  rule a on ticket team do take-label",
+      'Line 3, column 3: The rule "a" is named twice',
     ],
     [
       "a team that isn't in the customer's file",
-      [{ ...finance, to: "legal" }],
-      '0.to: There is no team "legal"',
-    ],
-    [
-      "an unknown field",
-      [{ ...phone, field: "fax" }],
-      '0.field: Invalid input: expected "phone"',
-    ],
-    [
-      "an unknown condition",
-      [{ ...invoice, when: { under: 5000 } }],
-      '0.when: Unrecognized key: "under"',
-    ],
-    [
-      "an unknown action",
-      [{ ...phone, do: "delete" }],
-      "0.do: There is no such action",
-    ],
-    [
-      "a word that could never match",
-      [{ ...finance, when: { titleHas: ["Credit note"] } }],
-      "0.when.titleHas.0: Use one lowercase word",
+      '# Legal\nrule a\n  on ticket team\n  when title has "contract"\n  do set legal',
+      'Line 2, column 1: There is no team "legal"',
     ],
     [
       "a reviewer that isn't a role in the customer's file",
-      [{ ...invoice, reviewer: "ceo" }],
-      '0.reviewer: There is no role "ceo"',
+      'rule a on invoice total when over 1 do review by ceo because "Big."',
+      'Line 1, column 1: There is no role "ceo"',
     ],
-    ["no list", {}, "the file: "],
-  ])("refuses %s", (_, contents, problem) => {
-    expect(() => parseRules(contents, name)).toThrow(
-      "content/rules.json is wrong.",
+    [
+      "a word that could never match",
+      'rule a on ticket team when title has "Credit note" do set finance',
+      'Line 1, column 1: "Credit note" isn\'t one lowercase word',
+    ],
+    [
+      "a domain that isn't one",
+      'rule a on contact company do name-from-email except "Gmail.com"',
+      'Line 1, column 1: "Gmail.com" isn\'t a domain in lowercase',
+    ],
+    [
+      "an empty reason",
+      'rule a on invoice total when over 1 do review because " "',
+      "Line 1, column 1: The reason is empty",
+    ],
+    [
+      "a typo",
+      "rule a\n  on contact phone\n  do format-fone",
+      'Line 3, column 6: expected "format-phone"',
+    ],
+  ])("refuses %s", (_, text, problem) => {
+    expect(() => parseRules(text, name)).toThrow(
+      `${name} is wrong. ${problem}.`,
     );
-    expect(() => parseRules(contents, name)).toThrow(problem);
+  });
+
+  it("names a repeated id even when the first rule with it is wrong", () => {
+    const text = `rule a on ticket team when title has "x" do set legal
+      rule a on ticket team do take-label`;
+    expect(() => parseRules(text, name)).toThrow(
+      'Line 1, column 1: There is no team "legal"; Line 2, column 7: The rule "a" is named twice.',
+    );
+  });
+
+  it("names every wrong value at once", () => {
+    const set = (id: string, team: string) =>
+      `rule ${id} on ticket team when title has "x" do set ${team}\n`;
+    expect(() =>
+      parseRules(set("a", "legal") + set("b", "sales"), name),
+    ).toThrow(
+      'Line 1, column 1: There is no team "legal"; Line 2, column 1: There is no team "sales".',
+    );
   });
 });
 
@@ -96,7 +117,7 @@ describe("cleanContact", () => {
     expect(cleanContact({ ...nobody, phone: before })).toEqual({
       company: null,
       phone: after,
-      changes: [{ rule: phone.id, field: "phone", before, after }],
+      changes: [{ rule: "phone-format", field: "phone", before, after }],
     });
   });
 
@@ -134,7 +155,14 @@ describe("cleanContact", () => {
     expect(clean.company).toBe(name);
     expect(clean.changes).toEqual(
       name
-        ? [{ rule: company.id, field: "company", before: null, after: name }]
+        ? [
+            {
+              rule: "company-from-email",
+              field: "company",
+              before: null,
+              after: name,
+            },
+          ]
         : [],
     );
   });
@@ -192,19 +220,16 @@ describe("reviewReasons", () => {
     reviewReasons({ kind, data: { total, currency: "BRL" } });
 
   it("flags an invoice over 5,000, in any currency, with the reason", () => {
-    expect(of(5000.01)).toEqual({ total: invoice.reason });
+    expect(of(5000.01)).toEqual({ total: reason });
     expect(of(5000)).toEqual({});
     expect(of(null)).toEqual({});
     expect(of(9000, "letter")).toEqual({});
   });
 
   it("takes the reason and the reviewer from the first rule that fits", () => {
-    const { reviewer, ...anyone } = invoice;
     const two = parseRules(
-      [
-        { ...anyone, id: "huge", when: { over: 10_000 }, reason: "Huge." },
-        invoice,
-      ],
+      `rule huge on invoice total when over 10000 do review because "Huge."
+       rule large on invoice total when over 5000 do review by finance-lead because "${reason}"`,
       name,
     );
     const huge = { kind: "invoice", data: { total: 12_000 } };
@@ -212,8 +237,8 @@ describe("reviewReasons", () => {
 
     expect(reviewReasons(huge, two)).toEqual({ total: "Huge." });
     expect(reviewerRole(huge, two)).toBeUndefined();
-    expect(reviewReasons(large, two)).toEqual({ total: invoice.reason });
-    expect(reviewerRole(large, two)).toBe(reviewer);
+    expect(reviewReasons(large, two)).toEqual({ total: reason });
+    expect(reviewerRole(large, two)).toBe("finance-lead");
   });
 });
 

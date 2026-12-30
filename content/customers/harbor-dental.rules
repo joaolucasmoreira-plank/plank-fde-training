@@ -1,0 +1,15 @@
+# Harbor Dental's rules, which run after content/rules.rules.
+# The first team rule that fits wins. docs/config.md has the language.
+
+rule team-billing
+  on ticket team
+  when title has
+    "invoice", "invoices", "refund", "refunds", "payment", "payments",
+    "billing", "insurance", "claim", "claims"
+  do set billing
+
+rule large-invoice
+  on invoice total
+  when over 1000
+  do review by billing-lead
+    because "Over 1,000, so the billing lead should check it."
