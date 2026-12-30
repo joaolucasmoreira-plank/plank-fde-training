@@ -84,6 +84,14 @@ describe("parseRules", () => {
     );
   });
 
+  it("names a repeated id even when the first rule with it is wrong", () => {
+    const text = `rule a on ticket team when title has "x" do set legal
+      rule a on ticket team do take-label`;
+    expect(() => parseRules(text, name)).toThrow(
+      'Line 1, column 1: There is no team "legal"; Line 2, column 7: The rule "a" is named twice.',
+    );
+  });
+
   it("names every wrong value at once", () => {
     const set = (id: string, team: string) =>
       `rule ${id} on ticket team when title has "x" do set ${team}\n`;

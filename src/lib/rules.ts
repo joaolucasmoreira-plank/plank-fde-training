@@ -106,6 +106,10 @@ export function parseRules(
   const rules: Rule[] = [];
   const problems: string[] = [];
   for (const { rule, place } of readRules(text, file)) {
+    // The language gives every rule an id, whatever else is wrong with it.
+    const { id } = rule;
+    if (ids.has(id)) problems.push(`${place}: The rule "${id}" is named twice`);
+    ids.add(id);
     const parsed = Rule.safeParse(rule);
     if (!parsed.success) {
       problems.push(
@@ -113,9 +117,6 @@ export function parseRules(
       );
       continue;
     }
-    const { id } = parsed.data;
-    if (ids.has(id)) problems.push(`${place}: The rule "${id}" is named twice`);
-    ids.add(id);
     rules.push(parsed.data);
   }
   if (problems.length > 0) {

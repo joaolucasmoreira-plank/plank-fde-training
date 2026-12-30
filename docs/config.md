@@ -67,7 +67,7 @@ In BNF: `::=` defines a name, `|` separates choices, and what is in double quote
 <name>     ::= <letters> | <letters> "-" <name>
 <letters>  ::= <letter> | <letter> <letters>
 <letter>   ::= "a" | "b" | ... | "z"
-<number>   ::= <digits> | <digits> "." <digits>
+<number>   ::= <digits> | <digits> "." <digit> | <digits> "." <digit> <digit>
 <digits>   ::= <digit> | <digit> <digits>
 <digit>    ::= "0" | "1" | ... | "9"
 <text>     ::= '"' <chars> '"'
@@ -80,6 +80,7 @@ What BNF can't say:
 - **Spaces:** they separate words, and so do line breaks and comments, as many as you like. There are none inside a name or a number.
 - **Comments:** `#` starts one, outside quotes, and it ends with the line. Printing rules drops them.
 - **Keywords:** the words in double quotes above can't be names. A longer name can contain one, such as `team-from-label`. So a team or a role called `review` can't be named in a rule.
+- **Numbers:** a limit is an amount of money, so it has 2 decimals at most, and no thousands separator.
 - **Quoted text:** `\"` is a quote and `\\` a backslash. Any other backslash stays as written, so `"\d"` is `\d`. The text can't go past the end of its line, or have a quote without a backslash.
 - **An empty file** means no rules.
 

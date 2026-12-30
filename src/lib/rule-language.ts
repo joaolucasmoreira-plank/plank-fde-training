@@ -26,7 +26,7 @@ const productions = String.raw`
   Texts = NonemptyListOf<text, ",">
 
   name (a name) = ~keyword letter+ ("-" letter+)*
-  number (a number) = digit+ ("." digit+)? wordEnd
+  number (a number) = digit+ ("." digit digit?)? wordEnd
   text (a quoted text) = "\"" char* "\""
   char
     = "\\" ("\"" | "\\") -- escape
@@ -105,7 +105,7 @@ const semantics = grammar.createSemantics().addOperation<unknown>("value", {
 });
 
 /** A rule as written, not yet checked, and where it starts. */
-type Written = { rule: unknown; place: string };
+type Written = { rule: { id: string }; place: string };
 
 /** The rules in a file's text, in order. Throws at the first typo, with its line and column. */
 export function readRules(text: string, file: string): Written[] {
@@ -146,7 +146,6 @@ function bodyOf(rule: Rule): string[] {
       // Every digit, since the language has no 1e+21.
       const over = rule.when.over.toLocaleString("en", {
         useGrouping: false,
-        maximumFractionDigits: 20,
       });
       return [
         `when over ${over}`,

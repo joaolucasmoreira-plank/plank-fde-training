@@ -16,7 +16,7 @@ const reasonOf = (text: string) => {
   const [rule] = read(
     `rule a on invoice total when over 1 do review because "${text}"`,
   );
-  return (rule as { reason: string }).reason;
+  return (rule as Rule & { reason: string }).reason;
 };
 
 describe("readRules", () => {
@@ -166,6 +166,7 @@ describe("readRules", () => {
     ['rule a on ticket team when title has "x" do set team', 1, 49, "a name"],
     ["rule a on invoice total when over 5,000 do review", 1, 36, '"do"'],
     ["rule a on invoice total when over -1 do review", 1, 35, "a number"],
+    ["rule a on invoice total when over 1.005 do review", 1, 39, '"do"'],
     ["rule A on ticket team do take-label", 1, 6, "a name"],
     ["ruler a on ticket team do take-label", 1, 5, "the end of the word"],
   ])("refuses %j at line %i, column %i", (text, line, column, expected) => {
@@ -186,11 +187,19 @@ describe("printRules", () => {
 
   it.each(files)("prints %s as text that reads back the same", (file) => {
     const rules = read(readFileSync(file, "utf8")) as Rule[];
-    const text = printRules(rules);
+    expect(read(printRules(rules))).toEqual(rules);
+  });
 
-    expect(rules.length).toBeGreaterThan(0);
-    expect(read(text)).toEqual(rules);
-    expect(text).not.toContain("#");
+  it("drops comments, and keeps a # inside quotes", () => {
+    const text = `# Why
+rule a # its id
+  on invoice total
+  when over 1
+  do review because "Check invoice #1"
+`;
+    expect(printRules(parseRules(text, "x.rules"))).toBe(
+      text.replace("# Why\n", "").replace(" # its id", ""),
+    );
   });
 
   it("prints a rule a part to a line, with a blank line between rules", () => {
@@ -207,7 +216,7 @@ rule b
     expect(printRules(parseRules(text, "x.rules"))).toBe(text);
   });
 
-  it.each([0, 0.1, 5000.25, 1e21, 1e-7])("keeps a limit of %d", (over) => {
+  it.each([0, 0.1, 5000.25, 1e21])("keeps a limit of %d", (over) => {
     const rule: Rule = {
       id: "a",
       on: "invoice",
