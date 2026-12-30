@@ -162,6 +162,7 @@ describe("inputSchema", () => {
       "code: Keep the code to 3 characters or fewer.",
     ],
     [{ name: "A\0" }, "name: Remove the null character."],
+    [{ name: "A\ud83d" }, "name: Remove the broken character."],
     [{ name: "A", email: "ana@" }, "email: Enter a valid email address."],
     [{ name: "A", phone: "" }, "phone: Enter the VAT phone."],
     [{ name: "A", phone: "123456" }, "phone: Enter a valid phone number."],

@@ -51,7 +51,8 @@ beforeEach(async () => {
 
 const submit = (fields: Record<string, string>, plural = "suppliers") => {
   const form = new FormData();
-  for (const [name, value] of Object.entries(fields)) form.set(name, value);
+  for (const [name, value] of Object.entries(fields))
+    form.set(`field-${name}`, value);
   return submitRecord(plural, {}, form);
 };
 const page = async (entity: Entity = suppliersEntity) =>
@@ -69,9 +70,11 @@ describe("an entity's page", () => {
     expect(markup).toMatch(
       /<input[^>]*type="tel"[^>]*id="field-phone"|<input[^>]*id="field-phone"[^>]*type="tel"/,
     );
-    expect(markup).toMatch(/name="paymentTerms" value="Net 30"/);
+    expect(markup).toMatch(/name="field-paymentTerms" value="Net 30"/);
     expect(markup).toMatch(/sm:col-span-2"><label[^>]*for="field-notes">Notes/);
     expect(markup.match(/sm:col-span-2/g)).toHaveLength(1);
+    // A bare name, such as reset, could hide one of the form's own methods.
+    expect(markup).not.toMatch(/ name="(?!field-)/);
     expect(markup).toContain(">Add supplier</button>");
     expect(markup).toContain("No suppliers yet.");
   });
@@ -223,7 +226,7 @@ describe("EntityForm", () => {
       /<p id="field-name-error" role="alert"[^>]*>Enter the name\./,
     );
     expect(markup).toMatch(/aria-describedby="field-name-error"/);
-    expect(markup).toMatch(/name="size" value="L"/);
+    expect(markup).toMatch(/name="field-size" value="L"/);
   });
 
   it("starts again once a record is added, and keeps what was typed on an error", async () => {
@@ -234,7 +237,7 @@ describe("EntityForm", () => {
       root.render(await EntityRecords({ entity: suppliersEntity })),
     );
     const input = (name: string) =>
-      container.querySelector<HTMLInputElement>(`[name="${name}"]`)!;
+      container.querySelector<HTMLInputElement>(`[name="field-${name}"]`)!;
     const send = () =>
       act(async () => {
         // happy-dom's requestSubmit() names the form itself as the submitter.

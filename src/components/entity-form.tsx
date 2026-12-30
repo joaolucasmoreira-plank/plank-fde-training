@@ -22,7 +22,7 @@ export type FormField = Field & { maxLength: number };
 const notSet = "Not set";
 
 function Choice({
-  field: { name, options, default: fallback, required },
+  field: { options, default: fallback, required },
   value,
   trigger,
 }: {
@@ -38,7 +38,7 @@ function Choice({
     // Keyed so a submitted value remounts the select with it as the default.
     <Select
       key={chosen}
-      name={name}
+      name={trigger.id}
       defaultValue={chosen}
       items={{
         "": required ? "Choose…" : notSet,
@@ -86,7 +86,9 @@ export function EntityForm({
         {fields.map((field) => {
           const { name, label, type, required, maxLength } = field;
           const error = errors[name];
-          // Prefixed, so no field takes the id of something else on the page.
+          // Prefixed, as `submitRecord` reads it, so no field takes the id of
+          // something else on the page or hides one of the form's own methods,
+          // such as reset().
           const id = `field-${name}`;
           const wiring = {
             id,
@@ -95,7 +97,7 @@ export function EntityForm({
           };
           const input = {
             ...wiring,
-            name,
+            name: id,
             defaultValue: values[name],
             maxLength,
             required,

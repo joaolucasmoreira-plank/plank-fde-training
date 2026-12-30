@@ -2,10 +2,19 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { AdminNav } from "@/components/admin-nav";
-import { entityLinks } from "@/lib/entity-links";
 
 const usePathname = vi.hoisted(() => vi.fn(() => "/admin/overview"));
 vi.mock("next/navigation", () => ({ usePathname }));
+// Made up, so a change to a real entity breaks no test.
+vi.mock("@/lib/entity-links", () => ({
+  entityLinks: {
+    admin: [
+      { href: "/admin/badges", label: "Badges" },
+      { href: "/admin/suppliers", label: "Suppliers" },
+    ],
+    user: [],
+  },
+}));
 
 beforeEach(() => usePathname.mockReturnValue("/admin/overview"));
 
@@ -40,12 +49,11 @@ describe("AdminNav", () => {
     const hrefs = [
       ...renderToStaticMarkup(<AdminNav />).matchAll(/href="([^"]+)"/g),
     ].map(([, href]) => href);
-    const entities = entityLinks.admin.map(({ href }) => href);
 
-    expect(entities).toContain("/admin/vendors");
-    expect(hrefs.slice(-entities.length - 1)).toEqual([
+    expect(hrefs.slice(-3)).toEqual([
       "/admin/assistant",
-      ...entities,
+      "/admin/badges",
+      "/admin/suppliers",
     ]);
   });
 

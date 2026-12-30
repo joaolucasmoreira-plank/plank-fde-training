@@ -40,7 +40,7 @@ export async function submitRecord(
   // A field left empty isn't sent, so its default applies.
   const values: Record<string, string> = {};
   for (const { name } of entity.fields) {
-    const value = formData.get(name);
+    const value = formData.get(`field-${name}`);
     if (typeof value !== "string" || !value.trim()) continue;
     // Browsers send a line break as 2 characters; maxLength counts it as one.
     values[name] = value.replace(/\r\n/g, "\n");

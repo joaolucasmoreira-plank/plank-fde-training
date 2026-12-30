@@ -175,7 +175,9 @@ function valueSchema(field: Field) {
       `Keep the ${name} to ${max.toLocaleString("en-US")} characters or fewer.`,
     )
     // Postgres can't store it.
-    .refine((value) => !value.includes("\0"), "Remove the null character.");
+    .refine((value) => !value.includes("\0"), "Remove the null character.")
+    // Half of an emoji's code, which would be saved as another character.
+    .refine((value) => value.isWellFormed(), "Remove the broken character.");
   switch (field.type) {
     case "text":
       return text;
