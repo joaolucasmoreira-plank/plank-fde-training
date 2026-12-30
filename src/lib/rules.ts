@@ -1,17 +1,19 @@
 // The rules that clean contacts and tickets as they're saved, and flag
-// invoices, with no model: the product's in content/rules.json, which name no
-// team or role, then the customer's, beside its file in content/customers. A
-// wrong file throws as this module loads, which fails the build and every
-// program that reads it. Rules run in that order. src/lib/db.ts reaches this
-// file, so it can't import that one, and everything goes by relative path.
+// invoices, with no model: the product's in content/rules.rules, which name no
+// team or role, then the customer's, beside its file in content/customers.
+// src/lib/rule-language.ts reads their language. A wrong file throws as this
+// module loads, which fails the build and every program that reads it. Rules
+// run in that order. src/lib/db.ts reaches this file, so it can't import that
+// one, and everything goes by relative path.
+
+import { readFileSync } from "node:fs";
+import path from "node:path";
 
 import { z } from "zod";
 
-import file from "../../content/rules.json" with { type: "json" };
-
-import { checkFile } from "./check-file.ts";
 import { config } from "./config.ts";
 import { customer, readCustomerFile } from "./customer.ts";
+import { readRules } from "./rule-language.ts";
 
 const id = z
   .string()
@@ -34,7 +36,11 @@ const Rule = z.discriminatedUnion(
       field: z.literal("company"),
       do: z.literal("name-from-email"),
       /** Domains anyone can get an address at, which name no company. */
-      except: z.array(z.string().regex(/^[a-z0-9.-]+$/, "Use a domain")),
+      except: z.array(
+        z.string().regex(/^[a-z0-9.-]+$/, {
+          error: ({ input }) => `"${input}" isn't a domain in lowercase`,
+        }),
+      ),
     }),
     /** Takes the team from a label that is a team's name. */
     z.strictObject({
@@ -51,7 +57,9 @@ const Rule = z.discriminatedUnion(
       when: z.strictObject({
         titleHas: z
           .array(
-            z.string().regex(/^[\p{Ll}\p{N}]+$/u, "Use one lowercase word"),
+            z.string().regex(/^[\p{Ll}\p{N}]+$/u, {
+              error: ({ input }) => `"${input}" isn't one lowercase word`,
+            }),
           )
           .min(1),
       }),
@@ -76,38 +84,51 @@ const Rule = z.discriminatedUnion(
         )
         .optional(),
       /** Why, as a sentence the reviewer reads. */
-      reason: z.string().trim().min(1),
+      reason: z.string().trim().min(1, "The reason is empty"),
     }),
   ],
   { error: "There is no such action" },
 );
 
-/** Rules after `earlier` ones, whose ids they can't take. */
-const RulesAfter = (earlier: readonly z.infer<typeof Rule>[]) =>
-  z.array(Rule).superRefine((rules, context) => {
-    const seen = new Set(earlier.map((rule) => rule.id));
-    rules.forEach(({ id }, index) => {
-      if (seen.has(id)) {
-        context.addIssue({
-          code: "custom",
-          path: [index, "id"],
-          message: `The rule "${id}" is named twice`,
-        });
-      }
-      seen.add(id);
-    });
-  });
-type Rules = z.infer<typeof Rule>[];
+export type Rule = z.infer<typeof Rule>;
 
-/** A file's contents as rules, to run after `earlier`. Throws with every problem and where it is. */
-export const parseRules = (
-  contents: unknown,
+/**
+ * A file's text as rules, to run after `earlier` ones, whose ids they can't
+ * take. Throws at the first typo, or with every wrong name and value, and
+ * where it is.
+ */
+export function parseRules(
+  text: string,
   file: string,
-  earlier: Rules = [],
-): Rules => checkFile(RulesAfter(earlier), contents, file);
+  earlier: readonly Rule[] = [],
+): Rule[] {
+  const ids = new Set(earlier.map((rule) => rule.id));
+  const rules: Rule[] = [];
+  const problems: string[] = [];
+  for (const { rule, place } of readRules(text, file)) {
+    const parsed = Rule.safeParse(rule);
+    if (!parsed.success) {
+      problems.push(
+        ...parsed.error.issues.map(({ message }) => `${place}: ${message}`),
+      );
+      continue;
+    }
+    const { id } = parsed.data;
+    if (ids.has(id)) problems.push(`${place}: The rule "${id}" is named twice`);
+    ids.add(id);
+    rules.push(parsed.data);
+  }
+  if (problems.length > 0) {
+    throw new Error(`${file} is wrong. ${problems.join("; ")}.`);
+  }
+  return rules;
+}
 
-const product = parseRules(file, "content/rules.json");
-const own = `${config.customer}.rules.json`;
+const product = parseRules(
+  readFileSync(path.join(process.cwd(), "content", "rules.rules"), "utf8"),
+  "content/rules.rules",
+);
+const own = `${config.customer}.rules`;
 export const rules = [
   ...product,
   ...parseRules(readCustomerFile(own), `content/customers/${own}`, product),
@@ -231,7 +252,7 @@ export function teamOf({
 type Document = { kind: string | null; data: Record<string, unknown> | null };
 
 /** The first rule that wants a person to check a document, which decides both why and who. */
-function reviewRule({ kind, data }: Document, from: Rules) {
+function reviewRule({ kind, data }: Document, from: readonly Rule[]) {
   for (const rule of from) {
     if (rule.on !== kind || rule.do !== "review") continue;
     const value = data?.[rule.field];
@@ -242,7 +263,7 @@ function reviewRule({ kind, data }: Document, from: Rules) {
 /** Why the rules want a person to check a document, by field. Empty for most. */
 export function reviewReasons(
   document: Document,
-  from = rules,
+  from: readonly Rule[] = rules,
 ): Record<string, string> {
   const rule = reviewRule(document, from);
   return rule ? { [rule.field]: rule.reason } : {};
@@ -251,7 +272,7 @@ export function reviewReasons(
 /** The role whose holders review a document, if the rule that flags it names one. */
 export const reviewerRole = (
   document: Document,
-  from = rules,
+  from: readonly Rule[] = rules,
 ): string | undefined => reviewRule(document, from)?.reviewer;
 
 /** The fields to check: those the model was unsure of, and those the rules flag. */

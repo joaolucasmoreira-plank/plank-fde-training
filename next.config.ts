@@ -28,8 +28,8 @@ const nextConfig: NextConfig = {
   // tools (src/lib/knowledge-tools.ts) and the /knowledge pages read the
   // whole knowledge base.
   outputFileTracingIncludes: {
-    // src/lib/customer.ts and src/lib/rules.ts read the customer's files.
-    "/*": ["./content/customers/*.json"],
+    // src/lib/customer.ts and src/lib/rules.ts read these.
+    "/*": ["./content/customers/*", "./content/rules.rules"],
     "/policies": ["./content/knowledge/policies/*.md"],
     "/policies/*": ["./content/knowledge/policies/*.md"],
     "/api/chat": ["./content/knowledge/**/*.md"],

@@ -16,7 +16,7 @@ flowchart LR
 
   subgraph App["WorkBot app: Next.js on Vercel"]
     Routes["Pages, Server Actions<br/>and route handlers"]
-    Config["Configuration<br/>defaults.json, content/customers,<br/>rules.json, prompt versions,<br/>content/knowledge"]
+    Config["Configuration<br/>defaults.json, content/customers,<br/>rules.rules, prompt versions,<br/>content/knowledge"]
     Lib["src/lib<br/>agents, tools, extraction,<br/>queries, tracing"]
     Steps["/api/inngest<br/>workflow steps"]
   end
@@ -170,7 +170,7 @@ A setting is decided in this order, and the last one that names it wins:
 **To add a customer:**
 
 1. Copy `content/customers/harbor-dental.json` to `content/customers/<id>.json` and change what it says. `settings` can be left out.
-2. Write its rules in `content/customers/<id>.rules.json`, or `[]` for none.
+2. Write its rules in `content/customers/<id>.rules`, in [their language](config.md), or leave the file empty for none.
 3. Give it a database of its own, and its own sign-in lists. A database keeps the chat's prompt and the list of teams, and nothing stops a build from opening another customer's.
 4. Build it with `CUSTOMER=<id>`. To try one on this machine, on an empty database that goes away when it stops:
 
@@ -245,7 +245,7 @@ What each principle of Day 26 costs WorkBot, counted on 2026-12-24 at commit `5a
 
 ### The counts
 
-**A new customer: 2 new files and no code**, `content/customers/<id>.json` and `<id>.rules.json`, since WB-191. `src/lib/customer.ts` and `src/lib/rules.ts` check them. It was 16 files of code until WB-170.
+**A new customer: 2 new files and no code**, `content/customers/<id>.json` and `<id>.rules`, since WB-191. `src/lib/customer.ts` and `src/lib/rules.ts` check them. It was 16 files of code until WB-170.
 
 - **4 more when its documents need other folders or owners:** `src/lib/knowledge-layout.ts`, `src/lib/policies.ts`, `src/lib/policy-slugs.ts` and `src/app/knowledge/page.tsx` describe the knowledge base's sections and owners.
 - **By hand on a database that already has a chat prompt:** a new version at `/admin/prompts`, since the chat reads its prompt from there.
@@ -411,7 +411,7 @@ flowchart TB
         GitHubMcp["github.ts: withGitHub<br/>mcp.ts: connect · withConnection"]
         Tickets["tickets.ts: syncTickets · reconcile · receiveIssue<br/>ticketOf · saveTickets · listTickets · findTickets"]
         Contacts["contacts.ts: findContacts · listContacts<br/>document-contacts.ts: contactOf"]
-        Rules["rules.ts: cleanContact · teamOf · reviewReasons · reviewerRole<br/>content/rules.json · customers/*.rules.json"]
+        Rules["rules.ts: cleanContact · teamOf · reviewReasons · reviewerRole<br/>rule-language.ts: readRules · printRules<br/>content/rules.rules · customers/*.rules"]
         Roles["roles.ts: heldRoles · reviewersOf<br/>role-actions.ts: changeRole"]
         TicketTools["ticket-tools.ts: find_ticket · find_contact<br/>file_ticket · comment_on_ticket · filings.ts: writeOnce"]
       end

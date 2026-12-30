@@ -6,6 +6,16 @@ What each finished ticket added to WorkBot, in plain words, for someone new to t
 
 **Move the customer into configuration (a name tag and a seating chart).** WorkBot now reads who it works for from one file, `content/customers/fieldstone-supply.json`: the company's name, its 6 teams, what each team takes care of, and who gets each kind of document. Before, those facts were scattered over 16 files of code, and most mistakes went unnoticed. Now, if the file sends letters to a team that doesn't exist, WorkBot refuses to start and says exactly what's wrong. To add a team, you write it in that file and publish WorkBot again, and people can then send it requests. Two things are still done by hand: the chat on the live site keeps its old instructions until an admin adds the new ones at `/admin/prompts`, the page that holds them, and a customer whose documents are sorted into different folders needs a few code changes too.
 
+**Serve a second customer from its own file (the same house, with another family's name on the door).** WorkBot can now be set up for another company by adding 2 files, with no change to the code. We tried it with a made-up dental practice, Harbor Dental. Its assistant is called DeskBot, and it has 2 teams, Front desk and Billing.
+
+When a setting is written in more than one place, WorkBot reads them in this order, and the later one wins:
+
+1. **The product's defaults:** which AI models do each job, and how long a web page is kept.
+2. **The customer's own file:** only what that customer wants different. Harbor Dental's chat never uses Google's model, for example.
+3. **The live site's own setting:** it can put one model first for a job, and the others stay as backups.
+
+A mistake in these files stops WorkBot from being built, and the message says which file is wrong and why. Each copy of WorkBot serves one customer, chosen when it's built, and each customer needs its own database. Harbor Dental runs only on our own computers, and it still answers from the same sample documents as the first customer.
+
 ## Requests
 
 **Test the research analyst against one agent (a cooking contest).** When you press Investigate on a request, WorkBot reads the company's documents, and any web page the request links to, then writes a report. A lead AI on an expensive model used to do this with up to 2 helpers on a cheap one. We gave the same 17 questions to that team, to one expensive AI alone and to one cheap AI alone, and a judge scored the answers. The scores were too close to call, so the cheapest won, by a rule written before the contest: one cheap AI now does the whole job, for about a tenth of a cent a question instead of a whole cent, in about 7 seconds instead of 17. Each company document a report cites is now a link you can click. The contest had only short questions about documents, so we don't know yet how the three compare on harder ones or on reading the web.
@@ -51,7 +61,7 @@ Each ticket gets a short name, such as `REQ-88`, written in its last line. Ask a
 
 Admins can see it at `/admin/tickets`: how many tickets and contacts there are, how late changes usually arrive, and what the last day's counts found. Two buttons, Sync now and Reconcile now, run the round and the count right away. The table now lists WorkBot's own requests next to GitHub's tickets, but only the requests show a team for now.
 
-**Clean tickets, contacts and invoices with rules (a mail room with a checklist).** Before anything is put away, WorkBot now tidies it by following 7 written rules, with no AI and no guessing by mood: the same thing always gets the same answer. The rules live in 2 files, `content/rules.json` for every customer and one more for each customer's own, and each change is noted with the rule that made it and what was there before.
+**Clean tickets, contacts and invoices with rules (a mail room with a checklist).** Before anything is put away, WorkBot now tidies it by following 7 written rules, with no AI and no guessing by mood: the same thing always gets the same answer. The rules live in 2 files, `content/rules.rules` for every customer and one more for each customer's own, and each change is noted with the rule that made it and what was there before.
 
 - **Phones** are written one way, so `(209) 555-0147` becomes `+12095550147`. You can search for a number however you type it. If WorkBot can't tell which country a number is from, it leaves it alone.
 - **Companies** are filled in from the email address when a contact has none: someone at `brightline-retail.example` is from Brightline Retail. The page says "(a guess)" beside it, and a later document that names the company replaces it.

@@ -1,0 +1,29 @@
+# Fieldstone Supply's rules, which run after content/rules.rules.
+# The first team rule that fits wins. docs/config.md has the language.
+
+rule team-finance
+  on ticket team
+  when title has
+    "invoice", "invoices", "refund", "refunds", "payment", "payments",
+    "billing", "receipt", "receipts", "expense", "expenses", "charged"
+  do set finance
+
+rule team-support
+  on ticket team
+  when title has
+    "customer", "customers", "client", "clients", "supplier", "suppliers",
+    "complaint", "complaints"
+  do set support
+
+rule team-operations
+  on ticket team
+  when title has
+    "printer", "printers", "scanner", "scanners", "label", "labels", "delivery",
+    "deliveries", "badge", "badges", "toner", "paper", "packing", "cleaning"
+  do set operations
+
+rule large-invoice
+  on invoice total
+  when over 5000
+  do review by finance-lead
+    because "Over 5,000, so the finance lead should check it."

@@ -100,11 +100,11 @@ describe("a broken file", () => {
   }
 
   it("refuses a customer without its rules, rather than run without them", async () => {
-    replace("harbor-dental.rules.json", () => {
+    replace("harbor-dental.rules", () => {
       throw new Error("ENOENT");
     });
     await expect(import("./rules")).rejects.toThrow(
-      "content/customers/harbor-dental.rules.json can't be read.",
+      "content/customers/harbor-dental.rules can't be read.",
     );
   });
 

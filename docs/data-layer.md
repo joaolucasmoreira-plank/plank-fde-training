@@ -69,7 +69,7 @@ Each change that reaches the copy is a row in `ticket_log`: which way it came, a
 
 ## The rules
 
-What has a right answer is decided by a rule, not a model. The first 3 are the product's, in [`content/rules.json`](../content/rules.json), and name no team or role. The rest are Fieldstone Supply's, in [`fieldstone-supply.rules.json`](../content/customers/fieldstone-supply.rules.json): each customer has its own file, whose rules run after the product's. [`src/lib/rules.ts`](../src/lib/rules.ts) checks both and applies them as a contact, a ticket or an invoice is saved.
+What has a right answer is decided by a rule, not a model. The first 3 are the product's, in [`content/rules.rules`](../content/rules.rules), and name no team or role. The rest are Fieldstone Supply's, in [`fieldstone-supply.rules`](../content/customers/fieldstone-supply.rules): each customer has its own file, whose rules run after the product's. [`src/lib/rules.ts`](../src/lib/rules.ts) checks both and applies them as a contact, a ticket or an invoice is saved.
 
 | Rule                 | What it does                                                                                                                                                                                                                              |
 | -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -90,12 +90,12 @@ What has a right answer is decided by a rule, not a model. The first 3 are the p
 
 **To add a rule, or change one:**
 
-1. Edit `content/rules.json` for every customer, or `content/customers/<id>.rules.json` for one, which is the only place that can name a team or a role. A rule has an `id`, what it's `on`, the `field`, an action in `do`, and a condition in `when` if the action takes one. Copy one that does the same thing.
+1. Edit `content/rules.rules` for every customer, or `content/customers/<id>.rules` for one, which is the only place that can name a team or a role. [The language's page](config.md) has an example of each kind of rule. Copy one that does the same thing, and say why it's there in a comment, after `#`.
 2. Put a team or review rule where it should be tried: the first that fits wins. With 2 limits on a total, put the higher one first.
-3. For one of the product's rules or Fieldstone Supply's, update the table above to match, in the same order. Then run `pnpm test src/lib/rules.test.ts`, which fails when they differ. A repeated id, a team that isn't in the customer's file, or an unknown field, condition, action or reviewer fails it, and the build.
+3. For one of the product's rules or Fieldstone Supply's, update the table above to match, in the same order. Then run `pnpm test src/lib/rules.test.ts`, which fails when they differ. A typo, a repeated id, or a team or role that isn't in the customer's file fails it, and the build, with the line and column.
 4. Merge. New rows follow the rule at once, and saved tickets and contacts within the hour, or with Sync now. An invoice already filed isn't flagged again.
 
-A new kind of action is code, in `src/lib/rules.ts`.
+A new kind of action is code, in `src/lib/rules.ts`, and grammar, in `src/lib/rule-language.ts` and [the language's page](config.md#the-grammar).
 
 ## The web pages we keep
 

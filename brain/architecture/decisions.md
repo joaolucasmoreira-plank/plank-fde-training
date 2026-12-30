@@ -1,6 +1,6 @@
 # Decisions
 
-What we decided while building WorkBot from Day 5 to Day 27, why, and what it would take to go back. Cite one by its number, such as D8.
+What we decided while building WorkBot from Day 5 to Day 29, why, and what it would take to go back. Cite one by its number, such as D8.
 
 - A number is never reused, and never changes.
 - A decision is never deleted. When one is reversed, it stays here with "Reversed by D<n>, Day <n>" under its heading, and the new decision gets the next number.
@@ -197,14 +197,14 @@ Reversed by D16, Day 24.
 ## D22. Rules clean what has a right answer
 
 - **Day:** 28
-- **Changed by:** [D26](#d26-a-customer-is-a-file-and-a-build): the rules that name a team or a role moved to a file per customer.
-- **Decision:** Phones, a contact's company, a GitHub ticket's team and the check on large invoices are decided by 7 rules in `content/rules.json`, as each row is saved. No model decides them. A row's `changes` keeps what each rule changed, with the value before it.
+- **Changed by:** [D26](#d26-a-customer-is-a-file-and-a-build): the rules that name a team or a role moved to a file per customer. [D27](#d27-the-rules-have-a-language-of-their-own): they are no longer JSON.
+- **Decision:** Phones, a contact's company, a GitHub ticket's team and the check on large invoices are decided by 7 rules in `content/rules.rules`, as each row is saved. No model decides them. A row's `changes` keeps what each rule changed, with the value before it.
 - **Why:** The same input must always give the same answer, for free, and a person must be able to see why. A prompt gives neither. The price: a rule knows only its words, so a title that says "bill" and not "invoice" gets no team.
 - **Where it stops:** A rule never guesses a phone's country, never reads a ticket's text, and never replaces a company a document gave or a request's team.
 - **How an edited rule reaches old rows:** The hourly sync applies the rules to every saved ticket and contact again, starting from the value before each change.
 - **Principles:** It fails none of [the 7](principles.md). For 6, configuration, a new customer now edits 2 files, not 1, since the rules name its teams.
 - **To reverse:** Easy: empty the file, and the next sync puts every contact's phone and company back and takes the teams away. Invoices already flagged stay flagged.
-- **Code:** [`content/rules.json`](../../content/rules.json), [`fieldstone-supply.rules.json`](../../content/customers/fieldstone-supply.rules.json), [`src/lib/rules.ts`](../../src/lib/rules.ts), [`src/lib/tickets.ts`](../../src/lib/tickets.ts), [`src/lib/document-contacts.ts`](../../src/lib/document-contacts.ts). [`docs/data-layer.md`](../../docs/data-layer.md#the-rules) says how to add one.
+- **Code:** [`content/rules.rules`](../../content/rules.rules), [`fieldstone-supply.rules`](../../content/customers/fieldstone-supply.rules), [`src/lib/rules.ts`](../../src/lib/rules.ts), [`src/lib/tickets.ts`](../../src/lib/tickets.ts), [`src/lib/document-contacts.ts`](../../src/lib/document-contacts.ts). [`docs/data-layer.md`](../../docs/data-layer.md#the-rules) says how to add one.
 
 ## D23. Web pages are kept per person, for a day
 
@@ -237,7 +237,7 @@ Reversed by D16, Day 24.
 - **Cost:** 930 lines of code, without tests, blank lines or comments, in the 5 modules below. No new service. [About 840 calls a month](../../docs/integrations.md#what-each-route-costs) to GitHub's server, and no model call.
 - **What we accept:** Nobody is told when a copy stops being refreshed, and contacts are never deleted. [The gaps](../../docs/data-layer.md#what-isnt-built) say what each waits for.
 - **Principles:** It fails none of [the 7](principles.md). It passes 2, with everything in Postgres, 6, with the rules and the repository in configuration, and 7, since Inngest already ran the jobs.
-- **To reverse:** Each part alone. Delete the webhook, and the pull carries on. Empty `content/rules.json` and the customer's rules, and the next sync undoes the rules on tickets and contacts. Invoices already flagged stay flagged. Unset the token and the webhook's secret, and nothing is refreshed. Reading GitHub live instead is medium: `find_ticket` and `/admin/tickets` would need its search, and requests a place of their own in both.
+- **To reverse:** Each part alone. Delete the webhook, and the pull carries on. Empty `content/rules.rules` and the customer's rules, and the next sync undoes the rules on tickets and contacts. Invoices already flagged stay flagged. Unset the token and the webhook's secret, and nothing is refreshed. Reading GitHub live instead is medium: `find_ticket` and `/admin/tickets` would need its search, and requests a place of their own in both.
 - **Code:** [`src/lib/tickets.ts`](../../src/lib/tickets.ts), [`src/lib/rules.ts`](../../src/lib/rules.ts), [`src/lib/page-cache.ts`](../../src/lib/page-cache.ts), [`src/lib/contacts.ts`](../../src/lib/contacts.ts), [`src/lib/document-contacts.ts`](../../src/lib/document-contacts.ts). [`docs/data-layer.md`](../../docs/data-layer.md) has the paths, the rules, the measurements and the gaps.
 
 ## D26. A customer is a file and a build
@@ -251,3 +251,15 @@ Reversed by D16, Day 24.
 - **Principles:** It fails none of [the 7](principles.md). It makes 6 true for the first time: a new customer needs no code.
 - **To reverse:** Easy. Put one customer's values back in one file and drop `CUSTOMER`. Serving several from one deployment stays hard, as [D19](#d19-what-varies-by-customer-lives-in-one-configuration-file) says.
 - **Code:** [`src/lib/settings.ts`](../../src/lib/settings.ts), [`src/lib/customer.ts`](../../src/lib/customer.ts), [`content/defaults.json`](../../content/defaults.json), [`content/customers/harbor-dental.json`](../../content/customers/harbor-dental.json), [`next.config.ts`](../../next.config.ts). [`docs/architecture.md`](../../docs/architecture.md#customers) says how to add a customer.
+
+## D27. The rules have a language of their own
+
+- **Day:** 29
+- **Decision:** The rules are written in a small language, in `.rules` files, instead of JSON. Its grammar is on [one page](../../docs/config.md). A parser turns the text into the same rules as before, and a printer turns rules back into text. The code that applies them didn't change.
+- **Why:** In JSON, a rule took several lines of brackets, nothing could say why it was there, and a mistake was reported by its place in a list. Now a rule reads as a sentence, has comments, and a mistake has a line and a column.
+- **Why only the rules:** A customer's company, teams and settings are plain values, which JSON holds well. A rule has a condition and an action.
+- **Why Ohm:** Its grammar reads almost like the BNF on the page, it has no dependencies of its own, and nothing is generated before the build. Peggy generates its parser, and Chevrotain's grammar is written as code. Both bring other packages.
+- **What we accept:** Editors don't color or check the files, and a new kind of action now changes the grammar too, in 2 places. A test fails when their keywords differ, not when their shapes do. A team or role named like one of the keywords can't be used in a rule.
+- **Principles:** It fails none of [the 7](principles.md). For 7, boring technology, it adds a package, since nothing we ran could read a language of our own.
+- **To reverse:** Easy: the parser already gives the rules in their old shape. Save them as JSON and check that with the same schema.
+- **Code:** [`src/lib/rule-language.ts`](../../src/lib/rule-language.ts), [`src/lib/rules.ts`](../../src/lib/rules.ts), [`content/rules.rules`](../../content/rules.rules), [`content/customers/harbor-dental.rules`](../../content/customers/harbor-dental.rules).
