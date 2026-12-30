@@ -102,7 +102,7 @@ const embedder: Embedder = {
     texts.map(() => new Array(EMBEDDING_DIMENSIONS).fill(0.1)),
 };
 
-beforeAll(() => indexKnowledge(embedder).then(() => undefined), 30_000);
+beforeAll(() => indexKnowledge(embedder).then(() => undefined));
 
 describe("compareRetrieval", () => {
   it("asks 10 questions and returns 10 pairs in order, with the tokens added up", async () => {

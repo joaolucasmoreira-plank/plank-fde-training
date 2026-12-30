@@ -16,7 +16,7 @@ import {
 } from "./investigate.ts";
 import { indexKnowledge } from "./knowledge.ts";
 
-beforeAll(() => indexKnowledge().then(() => undefined), 30_000);
+beforeAll(() => indexKnowledge().then(() => undefined));
 afterEach(() => vi.unstubAllGlobals());
 
 type Options = Parameters<MockLanguageModelV4["doGenerate"]>[0];
