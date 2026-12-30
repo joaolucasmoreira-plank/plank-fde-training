@@ -37,9 +37,8 @@ vi.mock("./knowledge.ts", async (importOriginal) => {
 
 // The tools over the real knowledge base, indexed without embeddings, so
 // find matches words. (knowledge-search.test.ts checks that the first find
-// builds the index itself.) Building it takes a while when every test file
-// runs at once, hence the longer timeout.
-beforeAll(() => indexKnowledge().then(() => undefined), 30_000);
+// builds the index itself.)
+beforeAll(() => indexKnowledge().then(() => undefined));
 
 const toolsBy = (tools: Tool[]) =>
   Object.fromEntries(tools.map((tool) => [tool.name, tool]));

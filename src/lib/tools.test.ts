@@ -197,7 +197,7 @@ describe("in plain Node, as pnpm chat runs", () => {
     );
 
     expect(stdout).toMatch(/^Saved the note \(id [0-9a-f-]{36}\)\.\n$/);
-  }, 30_000);
+  });
 });
 
 describe("linksIn", () => {

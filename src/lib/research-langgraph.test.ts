@@ -8,8 +8,7 @@ import { dollarsOf, maxModelCalls, researchModel } from "./research-agent.ts";
 import { researchOnLangGraph } from "./research-langgraph.ts";
 import { traced, withTrace } from "./tracing.ts";
 
-// Building the index takes a while when every test file runs at once.
-beforeAll(() => indexKnowledge().then(() => undefined), 30_000);
+beforeAll(() => indexKnowledge().then(() => undefined));
 
 type Generate = Awaited<ReturnType<MockLanguageModelV4["doGenerate"]>>;
 type Part = Generate["content"][number];

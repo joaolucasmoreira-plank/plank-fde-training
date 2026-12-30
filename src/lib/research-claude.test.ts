@@ -118,7 +118,7 @@ beforeAll(async () => {
   const { port } = server.address() as AddressInfo;
   vi.stubEnv("ANTHROPIC_BASE_URL", `http://127.0.0.1:${port}`);
   vi.stubEnv("ANTHROPIC_API_KEY", "test");
-}, 30_000);
+});
 
 afterAll(() => {
   vi.unstubAllEnvs();
@@ -158,7 +158,7 @@ it("offers the model only the 4 shared tools, the shared prompt and the question
   // Neither this repository's instructions nor the person's Claude memory.
   expect(said).not.toMatch(/MEMORY\.md|CLAUDE\.md|AGENTS\.md/);
   expect(said).not.toContain(process.cwd());
-}, 30_000);
+});
 
 it("gives each run its own result and hook log", async () => {
   script = whole();
@@ -194,7 +194,7 @@ it("gives each run its own result and hook log", async () => {
       12,
     );
   }
-}, 30_000);
+});
 
 it("logs the calls the SDK refuses itself as failed, once each", async () => {
   script = [
@@ -222,7 +222,7 @@ it("logs the calls the SDK refuses itself as failed, once each", async () => {
     failed: true,
   });
   expect(toolCalls.filter(({ name }) => name === "read_url")).toHaveLength(2);
-}, 30_000);
+});
 
 it("stops at 12 model calls, and still says what it spent", async () => {
   script = [[shared("search", { query: "vendor" })]];
@@ -231,7 +231,7 @@ it("stops at 12 model calls, and still says what it spent", async () => {
   expect(result.report).toBeUndefined();
   expect(result.usage.modelCalls).toBe(maxModelCalls);
   expect(result.dollars).toBeGreaterThan(0);
-}, 30_000);
+});
 
 it("counts the calls the SDK adds by itself toward the 12", async () => {
   // The SDK asks again after an empty answer, and doesn't call that a turn.
@@ -248,7 +248,7 @@ it("counts the calls the SDK adds by itself toward the 12", async () => {
   // At most one more is sent before the process is killed.
   await new Promise((done) => setTimeout(done, 200));
   expect(requests.length).toBeLessThanOrEqual(maxModelCalls + 1);
-}, 30_000);
+});
 
 it("stops at 12 when an earlier empty answer put the SDK's own count behind", async () => {
   const lookUp = () => [shared("search", { query: "vendor" })];
@@ -265,7 +265,7 @@ it("stops at 12 when an earlier empty answer put the SDK's own count behind", as
   expect(result.toolCalls.filter(({ failed }) => failed)).toHaveLength(1);
   await new Promise((done) => setTimeout(done, 200));
   expect(requests).toHaveLength(maxModelCalls);
-}, 30_000);
+});
 
 it("traces a call that was cut off as failed, and doesn't count it", async () => {
   await query("delete from traces");
@@ -275,7 +275,7 @@ it("traces a call that was cut off as failed, and doesn't count it", async () =>
   expect(result.usage.modelCalls).toBe(3);
   const rows = await query("select ok from traces order by ok");
   expect(rows.map(({ ok }) => ok)).toEqual([false, true, true, true]);
-}, 30_000);
+});
 
 it("saves every model call in traces, with its tokens and dollars", async () => {
   await query("delete from traces");
@@ -299,4 +299,4 @@ it("saves every model call in traces, with its tokens and dollars", async () => 
   }
   const total = rows.reduce((sum, { dollars }) => sum + dollars, 0);
   expect(total).toBeCloseTo(result.dollars, 9);
-}, 30_000);
+});

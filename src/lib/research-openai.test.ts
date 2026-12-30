@@ -12,8 +12,7 @@ import {
 import { inRemit, researchOnOpenAI, subjects } from "./research-openai.ts";
 import { traced, withTrace } from "./tracing.ts";
 
-// Building the index takes a while when every test file runs at once.
-beforeAll(() => indexKnowledge().then(() => undefined), 30_000);
+beforeAll(() => indexKnowledge().then(() => undefined));
 afterEach(() => vi.unstubAllGlobals());
 
 type Generate = Awaited<ReturnType<MockLanguageModelV4["doGenerate"]>>;
