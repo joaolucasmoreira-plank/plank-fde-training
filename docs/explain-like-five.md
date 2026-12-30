@@ -68,6 +68,16 @@ You can see it all at `/admin/tickets`, which now lists the contacts too. It isn
 
 Only an admin can be a finance lead, and any admin can take the role, so it shows whose job it is but isn't a lock. WorkBot doesn't keep a list of who had the role before, or of who approved each invoice.
 
+**Document the data layer, with its measurements and gaps (the label on the filing cabinet).** WorkBot keeps copies of things that live elsewhere: tickets from GitHub, people's contact details and web pages. How that works was spread over several documents. Now one page, `docs/data-layer.md`, says what is copied, how fresh each copy is, which rules tidy it and what isn't built yet.
+
+We also timed it on the live site, with test tickets:
+
+- **When GitHub tells us straight away:** a change usually arrived in 2 seconds.
+- **When it doesn't:** we turned that off and changed 5 more titles. The hourly check brought them all, usually in about 13 minutes. Most of that is waiting for the next hour.
+- **The nightly count:** it read all 14 tickets and found nothing to fix.
+
+Only 2 web pages were read that day, too few to say how much keeping them helps. And some things are still missing: nobody gets a message when a copy goes stale, and old contacts are never deleted.
+
 ## The chat
 
 **Have the chat give a document's path as its source (a shelf number, not just a book title).** When WorkBot answers from the company's documents, it's now told to say where each one is, such as `policies/customer-refunds`, and not only what it's called. When no document covers your question, it's told to say so and name a team to ask instead. We gave the old and the new instructions the same 35 test questions, 5 times each: the score went from 0.94 to 0.99 out of 1.
