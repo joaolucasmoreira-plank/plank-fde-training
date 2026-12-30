@@ -3,6 +3,8 @@ import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { query } from "@/lib/db";
+import { entities } from "@/lib/entities";
+import { tableOf } from "@/lib/entity";
 import { createRequest } from "@/lib/requests/store";
 
 import {
@@ -16,6 +18,33 @@ import {
 } from "./database";
 
 let client: Client;
+
+/** Every table, those of the generated entities included. */
+const tables = [
+  "chunks",
+  "contacts",
+  "documents",
+  "filings",
+  "inbox",
+  "memories",
+  "memory_resets",
+  "notes",
+  "notifications",
+  "page_copies",
+  "page_reads",
+  "prompts",
+  "rate_limits",
+  "recordings",
+  "reports",
+  "requests",
+  "roles",
+  "shared_tickets",
+  "syncs",
+  "ticket_log",
+  "tickets",
+  "traces",
+  ...entities.map(tableOf),
+].sort();
 
 beforeEach(async () => {
   await query("truncate requests cascade");
@@ -219,9 +248,7 @@ describe("the database MCP server", () => {
       });
 
       expect(isError).toBe(true);
-      expect(text).toContain(
-        "The tables are: chunks, contacts, documents, filings, inbox, memories, memory_resets, notes, notifications, page_copies, page_reads, prompts, rate_limits, recordings, reports, requests, roles, shared_tickets, syncs, ticket_log, tickets, traces.",
-      );
+      expect(text).toContain(`The tables are: ${tables.join(", ")}.`);
       expect(await query("select id from requests")).toHaveLength(1);
     });
   });
@@ -236,30 +263,7 @@ describe("the database MCP server", () => {
         mimeType: "application/json",
       });
       const [content] = contents;
-      expect("text" in content && JSON.parse(content.text)).toEqual([
-        "chunks",
-        "contacts",
-        "documents",
-        "filings",
-        "inbox",
-        "memories",
-        "memory_resets",
-        "notes",
-        "notifications",
-        "page_copies",
-        "page_reads",
-        "prompts",
-        "rate_limits",
-        "recordings",
-        "reports",
-        "requests",
-        "roles",
-        "shared_tickets",
-        "syncs",
-        "ticket_log",
-        "tickets",
-        "traces",
-      ]);
+      expect("text" in content && JSON.parse(content.text)).toEqual(tables);
     });
   });
 

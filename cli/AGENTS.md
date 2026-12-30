@@ -84,6 +84,10 @@ Before scraping a site, read its terms of use and its `robots.txt` (at `/robots.
 
 After changing the instructions or the language, try a few sentences with nobody to answer, such as `pnpm rule "Send tickets to support when their text mentions a refund" < /dev/null`, which must be refused, and bump the prompt's version in `cli/proposal.ts`.
 
+# Entities
+
+`pnpm generate [--check]` runs `cli/generate.ts` over the plain functions in `cli/generator.ts`: `plan(root)` reads the descriptions in `content/entities` and gives the changes that would make the generated files match them, and `apply` makes them. It needs no key and no database. It throws before it writes anything when a description is wrong or a hand-written file is in the way, and `--check` exits 1 when there is any change to make. `docs/entities.md` has what a description can say.
+
 # Knowledge index
 
 `pnpm knowledge:index`: index the knowledge base in `DATABASE_URL`'s Postgres, which needs pgvector (`brew install pgvector` for a Homebrew Postgres; Neon has it): each document's chunks go into the `chunks` table, with voyage-3.5 embeddings when `VOYAGE_API_KEY` is set, so search compares meanings; without it, search matches words. It prints the documents, chunks and which mode search will use. A document that hasn't changed is left alone, and `--force` writes every one again. It's the only thing that writes edits and embeddings to the index: the first search in a server process writes only the documents missing from it, such as all of them when the table is empty, and without embeddings, so search matches words until this command runs. Without a key, it keeps the embeddings already stored and says search matches words. Voyage's free tier allows 3 requests a minute without a payment method, so a full run with embeddings takes about a minute.

@@ -5,6 +5,16 @@ import { AdminNav } from "@/components/admin-nav";
 
 const usePathname = vi.hoisted(() => vi.fn(() => "/admin/overview"));
 vi.mock("next/navigation", () => ({ usePathname }));
+// Made up, so a change to a real entity breaks no test.
+vi.mock("@/lib/entity-links", () => ({
+  entityLinks: {
+    admin: [
+      { href: "/admin/badges", label: "Badges" },
+      { href: "/admin/suppliers", label: "Suppliers" },
+    ],
+    user: [],
+  },
+}));
 
 beforeEach(() => usePathname.mockReturnValue("/admin/overview"));
 
@@ -33,6 +43,18 @@ describe("AdminNav", () => {
     expect(markup.indexOf("Settings")).toBeLessThan(
       markup.indexOf("Assistant"),
     );
+  });
+
+  it("links to the generated entities at the end", () => {
+    const hrefs = [
+      ...renderToStaticMarkup(<AdminNav />).matchAll(/href="([^"]+)"/g),
+    ].map(([, href]) => href);
+
+    expect(hrefs.slice(-3)).toEqual([
+      "/admin/assistant",
+      "/admin/badges",
+      "/admin/suppliers",
+    ]);
   });
 
   it("marks the assistant as current on its page", () => {
