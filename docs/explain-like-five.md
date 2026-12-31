@@ -108,6 +108,10 @@ For now you can add and see records, not edit or delete them. Each person can ad
 
 A job that fails is never skipped the next time. To run everything anyway, use `pnpm check --force`.
 
+**Write one guide to adding a customer, a rule or an entity (one recipe book instead of notes in 4 drawers).** The steps for setting up a new company, a new tidying rule or a new kind of record were spread over 4 pages. Now they're on one, `docs/config.md`. It starts with a table that sends you to the right part, and ends with what WorkBot can't do yet.
+
+To test it, we gave the page to an AI agent that knew nothing else about the project. In a throwaway copy, it added a made-up bookshop, its rules and a new kind of record, and everything worked. It also showed us where the page was unclear or wrong, so we fixed those parts. We haven't tried it again since.
+
 **Give people roles, starting with the finance lead (a name on the door).** WorkBot already stopped large invoices so the finance lead could check them, but it didn't know who that was, so it asked every admin. Now an admin can open `/admin/settings` and press "Make finance lead" beside a person. The page shows who gave the role and when.
 
 - **An invoice over 5,000 in the inbox:** only the finance leads get the message and the daily reminder, and only they can approve or reject it. Other admins see "Waiting for the finance lead".
