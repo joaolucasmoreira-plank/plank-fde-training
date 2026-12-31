@@ -422,3 +422,15 @@ Reversed by D16, Day 24.
 - **Principles:** It fails none of [the 7](principles.md).
 - **To reverse:** Easy. Take `security` out of `evalTasks`, and the nightly count in `eval.yml` back to 3.
 - **Code:** [`src/lib/eval-security.ts`](../../src/lib/eval-security.ts), [`content/eval/injection.json`](../../content/eval/injection.json). [`cli/AGENTS.md`](../../cli/AGENTS.md#attacks) says how to add one.
+
+## D40. One page answers a customer's security review
+
+- **Day:** 30
+- **Decision:** [`docs/security.md`](../../docs/security.md) answers what a security reviewer asks, and links each answer to its code. It lists what isn't built beside what is. The table of stored data lives only there.
+- **Why one page:** The answers were spread over the README, 4 other pages and these decisions, and some gaps were only in GitHub issues. A reviewer wouldn't have found them, and might have trusted the rest too much.
+- **Why it names the gaps:** A reviewer finds them anyway, and a gap we named costs less trust than one they found. The repository is public, so it says what each is, never how to use it.
+- **Why a test for the tables only:** A new table is the change most likely to be forgotten, and code can check it. The other claims need someone to read them.
+- **What we accept:** The page can go out of date. What providers say was true on the date beside it. A new entity needs a row there before the checks pass.
+- **Principles:** It fails none of [the 7](principles.md).
+- **To reverse:** Easy. Move the table back to the README, and drop the test.
+- **Code:** [`src/lib/tenants.test.ts`](../../src/lib/tenants.test.ts).

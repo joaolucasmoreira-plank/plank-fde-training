@@ -13,7 +13,7 @@ Edit the description, never a generated file, and run `pnpm generate` again. The
 - **A renamed field** is a new one: what was saved under the old name stops showing.
 - **A removed option** still shows on the records that have it, and new ones can't choose it.
 - **A new `access`** moves the page and the API. The old addresses stop working.
-- **A removed description** removes the generated files. The table stays, with its records, until someone drops it by hand.
+- **A removed description** removes the generated files. The table stays, with its records, until someone drops it by hand. Keep its row on [the security page](security.md#data) until then.
 
 ## What is generated, and what isn't
 

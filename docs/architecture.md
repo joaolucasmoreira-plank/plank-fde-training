@@ -1,6 +1,6 @@
 # WorkBot's architecture
 
-WorkBot takes a company's work requests from people, documents and calls, and answers questions about its policies. This document is for the engineer who changes it next. [`AGENTS.md`](../AGENTS.md) holds the detailed map and the code's rules.
+WorkBot takes a company's work requests from people, documents and calls, and answers questions about its policies. This document is for the engineer who changes it next. [`AGENTS.md`](../AGENTS.md) holds the detailed map and the code's rules, and [the security page](security.md) what a customer's security reviewer asks.
 
 ## System
 

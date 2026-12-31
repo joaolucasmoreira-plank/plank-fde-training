@@ -77,8 +77,10 @@ gets a preview, which is the staging environment.
 3. Merge it. When the deployment is ready, sign in, and check in Inngest's
    Production environment that the app synced and lists its functions.
 
-To undo a release, use Instant Rollback in Vercel. It doesn't undo changes to
-the database.
+To undo a release, merge a fix. Don't use Vercel's Instant Rollback: a version from
+before the customers' rows were kept apart (#365) can't run on today's database
+([why](docs/data-layer.md#each-customers-rows)), and any older one loses the security
+fixes made since. A rollback never undoes changes to the database.
 
 ### Preview and production
 
@@ -126,60 +128,9 @@ only its 50 newest messages. To run the check now,
 open `watch` in the Inngest dashboard and press Invoke. A preview's database
 starts with production's calls, so a preview can repeat production's alerts.
 
-### Personal data
+### Security and personal data
 
-In Postgres:
-
-| Data                                                                                                                                                                                    | Tables                                           | Kept                                                                                                                             |
-| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------- |
-| Accounts: names, emails and sessions                                                                                                                                                    | Neon Auth's own                                  | Until deleted in Neon                                                                                                            |
-| Requests, with their investigations, recordings' notes and documents' fields, which may name anyone                                                                                     | `requests`, `reports`, `recordings`, `documents` | Until the request is deleted                                                                                                     |
-| Notes the assistant saved                                                                                                                                                               | `notes`                                          | Not deleted                                                                                                                      |
-| What WorkBot remembers about each person, by email                                                                                                                                      | `memories`, `memory_resets`                      | Until they forget it at `/settings`; the date they asked stays                                                                   |
-| Uploaded documents' files, and the fields read from them                                                                                                                                | `inbox`                                          | 30 days after the run ends. A filed document's fields stay as long as its request                                                |
-| An uploaded document's name and status, with the uploader's email                                                                                                                       | `inbox`                                          | Not deleted                                                                                                                      |
-| Messages to people, by email, which may quote a request's title or a file's name                                                                                                        | `notifications`                                  | Not deleted                                                                                                                      |
-| A copy of the customer's GitHub tickets, with GitHub's own record of each and its people's logins                                                                                       | `shared_tickets`                                 | When it's deleted on GitHub, or by the next nightly check                                                                        |
-| A copy of each request as a ticket, with its original record                                                                                                                            | `shared_tickets`                                 | Until the request is deleted                                                                                                     |
-| Contacts: names, companies, emails and phones of people on GitHub's tickets and in documents, with what the source said about each, even after the request and its document are deleted | `contacts`                                       | Not deleted. A rule's change keeps the value before it. One deleted by hand comes back within the hour while its document exists |
-| Vendors and locations: names, emails, phones, addresses and notes, which may name anyone                                                                                                | `vendors`, `locations`                           | Not deleted                                                                                                                      |
-| Which admins hold each role, and who gave it, by email                                                                                                                                  | `roles`                                          | Until an admin removes it                                                                                                        |
-| Who may sign in, by name and email, with their access level                                                                                                                             | `people`                                         | Until an admin removes them                                                                                                      |
-| The services that may call the API, and who issued each key, by email. Only a key's hash is kept, never the key                                                                         | `services`, `service_keys`                       | Until an admin removes the service                                                                                               |
-| Tickets and comments an admin had prepared for GitHub, by email, with their text                                                                                                        | `ticket_drafts`                                  | About a day, or 2 at most                                                                                                        |
-| The GitHub token an admin connected, by email, encrypted, with its last 4 characters                                                                                                    | `github_tokens`                                  | Until they disconnect it, an admin revokes it, or they stop being an admin                                                       |
-| The text of the web pages each person had WorkBot read, by email                                                                                                                        | `page_copies`                                    | About a day                                                                                                                      |
-| Who made each model call, by email, or the service and the email it gave, and its cost, never what was asked or answered                                                                | `traces`                                         | 90 days                                                                                                                          |
-| How often each person used a limited feature, by email, and sign-in attempts, by email and IP address                                                                                   | `rate_limits`                                    | About a day at most                                                                                                              |
-
-The logs of how late each ticket arrived and how each page read went (`ticket_log`,
-`page_reads`) hold no names, emails or links, and are kept for 30 days.
-
-The `delete-old-data` function deletes what is past its time every night at 4:00 UTC.
-These are the product's periods, and a customer's can be shorter:
-[how long data is kept](docs/config.md#how-long-data-is-kept). To run it now, open it in
-the Inngest dashboard and press Invoke. What it deletes can't be brought back.
-A document whose run never ended, such as one cancelled in Inngest, keeps its file and
-fields until someone deletes its row in `inbox` by hand.
-
-A failed call's error in `traces` can quote what was sent. Emails, phone numbers, card and
-US Social Security numbers and API keys in it are replaced with labels, such as `[email]`,
-before it's saved. A name or a street address isn't.
-
-Outside Postgres:
-
-- **Inngest** keeps each run's data for its own retention period, which includes
-  documents' names and the fields read from them.
-- **Anthropic** gets what the models read: messages, memories, requests,
-  documents and video frames, and the tickets and contacts the chats
-  find. **Cohere** gets the voice line's recordings, and
-  **Voyage** the knowledge base and what people search it for. An investigation
-  may also search and read public sites for what the request says. It reads the
-  documents and those sites in one conversation, so a malicious page could try to
-  get a document's words out:
-  [what that leaves open](docs/architecture.md#what-delegation-costs).
-- **PostHog** gets a random visitor id and each request's id, team, priority and
-  status, never its text or an email.
+[`docs/security.md`](docs/security.md) says who can do what, [what is stored and for how long](docs/security.md#data), which companies get data, how to change each secret, and what isn't built. It ends with the questions a customer's security review asks.
 
 ## Structure
 
