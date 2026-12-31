@@ -67,8 +67,8 @@ const customerSchema = z
       letter: z.string(),
       job: z.string(),
     }),
-    /** The knowledge base's sections the web chat may read. */
-    chatSections: z
+    /** The knowledge base's sections a tool may read for a caller with no level. From viewer up, it's all of them. */
+    publicSections: z
       .array(
         z.enum(sections, {
           error: ({ input }) => `There is no section "${input}"`,

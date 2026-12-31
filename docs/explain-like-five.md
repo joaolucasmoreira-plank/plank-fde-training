@@ -32,6 +32,15 @@ An admin adds people, changes their level or removes them at `/admin/users`, and
 
 You don't see buttons for things you can't do, and if you type the address of such a page, WorkBot says it doesn't exist. The last admin can't be removed, so nobody gets locked out. The first one is added from the terminal, with `pnpm users`. You still sign in with a code sent to your email, and each customer has its own list. Two things are missing: you can't let a whole company in at once, only one person at a time, and WorkBot doesn't note who changed a level.
 
+**Let services call the API with a key (a hotel key card for a program).** Another program can now use WorkBot without a person signing in. An admin gives it a name and one of the same 3 levels at `/admin/users`, or from the terminal with `pnpm users`, and gets a key: a long secret text that starts with `wb_`. The program sends the key each time it asks WorkBot for something.
+
+- **You see a key once.** Copy it then, because WorkBot keeps only a scrambled version that can't be turned back into the key. After that, the page shows its last 4 characters, when it was last used, when it ends and who made it.
+- **A key ends by itself after 7 days,** unless the admin picks 30, another number up to 365, or never. An admin can also end it at once.
+- **A program can have 2 keys,** so it can move to the new one before the old one ends.
+- **When an admin leaves,** the keys they made on the page end too, since they could have copied them. A program that had only that key stops until another admin makes it a new one. Keys made from the terminal stay.
+
+A key never opens a page, only the doors made for programs. On `/admin/traces`, which shows what the AI costs, each program's calls appear under its own name, and it can add the email of the person it's helping. Nobody gets a warning before a key ends, so for now you have to look at the page.
+
 ## Requests
 
 **Test the research analyst against one agent (a cooking contest).** When you press Investigate on a request, WorkBot reads the company's documents, and any web page the request links to, then writes a report. A lead AI on an expensive model used to do this with up to 2 helpers on a cheap one. We gave the same 17 questions to that team, to one expensive AI alone and to one cheap AI alone, and a judge scored the answers. The scores were too close to call, so the cheapest won, by a rule written before the contest: one cheap AI now does the whole job, for about a tenth of a cent a question instead of a whole cent, in about 7 seconds instead of 17. Each company document a report cites is now a link you can click. The contest had only short questions about documents, so we don't know yet how the three compare on harder ones or on reading the web.

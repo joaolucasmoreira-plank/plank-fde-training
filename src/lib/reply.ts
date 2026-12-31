@@ -54,6 +54,9 @@ export const replyLimits = { dollars: 0.5, turns: 30, ms: 5 * 60 * 1000 };
 /** A knowledge base tool as the SDK calls it, under its MCP name. */
 const mcpName = (name: string) => `mcp__${knowledgeServer}__${name}`;
 
+// The pipeline runs only in the terminal, whose user has the database's password.
+const terminal = { level: "admin" } as const;
+
 // Serves one of our tools through the SDK: the same name, description and
 // input, with a failure handed to the model as an error result.
 function toSdkTool(tool: Tool) {
@@ -63,7 +66,9 @@ function toSdkTool(tool: Tool) {
     tool.input.shape,
     async (args) => {
       try {
-        return { content: [{ type: "text", text: await tool.run(args) }] };
+        return {
+          content: [{ type: "text", text: await tool.run(args, terminal) }],
+        };
       } catch (error) {
         return {
           content: [{ type: "text", text: (error as Error).message }],
@@ -83,7 +88,7 @@ export function knowledgeMcpServer(
   onSource?: (slug: string) => void,
   knowledge: Pick<KnowledgeToolOptions, "embedder"> = {},
 ) {
-  const tools = knowledgeTools(undefined, {
+  const tools = knowledgeTools({
     ...knowledge,
     onFound: onSource,
     onRead: onSource,

@@ -12,8 +12,8 @@ import {
 } from "./chat";
 import { modelUnreachable } from "./chat-view";
 import { maxRounds } from "./providers";
-import { tool } from "./tool";
-import { customerTools, employeeTools } from "./tools";
+import { tool, type ToolLevel } from "./tool";
+import { readingTools } from "./tools";
 
 // readPage fetches through undici, not the global fetch, so its fetch is
 // replaced here to keep the tests offline.
@@ -103,34 +103,48 @@ const question: UIMessage[] = [
   { id: "m1", role: "user", parts: [{ type: "text", text: "What is 6 * 7?" }] },
 ];
 
+const reading = readingTools({ braveSearchApiKey: null, embedder: undefined });
+
 describe("chatTools", () => {
-  it("offers the customer tools by default: no notes and no web search", () => {
-    expect(Object.keys(chatTools())).toEqual([
-      "find",
-      "ls",
-      "cat",
-      "grep",
-      "calculator",
-      "read_url",
+  const names = (level: ToolLevel) => Object.keys(chatTools(reading, level));
+
+  it("offers the reading tools the level may use", () => {
+    const anyone = ["find", "ls", "cat", "grep", "calculator", "read_url"];
+
+    expect(names("public")).toEqual(anyone);
+    expect(names("viewer")).toEqual([...anyone, "find_request"]);
+    expect(names("agent")).toEqual([...anyone, "find_request"]);
+    expect(names("admin")).toEqual([
+      ...anyone,
+      "find_request",
+      "find_ticket",
+      "find_contact",
     ]);
   });
 
-  it("offers exactly the tools it is given", () => {
-    expect(
-      Object.keys(chatTools(customerTools({ embedder: undefined }))),
-    ).toEqual(["find", "ls", "cat", "grep", "calculator", "read_url"]);
+  it("hands the level to the tool, which reads by it", async () => {
+    const options = { toolCallId: "1", messages: [], context: undefined };
+    const read = (level: ToolLevel) =>
+      chatTools(reading, level).cat.execute!(
+        { path: "people/annual-leave" },
+        options,
+      );
+
+    await expect(read("agent")).resolves.toMatch(/^# /);
+    await expect(read("public")).rejects.toThrow("There is no document at");
   });
 
   it("keeps each tool's description and schema, and runs its own run", async () => {
     const run = vi.fn(async ({ word }: { word: string }) => word.toUpperCase());
     const shout = tool({
       name: "shout",
+      level: "public",
       description: "Shouts a word.",
       input: z.object({ word: z.string() }),
       run,
     });
 
-    const { shout: converted } = chatTools([shout]);
+    const { shout: converted } = chatTools([shout], "agent");
 
     expect(converted.description).toBe("Shouts a word.");
     expect(converted.inputSchema).toBe(shout.input);
@@ -140,14 +154,26 @@ describe("chatTools", () => {
         { toolCallId: "1", messages: [], context: undefined },
       ),
     ).resolves.toBe("HI");
-    expect(run).toHaveBeenCalledWith({ word: "hi" }, { signal: undefined });
+    expect(run).toHaveBeenCalledWith(
+      { word: "hi" },
+      { signal: undefined, level: "agent" },
+    );
   });
 
   it("passes the chat's abort signal on to the tool", async () => {
     const run = vi.fn(async () => "ok");
-    const { wait } = chatTools([
-      tool({ name: "wait", description: "Waits.", input: z.object({}), run }),
-    ]);
+    const { wait } = chatTools(
+      [
+        tool({
+          name: "wait",
+          level: "public",
+          description: "Waits.",
+          input: z.object({}),
+          run,
+        }),
+      ],
+      "agent",
+    );
     const signal = new AbortController().signal;
 
     await wait.execute!(
@@ -160,7 +186,7 @@ describe("chatTools", () => {
       },
     );
 
-    expect(run).toHaveBeenCalledWith({}, { signal });
+    expect(run).toHaveBeenCalledWith({}, { signal, level: "agent" });
   });
 });
 
@@ -168,10 +194,7 @@ describe("chatTools' read_url", () => {
   const options = { toolCallId: "1", messages: [], context: undefined };
 
   function readWith(conversation: UIMessage[]) {
-    const tools = chatTools(
-      customerTools({ embedder: undefined }),
-      conversation,
-    );
+    const tools = chatTools(reading, "agent", conversation);
     return (url: string) => tools.read_url.execute!({ url }, options);
   }
 
@@ -286,7 +309,8 @@ describe("chatTools' read_url", () => {
     );
     page("New");
     const tools = chatTools(
-      employeeTools({ braveSearchApiKey: "BSA-test", embedder: undefined }),
+      readingTools({ braveSearchApiKey: "BSA-test", embedder: undefined }),
+      "agent",
       [{ id: "m1", role: "user", parts: [{ type: "text", text: "Search." }] }],
     );
 
@@ -301,7 +325,7 @@ describe("chatTools' read_url", () => {
 });
 
 describe("checkMessages", () => {
-  const tools = chatTools(customerTools({ embedder: undefined }));
+  const tools = chatTools(reading, "public");
 
   it("passes a valid conversation through", async () => {
     await expect(checkMessages(question, tools)).resolves.toEqual({
@@ -576,7 +600,7 @@ describe("checkMessages", () => {
 });
 
 describe("streamReply", () => {
-  const tools = chatTools(customerTools({ embedder: undefined }));
+  const tools = chatTools(reading, "public");
   const system = { id: "workbot/system@2", text: "You are WorkBot." };
   /** The system prompt as it's sent: marked, so Anthropic caches up to it. */
   const sentSystem = {

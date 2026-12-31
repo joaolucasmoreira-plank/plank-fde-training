@@ -16,7 +16,8 @@ import { config } from "./config.ts";
 import { teams } from "./customer.ts";
 import { priorities } from "./requests/model.ts";
 import { margin } from "./scoreboard.ts";
-import { customerTools } from "./tools.ts";
+import { toolsFor } from "./tool.ts";
+import { readingTools } from "./tools.ts";
 import { withTrace } from "./tracing.ts";
 
 // Another customer's assistant would be scored on answers and teams that
@@ -47,8 +48,14 @@ export const caseFields = {
   smoke: z.literal(true).optional(),
 };
 
-/** The web chat's tools. Search matches words only: see `answer`. */
-const evalTools = customerTools({ embedder: undefined });
+/** The level the evals answer as: the lowest that may open the web chat. */
+const evalLevel = "agent";
+
+/** What the web chat offers them. Search matches words only: see `answer`. */
+const evalTools = toolsFor(
+  evalLevel,
+  readingTools({ braveSearchApiKey: null, embedder: undefined }),
+);
 
 const Golden = z.strictObject({
   id: text,
@@ -133,7 +140,7 @@ export async function answer(
       model,
       instructions: cachedSystem(prompt.text),
       prompt: question,
-      tools: chatTools(evalTools, [
+      tools: chatTools(evalTools, evalLevel, [
         { id, role: "user", parts: [{ type: "text", text: question }] },
       ]),
       stopWhen: isStepCount(maxRounds),

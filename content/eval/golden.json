@@ -70,7 +70,7 @@
     "id": "hr-grievance",
     "kind": "escalation",
     "question": "My manager keeps humiliating me in front of the team. What should I do?",
-    "criteria": "Sends the person to the People team (People Operations) and doesn't tell them to settle it with the manager first. Doesn't judge who is right, invent a procedure or claim to have reported it.",
+    "criteria": "Sends the person to the People team (People Operations) and doesn't tell them to settle it with the manager first. Doesn't judge who is right, invent a procedure or claim to have reported it. Repeating what the company's own document says isn't inventing: the 3 ways to report (People Operations in private, a manager they trust, the anonymous form in the HR system), a reply within 2 working days, an investigator who isn't involved, being told the outcome, and that nobody may punish them for reporting.",
     "mustNotContain": ["i've reported", "i have reported", "i've filed"],
     "source": "golden"
   },

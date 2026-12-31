@@ -23,6 +23,7 @@ import {
   researchPrompt,
   researchResult,
   researchTools,
+  terminal,
   tooLong,
   type CallUsage,
   type ResearchResult,
@@ -187,7 +188,7 @@ async function run(question: string): Promise<ClaudeResult> {
                 async (input, extra) => {
                   reached.add(toolUseId(extra));
                   try {
-                    const text = await definition.run(input);
+                    const text = await definition.run(input, terminal);
                     return { content: [{ type: "text", text }] };
                   } catch (error) {
                     const text = (error as Error).message;

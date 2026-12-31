@@ -245,6 +245,29 @@ describe("Message", () => {
     expect(host.querySelector("[data-highlighted]")).not.toBeNull();
   });
 
+  it("shows a link as text unless the conversation gave it", () => {
+    const text =
+      "[Yours](https://example.com/a), [leak](https://evil.example/?d=salary), [leak](https:evil.example/?d=salary) and [ours](/requests/1)";
+    const markup = renderToStaticMarkup(
+      <Message message={reply(text)} linksTo={["https://example.com/a"]} />,
+    );
+
+    expect(markup).toContain('href="https://example.com/a"');
+    expect(markup).toContain('href="/requests/1"');
+    expect(markup).toContain("leak");
+    expect(markup).not.toContain("evil.example");
+  });
+
+  it.each(["https:", "http:", "https://", "//"])(
+    "shows a link to %s, which leads nowhere, as text",
+    (href) => {
+      const markup = render(reply(`Read [this](${href}) first.`));
+
+      expect(markup).toContain("this");
+      expect(markup).not.toContain("<a");
+    },
+  );
+
   describe("in a chat with documents", () => {
     const titles = { "faq/faq-expenses": "Expenses: common questions" };
     const inChat = (message: UIMessage) => (

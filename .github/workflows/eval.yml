@@ -39,6 +39,10 @@ on:
       - src/lib/providers.ts
       - src/lib/tool.ts
       - src/lib/tools.ts
+      - src/lib/ticket-tools.ts
+      - src/lib/tickets.ts
+      - src/lib/levels.ts
+      - src/lib/links.ts
       - src/lib/calculator.ts
       - src/lib/knowledge-tools.ts
       - src/lib/knowledge.ts

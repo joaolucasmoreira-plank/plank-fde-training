@@ -288,6 +288,7 @@ export async function investigateRequest(
     try {
       investigation = await withTrace({ person: user.email }, () =>
         investigate(question, modelFor("research"), {
+          level: user.level,
           limits: { time: pageInvestigationTime },
           reader: { person: user.email, keepAlive: after },
           onSpend: (model, usage) => {

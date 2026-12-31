@@ -10,6 +10,7 @@ import {
   researchQuestions,
   researchResult,
   researchTools,
+  terminal,
   type CallUsage,
 } from "./research-agent.ts";
 import { runTool } from "./tool.ts";
@@ -24,7 +25,8 @@ afterEach(() => {
 function run() {
   const notebook = newNotebook();
   const tools = researchTools(notebook);
-  const call = (name: string, input: unknown) => runTool(tools, name, input);
+  const call = (name: string, input: unknown) =>
+    runTool(tools, name, input, terminal);
   return { notebook, tools, call };
 }
 
@@ -37,6 +39,17 @@ const usage = (given: Partial<CallUsage>): CallUsage => ({
   cacheReadTokens: 0,
   cacheWriteTokens: 0,
   ...given,
+});
+
+it("reads nothing for a call that names no level", async () => {
+  const { tools } = run();
+
+  for (const [name, input] of [
+    ["search", { query: "refunds" }],
+    ["read_url", { url: refunds }],
+  ] as const) {
+    expect(await runTool(tools, name, input)).toMatchObject({ failed: true });
+  }
 });
 
 describe("researchTools", () => {

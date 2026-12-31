@@ -23,7 +23,6 @@ import {
 } from "../src/lib/eval.ts";
 import { minMessageLength, Triage } from "../src/lib/intake.ts";
 import { customer, teams } from "../src/lib/customer.ts";
-import { customerSections } from "../src/lib/knowledge-tools.ts";
 import { loadKnowledge, pathOf } from "../src/lib/knowledge.ts";
 import { priorities } from "../src/lib/requests/model.ts";
 import { withTrace } from "../src/lib/tracing.ts";
@@ -137,9 +136,7 @@ export async function chatCandidates(
   count: number,
   model: LanguageModel,
 ): Promise<Drafts<Golden>> {
-  const documents = loadKnowledge().filter(({ section }) =>
-    customerSections.includes(section),
-  );
+  const documents = loadKnowledge();
   if (count > documents.length) {
     throw new Error(
       `The web chat has ${documents.length} documents, so ask for at most ${documents.length} cases.`,

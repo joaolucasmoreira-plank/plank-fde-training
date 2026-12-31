@@ -49,10 +49,19 @@ function destination(href: string | undefined, text: string): string | null {
  * read it. Markdown escapes a few characters an address may hold as they are.
  */
 function leadsTo(addresses: readonly string[], href: unknown): boolean {
-  if (typeof href !== "string" || !URL.canParse(href, ownOrigin)) return false;
+  // `https:evil.example` is a path on a page served over https, and another
+  // site on one served over http, so an own page has to be ours on both.
+  const overHttp = ownOrigin.replace("https:", "http:");
+  if (
+    typeof href !== "string" ||
+    !URL.canParse(href, ownOrigin) ||
+    !URL.canParse(href, overHttp)
+  ) {
+    return false;
+  }
   const url = new URL(href, ownOrigin);
   return (
-    url.origin === ownOrigin ||
+    (url.origin === ownOrigin && new URL(href, overHttp).origin === overHttp) ||
     addresses.some(
       (address) =>
         address.replace(/[[\]\\^`{|}]/g, encodeURIComponent) === url.href,

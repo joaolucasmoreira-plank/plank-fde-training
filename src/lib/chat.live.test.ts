@@ -14,6 +14,7 @@ import { query } from "./db";
 import { asOwner } from "./test-database";
 import { systemPrompt, systemVersion } from "./system-prompt";
 import { modelOf } from "./routing";
+import { readingTools } from "./tools";
 
 // Hard enough that the small model thinks before it answers.
 const puzzle = user(
@@ -30,7 +31,7 @@ async function reply(messages: UIMessage[], note: string) {
   const errors: unknown[] = [];
   const response = await streamReply({
     messages,
-    tools: chatTools(),
+    tools: chatTools(readingTools(), "agent"),
     model: modelOf("anthropic/small"),
     system: { id: systemVersion, text: systemPrompt },
     note,

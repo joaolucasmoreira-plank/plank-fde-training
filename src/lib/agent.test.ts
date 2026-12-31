@@ -114,6 +114,7 @@ function toolMessageIn(model: MockLanguageModelV4, index: number) {
 
 const lookup = tool({
   name: "lookup",
+  level: "public",
   description: "Looks up a policy.",
   input: z.object({ topic: z.string() }),
   run: async ({ topic }) => `The ${topic} policy says 20 days.`,
@@ -121,6 +122,7 @@ const lookup = tool({
 
 const broken = tool({
   name: "broken",
+  level: "public",
   description: "Always fails.",
   input: z.object({}),
   run: async () => {
@@ -130,6 +132,7 @@ const broken = tool({
 
 const finish = tool({
   name: "finish",
+  level: "public",
   description: "Ends the task with a report.",
   input: z.object({ report: z.string() }),
   run: async () => "Report saved.",
@@ -390,6 +393,7 @@ describe("runAgent", () => {
   it("gives the done tool's input as its schema parsed it", async () => {
     const report = tool({
       name: "report",
+      level: "public",
       description: "Ends the task.",
       input: z.object({
         text: z.string(),
@@ -599,6 +603,7 @@ describe("runAgent", () => {
   it("keeps the work done when a slow tool runs out the time", async () => {
     const hang = tool({
       name: "hang",
+      level: "public",
       description: "Never returns.",
       input: z.object({}),
       run: () => new Promise<string>(() => {}),
@@ -654,6 +659,7 @@ describe("runAgent", () => {
   it("counts each tool's name and description in the first call's estimate", async () => {
     const wordy = tool({
       name: "wordy",
+      level: "public",
       description: "x".repeat(4_000),
       input: z.object({}),
       run: async () => "ok",
@@ -677,6 +683,7 @@ describe("runAgent", () => {
   it("stops before the next call once the time is up", async () => {
     const slow = tool({
       name: "slow",
+      level: "public",
       description: "Takes a while.",
       input: z.object({}),
       run: () => new Promise((resolve) => setTimeout(() => resolve("ok"), 30)),
@@ -697,6 +704,7 @@ describe("runAgent", () => {
     let told = false;
     const hang = tool({
       name: "hang",
+      level: "public",
       description: "Never returns, but hears when to stop.",
       input: z.object({}),
       run: (_, { signal } = {}) =>
@@ -708,6 +716,7 @@ describe("runAgent", () => {
     });
     const after = tool({
       name: "after",
+      level: "public",
       description: "Notes that it ran.",
       input: z.object({}),
       run: async () => {
@@ -745,6 +754,7 @@ describe("runAgent", () => {
     let got: unknown;
     const days = tool({
       name: "days",
+      level: "public",
       description: "Takes a number of days as text.",
       input: z.object({ days: z.string().transform(Number) }),
       run: async ({ days }) => {
@@ -919,6 +929,7 @@ describe("runAgent", () => {
     const caller = new AbortController();
     const slow = tool({
       name: "lookup",
+      level: "public",
       description: "Looks up a policy, slowly.",
       input: z.object({ topic: z.string() }),
       run: () => new Promise<string>(() => {}),

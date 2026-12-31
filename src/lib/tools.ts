@@ -1,5 +1,6 @@
-// The tools WorkBot offers a model, and the 2 sets of them: one for
-// employees, one for customers. tool.ts says what a tool is. cli/chat.ts runs
+// The tools WorkBot offers a model. readingTools has every one that only
+// reads: toolsFor in tool.ts picks those a level may use. tool.ts says what a
+// tool is. cli/chat.ts runs
 // this file in Node, outside Next.js, so it imports by relative path.
 
 import { z } from "zod";
@@ -7,18 +8,19 @@ import { z } from "zod";
 import { evaluate } from "./calculator.ts";
 import { config } from "./config.ts";
 import {
-  customerSections,
   knowledgeTools,
   type KnowledgeToolOptions,
 } from "./knowledge-tools.ts";
-import { sections } from "./knowledge.ts";
+import { allowLinks, sameLink, searchLinks, searchName } from "./links.ts";
 import { saveNote } from "./notes.ts";
 import { readKeptPage, sayWhenFetched, type Reader } from "./page-cache.ts";
+import { findContact, findRequest, findTicket } from "./ticket-tools.ts";
 import { tool, type Tool } from "./tool.ts";
 import { searchWeb } from "./web.ts";
 
 export const calculator = tool({
   name: "calculator",
+  level: "public",
   description:
     "Works out an arithmetic expression with + - * / % ^ and parentheses, such as (12.5 * 4) / 3 or 2^10. Call it for any calculation, however simple, instead of working it out yourself.",
   input: z.object({
@@ -31,6 +33,7 @@ export const calculator = tool({
 export const readUrlFor = (reader?: Reader) =>
   tool({
     name: "read_url",
+    level: "public",
     description: `Reads a web page and returns its text. Call it when the user gives you a link, or when you need what a specific page says, such as a search result you want to read in full. ${sayWhenFetched}`,
     input: z.object({
       url: z.string().describe("The page's http or https URL."),
@@ -40,72 +43,6 @@ export const readUrlFor = (reader?: Reader) =>
 
 /** read_url with no known reader: every read fetches the page. */
 export const readUrl = readUrlFor();
-
-/**
- * The http and https links in a text. Punctuation after a link may end the
- * sentence, as the comma in "read https://example.com/a, then" or the bracket
- * in "(see https://example.com/a)", or belong to the link, as the "!" in
- * https://example.com/search?q=wow!, so a link that ends in it comes twice: as
- * written, then without it. A bracket the link opened itself, as in
- * https://en.wikipedia.org/wiki/Foo_(bar), always stays.
- */
-export const linksIn = (text: string): string[] => writtenLinks(text).flat();
-
-/** linksIn's links, with the one or two forms of each kept together. */
-export function writtenLinks(text: string): string[][] {
-  return (
-    text.match(/https?:\/\/[^\s<>"`。、，；：！？（）「」『』【】]+/g) ?? []
-  )
-    .filter((link) => link.length <= maxLinkLength)
-    .map((link) => {
-      const trimmed = trimEnd(link);
-      return trimmed === link ? [link] : [link, trimmed];
-    });
-}
-
-/** Longer links are left out: servers and browsers seldom take more. */
-export const maxLinkLength = 2048;
-
-const sentenceEnd = new Set([".", ",", ";", ":", "!", "?", "'"]);
-
-/** A link without the sentence's punctuation after it, in one pass. */
-function trimEnd(link: string): string {
-  const count = (char: string) => link.split(char).length - 1;
-  const unopened = {
-    ")": count(")") - count("("),
-    "]": count("]") - count("["),
-  };
-  let end = link.length;
-  for (; end > 0; end--) {
-    const last = link[end - 1];
-    if (last === ")" || last === "]") {
-      // A closing bracket the link didn't open is the sentence's.
-      if (unopened[last] <= 0) break;
-      unopened[last]--;
-    } else if (!sentenceEnd.has(last)) {
-      break;
-    }
-  }
-  return link.slice(0, end);
-}
-
-/**
- * A link in the one form two links are compared in: the host's case and the
- * fragment don't count, nor the slash after a bare host. The path and query
- * must match as written, since a server may serve /policy and /policy/ as two
- * pages. Undefined for what isn't an http or https URL.
- */
-export function sameLink(link: string): string | undefined {
-  let url: URL;
-  try {
-    url = new URL(link);
-  } catch {
-    return undefined;
-  }
-  if (url.protocol !== "http:" && url.protocol !== "https:") return undefined;
-  url.hash = "";
-  return url.href;
-}
 
 /**
  * read_url that reads only the links in `allowed`, each in sameLink's form.
@@ -130,36 +67,6 @@ export function limitedReadUrl(
       return reading.run(input, context);
     },
   });
-}
-
-const searchName = "web_search";
-
-/** The URLs in web_search's answer, the JSON list of results it returns. */
-export function searchLinks(output: unknown): string[] {
-  if (typeof output !== "string") return [];
-  let results: unknown;
-  try {
-    results = JSON.parse(output);
-  } catch {
-    return [];
-  }
-  if (!Array.isArray(results)) return [];
-  return results.flatMap((result: unknown) =>
-    typeof result === "object" &&
-    result !== null &&
-    "url" in result &&
-    typeof result.url === "string"
-      ? [result.url]
-      : [],
-  );
-}
-
-/** Adds links to `allowed`, each in sameLink's form; what isn't http or https is left out. */
-export function allowLinks(allowed: Set<string>, links: string[]): void {
-  for (const link of links) {
-    const same = sameLink(link);
-    if (same !== undefined) allowed.add(same);
-  }
 }
 
 /**
@@ -189,6 +96,7 @@ export function limitLinks(
 
 export const saveNoteTool = tool({
   name: "save_note",
+  level: "agent",
   description:
     "Saves a note in WorkBot's database. Call it when the user asks you to remember, note down or keep something for later.",
   input: z.object({
@@ -208,7 +116,8 @@ export const saveNoteTool = tool({
 /** web_search, with the Brave Search key it calls with. */
 export function webSearch(apiKey: string) {
   return tool({
-    name: "web_search",
+    name: searchName,
+    level: "viewer",
     description:
       "Searches the web and returns the top results, each with a title, URL and snippet. Call it for recent events, or facts you don't know or can't be sure of. Read a result in full with read_url.",
     input: z.object({
@@ -220,11 +129,12 @@ export function webSearch(apiKey: string) {
 }
 
 /**
- * The tools for employees, in the terminal chat: the knowledge tools over
- * every section, the calculator, page reading and notes, and web_search when
- * a Brave Search key is set, the configured one unless another is passed.
+ * Every tool that only reads, whatever its level: the knowledge base, the
+ * calculator, web pages, requests, tickets and contacts, and web_search when a
+ * Brave Search key is set, the configured one unless another is passed. The
+ * web chat gets these and no others, so it never writes.
  */
-export function employeeTools({
+export function readingTools({
   braveSearchApiKey = config.braveSearchApiKey,
   reader,
   ...knowledge
@@ -232,28 +142,13 @@ export function employeeTools({
   braveSearchApiKey?: string | null;
   reader?: Reader;
 } & KnowledgeToolOptions = {}): Tool[] {
-  const tools: Tool[] = [
-    ...knowledgeTools(sections, knowledge),
-    calculator,
-    readUrlFor(reader),
-    saveNoteTool,
-  ];
-  if (braveSearchApiKey) tools.push(webSearch(braveSearchApiKey));
-  return tools;
-}
-
-/**
- * The tools for customers, in the web chat: the knowledge tools over the
- * customer sections, the calculator and page reading. No notes, which would
- * write to WorkBot's database, and no web search.
- */
-export function customerTools({
-  reader,
-  ...knowledge
-}: { reader?: Reader } & KnowledgeToolOptions = {}): Tool[] {
   return [
-    ...knowledgeTools(customerSections, knowledge),
+    ...knowledgeTools(knowledge),
     calculator,
     readUrlFor(reader),
+    findRequest,
+    findTicket,
+    findContact,
+    ...(braveSearchApiKey ? [webSearch(braveSearchApiKey)] : []),
   ];
 }

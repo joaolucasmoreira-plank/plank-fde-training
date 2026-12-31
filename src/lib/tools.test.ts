@@ -5,19 +5,15 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
 import { query } from "./db";
+import { sameLink } from "./links";
 import { asOwner } from "./test-database";
 import { tool } from "./tool";
 import {
   calculator,
-  customerTools,
-  employeeTools,
   limitedReadUrl,
   limitLinks,
-  searchLinks,
-  linksIn,
-  maxLinkLength,
+  readingTools,
   readUrl,
-  sameLink,
   saveNoteTool,
   webSearch,
 } from "./tools";
@@ -36,44 +32,40 @@ afterEach(() => {
 });
 
 describe("the tool sets", () => {
-  const names = (tools: { name: string }[]) => tools.map(({ name }) => name);
-  const knowledge = ["find", "ls", "cat", "grep"];
+  const names = (braveSearchApiKey: string | null) =>
+    readingTools({ braveSearchApiKey, embedder: undefined }).map(
+      ({ name }) => name,
+    );
+  const reading = [
+    "find",
+    "ls",
+    "cat",
+    "grep",
+    "calculator",
+    "read_url",
+    "find_request",
+    "find_ticket",
+    "find_contact",
+  ];
 
-  it("gives employees every tool, web_search only with a Brave key", () => {
-    expect(
-      names(employeeTools({ braveSearchApiKey: null, embedder: undefined })),
-    ).toEqual([...knowledge, "calculator", "read_url", "save_note"]);
-    expect(
-      names(
-        employeeTools({ braveSearchApiKey: "BSA-test", embedder: undefined }),
-      ),
-    ).toEqual([
-      ...knowledge,
-      "calculator",
-      "read_url",
-      "save_note",
-      "web_search",
-    ]);
-  });
-
-  it("gives customers no notes and no web search", () => {
-    expect(names(customerTools({ embedder: undefined }))).toEqual([
-      ...knowledge,
-      "calculator",
-      "read_url",
-    ]);
+  it("only reads, with web_search only with a Brave key", () => {
+    expect(names(null)).toEqual(reading);
+    expect(names("BSA-test")).toEqual([...reading, "web_search"]);
   });
 
   it("says when to call each tool", () => {
-    for (const { description } of employeeTools({
-      braveSearchApiKey: "BSA-test",
-      embedder: undefined,
-    })) {
+    for (const { description } of [
+      saveNoteTool,
+      ...readingTools({ braveSearchApiKey: "BSA-test", embedder: undefined }),
+    ]) {
       expect(description).toMatch(/Call it /);
     }
     expect(calculator.description).toContain("Call it for any calculation");
   });
 });
+
+const viewer = { level: "viewer" } as const;
+const agent = { level: "agent" } as const;
 
 describe("the tools", () => {
   it("calculator answers the result, and throws a clear error", async () => {
@@ -132,17 +124,17 @@ describe("the tools", () => {
     );
     vi.stubGlobal("fetch", fetch);
 
-    expect(JSON.parse(await webSearch("BSA-test").run({ query: "q" }))).toEqual(
-      [{ title: "T", url: "https://e.com", snippet: "S" }],
-    );
+    expect(
+      JSON.parse(await webSearch("BSA-test").run({ query: "q" }, viewer)),
+    ).toEqual([{ title: "T", url: "https://e.com", snippet: "S" }]);
   });
 
   it("save_note saves the note", async () => {
     await asOwner("truncate notes");
 
-    expect(await saveNoteTool.run({ content: "Remember this." })).toMatch(
-      /^Saved the note \(id [0-9a-f-]{36}\)\.$/,
-    );
+    expect(
+      await saveNoteTool.run({ content: "Remember this." }, agent),
+    ).toMatch(/^Saved the note \(id [0-9a-f-]{36}\)\.$/);
     expect(await query("select content from notes")).toEqual([
       { content: "Remember this." },
     ]);
@@ -153,7 +145,10 @@ describe("the tools", () => {
     vi.stubGlobal("fetch", fetch);
     const stop = new AbortController();
 
-    await webSearch("BSA-test").run({ query: "q" }, { signal: stop.signal });
+    await webSearch("BSA-test").run(
+      { query: "q" },
+      { ...viewer, signal: stop.signal },
+    );
     stop.abort();
 
     expect(fetch.mock.calls[0][1]?.signal?.aborted).toBe(true);
@@ -165,7 +160,7 @@ describe("the tools", () => {
     await expect(
       saveNoteTool.run(
         { content: "Too late." },
-        { signal: AbortSignal.abort(new Error("Out of time.")) },
+        { ...agent, signal: AbortSignal.abort(new Error("Out of time.")) },
       ),
     ).rejects.toThrow("Out of time.");
     expect(await query("select content from notes")).toEqual([]);
@@ -180,9 +175,9 @@ describe("the tools", () => {
 describe("in plain Node, as pnpm chat runs", () => {
   it("loads the tools and saves a note", async () => {
     const script = `
-      const { employeeTools } = await import("./src/lib/tools.ts");
-      const save = employeeTools().find(({ name }) => name === "save_note");
-      console.log(await save.run({ content: "From plain Node." }));
+      const { saveNoteTool } = await import("./src/lib/tools.ts");
+      const note = { content: "From plain Node." };
+      console.log(await saveNoteTool.run(note, { level: "agent" }));
     `;
     const { stdout } = await promisify(execFile)(
       process.execPath,
@@ -198,98 +193,6 @@ describe("in plain Node, as pnpm chat runs", () => {
     );
 
     expect(stdout).toMatch(/^Saved the note \(id [0-9a-f-]{36}\)\.\n$/);
-  });
-});
-
-describe("linksIn", () => {
-  it("finds each link as written and without the punctuation after it", () => {
-    expect(
-      linksIn(
-        "Read https://example.com/a, then (https://example.com/b) and https://example.com/c?x=1. Done!",
-      ),
-    ).toEqual([
-      "https://example.com/a,",
-      "https://example.com/a",
-      "https://example.com/b)",
-      "https://example.com/b",
-      "https://example.com/c?x=1.",
-      "https://example.com/c?x=1",
-    ]);
-  });
-
-  it("keeps a link that ends in punctuation of its own", () => {
-    expect(linksIn("<https://example.com/search?q=wow!>")).toEqual([
-      "https://example.com/search?q=wow!",
-      "https://example.com/search?q=wow",
-    ]);
-    expect(linksIn("https://example.com/a")).toEqual(["https://example.com/a"]);
-  });
-
-  it("keeps a bracket the link opened, and drops one the sentence did", () => {
-    expect(
-      linksIn(
-        "Compare https://en.wikipedia.org/wiki/Foo_(bar) (or https://example.com/a?x[0]=1). 'https://example.com/q'",
-      ),
-    ).toEqual([
-      "https://en.wikipedia.org/wiki/Foo_(bar)",
-      "https://example.com/a?x[0]=1).",
-      "https://example.com/a?x[0]=1",
-      "https://example.com/q'",
-      "https://example.com/q",
-    ]);
-  });
-
-  it("ends a link at full-width punctuation", () => {
-    expect(
-      linksIn("https://example.com/a。次（https://example.com/b）"),
-    ).toEqual(["https://example.com/a", "https://example.com/b"]);
-  });
-
-  it("leaves out a link longer than maxLinkLength", () => {
-    expect(linksIn(`https://example.com/${"a".repeat(maxLinkLength)}`)).toEqual(
-      [],
-    );
-  });
-
-  it("trims a long run of punctuation quickly", () => {
-    const started = performance.now();
-
-    expect(linksIn(`https://a${".".repeat(2000)}`).at(-1)).toBe("https://a");
-    expect(linksIn(`https://a${")".repeat(2000)}`).at(-1)).toBe("https://a");
-    expect(performance.now() - started).toBeLessThan(100);
-  });
-
-  it("finds none in text without http or https links", () => {
-    expect(linksIn("See example.com or ftp://example.com/file.")).toEqual([]);
-  });
-});
-
-describe("sameLink", () => {
-  it("ignores the host's case, the fragment and a bare host's slash", () => {
-    const link = sameLink("https://example.com/policy");
-
-    expect(sameLink("https://EXAMPLE.com/policy")).toBe(link);
-    expect(sameLink("https://example.com/policy#refunds")).toBe(link);
-    expect(sameLink("https://example.com")).toBe(
-      sameLink("https://example.com/"),
-    );
-  });
-
-  it("keeps the path as written, so /policy/ isn't /policy", () => {
-    expect(sameLink("https://example.com/policy/")).not.toBe(
-      sameLink("https://example.com/policy"),
-    );
-  });
-
-  it("keeps the query, so a link with data added isn't the same", () => {
-    expect(sameLink("https://example.com/policy?d=secret")).not.toBe(
-      sameLink("https://example.com/policy"),
-    );
-  });
-
-  it("is undefined for what isn't an http or https URL", () => {
-    expect(sameLink("not a url")).toBeUndefined();
-    expect(sameLink("file:///etc/passwd")).toBeUndefined();
   });
 });
 
@@ -352,6 +255,7 @@ describe("limitLinks", () => {
     const found = JSON.stringify([{ url: "https://found.example/a" }]);
     const search = tool({
       name: "web_search",
+      level: "public",
       description: "Searches.",
       input: z.object({}),
       run: async () => found,
@@ -372,10 +276,7 @@ describe("limitLinks", () => {
     expect(other).toBe(calculator);
   });
 
-  it.each([
-    ["customer", customerTools],
-    ["employee", employeeTools],
-  ])("keeps the reader's copies in the %s tools", async (_, toolsFor) => {
+  it("keeps the reader's copies", async () => {
     await asOwner("truncate page_copies");
     undiciFetch.mockImplementation(async () => new Response("Kept"));
     const saved: Promise<void>[] = [];
@@ -384,7 +285,7 @@ describe("limitLinks", () => {
       keepAlive: (work: Promise<void>) => void saved.push(work),
     };
     const read = limitLinks(
-      toolsFor({ reader, embedder: undefined }),
+      readingTools({ reader, embedder: undefined }),
       new Set(["https://example.com/a"]),
     ).find(({ name }) => name === "read_url")!;
 
@@ -394,13 +295,5 @@ describe("limitLinks", () => {
     await Promise.all(saved);
 
     expect(undiciFetch).toHaveBeenCalledTimes(1);
-  });
-
-  it("takes the links of a search's answer, and none from anything else", () => {
-    expect(searchLinks('[{"url":"https://a.example"},{"title":"x"}]')).toEqual([
-      "https://a.example",
-    ]);
-    expect(searchLinks("not json")).toEqual([]);
-    expect(searchLinks({ url: "https://a.example" })).toEqual([]);
   });
 });

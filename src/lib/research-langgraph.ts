@@ -34,6 +34,7 @@ import {
   researchQuestions,
   researchResult,
   researchTools,
+  terminal,
   type CallUsage,
   type Notebook,
   type ResearchResult,
@@ -177,7 +178,7 @@ async function runCalls(
 ): Promise<ModelMessage> {
   const content = [];
   for (const { toolCallId, toolName, input } of calls) {
-    const ran = await runTool(tools, toolName, input);
+    const ran = await runTool(tools, toolName, input, terminal);
     // The shared tools log their own calls. This one reached none of them.
     if (!tools.some(({ name }) => name === toolName)) {
       notebook.toolCalls.push(ran);

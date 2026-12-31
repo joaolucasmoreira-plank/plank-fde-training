@@ -16,7 +16,7 @@ export const metadata: Metadata = {
 async function AdminAssistant() {
   await requireUser("/admin/assistant", "admin");
   return (
-    <DocumentTitlesProvider titles={documentTitles(customer.chatSections)}>
+    <DocumentTitlesProvider titles={documentTitles()}>
       <Assistant assistant={customer.assistant} />
     </DocumentTitlesProvider>
   );

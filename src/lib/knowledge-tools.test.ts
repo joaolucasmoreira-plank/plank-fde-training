@@ -2,7 +2,6 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import {
   anchorOf,
-  customerSections,
   knowledgeTools,
   MAX_CAT_CHARACTERS,
 } from "./knowledge-tools.ts";
@@ -13,7 +12,7 @@ import {
   sections,
   type KnowledgeDocument,
 } from "./knowledge.ts";
-import { runTool, type Tool } from "./tool.ts";
+import { runTool, type Tool, type ToolLevel } from "./tool.ts";
 
 // A made-up document, added to the real ones while `longDocument` is set.
 const mocks = vi.hoisted(() => ({
@@ -40,13 +39,18 @@ vi.mock("./knowledge.ts", async (importOriginal) => {
 // builds the index itself.)
 beforeAll(() => indexKnowledge().then(() => undefined));
 
-const toolsBy = (tools: Tool[]) =>
-  Object.fromEntries(tools.map((tool) => [tool.name, tool]));
+/** The tools as a caller of this level has them. */
+const toolsBy = (tools: Tool[], level?: ToolLevel) =>
+  Object.fromEntries(
+    tools.map((tool) => [
+      tool.name,
+      { run: (input: Record<string, unknown>) => tool.run(input, { level }) },
+    ]),
+  );
 
-const employee = toolsBy(knowledgeTools(undefined, { embedder: undefined }));
-const customer = toolsBy(
-  knowledgeTools(customerSections, { embedder: undefined }),
-);
+const matching = knowledgeTools({ embedder: undefined });
+const viewer = toolsBy(matching, "viewer");
+const nobody = toolsBy(matching);
 
 const notFound = (path: string) =>
   `There is no document at "${path}". Call ls to see what there is, or find to search.`;
@@ -72,7 +76,7 @@ describe("find", () => {
   it("returns at most 10 chunks, one per line, with score, path#anchor, title and heading", async () => {
     const found: string[] = [];
     const tools = toolsBy(
-      knowledgeTools(undefined, {
+      knowledgeTools({
         embedder: undefined,
         onFound: (slug) => found.push(slug),
       }),
@@ -96,8 +100,8 @@ describe("find", () => {
     expect(found).toContain("customer-refunds");
   });
 
-  it("never returns a chunk outside the allowed sections", async () => {
-    const output = await customer.find.run({
+  it("returns only public chunks to a caller with no level", async () => {
+    const output = await nobody.find.run({
       query: "How do I connect to the VPN from home?",
     });
     for (const line of output.split("\n")) {
@@ -112,7 +116,7 @@ describe("find", () => {
         texts.map(() => new Array(EMBEDDING_DIMENSIONS).fill(0.1)),
       ),
     };
-    const { find } = toolsBy(knowledgeTools(customerSections, { embedder }));
+    const { find } = toolsBy(knowledgeTools({ embedder }));
     const output = await find.run({ query: "refund a damaged order" });
     expect(output).toMatch(
       /\n\n\(This search matched words, not meanings\.\)$/,
@@ -122,7 +126,7 @@ describe("find", () => {
   });
 
   it("says when nothing matches", async () => {
-    expect(await employee.find.run({ query: "zzqx" })).toBe(
+    expect(await viewer.find.run({ query: "zzqx" })).toBe(
       "Nothing in the knowledge base matches. Try other words, or call ls to browse it.",
     );
   });
@@ -154,7 +158,7 @@ describe("find", () => {
   });
 
   it("refuses an empty question", async () => {
-    await expect(employee.find.run({ query: "  " })).rejects.toThrow(
+    await expect(viewer.find.run({ query: "  " })).rejects.toThrow(
       "Invalid input",
     );
   });
@@ -168,15 +172,15 @@ describe("ls", () => {
         loadKnowledge().filter((d) => d.section === section).length,
       ]),
     );
-    expect(await employee.ls.run({})).toBe(
+    expect(await viewer.ls.run({})).toBe(
       sections
         .map((section) => `${section}/  ${counts[section]} documents`)
         .join("\n"),
     );
   });
 
-  it("lists only the customer sections for a customer", async () => {
-    const output = await customer.ls.run({ path: "" });
+  it("lists only the public sections to a caller with no level", async () => {
+    const output = await nobody.ls.run({ path: "" });
     expect(output.split("\n").map((line) => line.split("/")[0])).toEqual([
       "faq",
       "policies",
@@ -184,7 +188,7 @@ describe("ls", () => {
   });
 
   it("lists a section's documents with their titles and summaries", async () => {
-    const lines = (await employee.ls.run({ path: "policies" })).split("\n");
+    const lines = (await viewer.ls.run({ path: "policies" })).split("\n");
     expect(lines).toHaveLength(8);
     expect(lines).toContain(
       `${refunds}  Customer refunds: What support agents can refund on their own, and what goes to the support lead.`,
@@ -193,7 +197,7 @@ describe("ls", () => {
   });
 
   it("lists a document's anchors and headings", async () => {
-    expect(await employee.ls.run({ path: `/${refunds}.md` })).toBe(
+    expect(await viewer.ls.run({ path: `/${refunds}.md` })).toBe(
       [
         `${refunds}  Customer refunds`,
         `${refunds}#introduction  Introduction`,
@@ -210,7 +214,7 @@ describe("cat", () => {
   it("reads a whole document, and tells onRead", async () => {
     const read: string[] = [];
     const tools = toolsBy(
-      knowledgeTools(undefined, {
+      knowledgeTools({
         embedder: undefined,
         onRead: (slug) => read.push(slug),
       }),
@@ -226,13 +230,13 @@ describe("cat", () => {
   });
 
   it("reads one section by path#anchor, or by its heading as written", async () => {
-    const output = await employee.cat.run({ path: damaged });
+    const output = await viewer.cat.run({ path: damaged });
     expect(output).toMatch(
       /^# Customer refunds: Refunds for damaged and missing items\nPath: policies\/customer-refunds#refunds-for-damaged-and-missing-items\n/,
     );
     expect(output).not.toContain("## ");
     expect(
-      await employee.cat.run({
+      await viewer.cat.run({
         path: `${refunds}#Refunds for damaged and missing items`,
       }),
     ).toBe(output);
@@ -240,7 +244,7 @@ describe("cat", () => {
 
   it("returns every real document whole", async () => {
     for (const document of loadKnowledge()) {
-      const output = await employee.cat.run({
+      const output = await viewer.cat.run({
         path: `${document.section}/${document.slug}`,
       });
       expect(output).toContain(document.body.trim());
@@ -274,7 +278,7 @@ describe("cat", () => {
     it("lists its sections and asks for one, without its body or onRead", async () => {
       const read: string[] = [];
       const tools = toolsBy(
-        knowledgeTools(undefined, {
+        knowledgeTools({
           embedder: undefined,
           onRead: (slug) => read.push(slug),
         }),
@@ -300,7 +304,7 @@ describe("cat", () => {
     it("returns a section, and tells onRead", async () => {
       const read: string[] = [];
       const tools = toolsBy(
-        knowledgeTools(undefined, {
+        knowledgeTools({
           embedder: undefined,
           onRead: (slug) => read.push(slug),
         }),
@@ -314,7 +318,7 @@ describe("cat", () => {
   });
 
   it("names a document's anchors when the anchor is wrong", async () => {
-    await expect(employee.cat.run({ path: `${refunds}#nope` })).rejects.toThrow(
+    await expect(viewer.cat.run({ path: `${refunds}#nope` })).rejects.toThrow(
       `There is no #nope in ${refunds}. Its anchors are: #introduction, #refunds-support-agents-can-approve,`,
     );
   });
@@ -322,26 +326,26 @@ describe("cat", () => {
 
 describe("grep", () => {
   it("finds a pattern across the knowledge base, each line with its path#anchor", async () => {
-    const output = await employee.grep.run({ pattern: "VPN" });
+    const output = await viewer.grep.run({ pattern: "VPN" });
     expect(output).toContain("it/vpn-access: title: VPN access");
     expect(output).toMatch(/^it\/vpn-access#[a-z0-9-]+: .*VPN/im);
   });
 
   it("finds a pattern in one document, or one of its sections", async () => {
     const lines = (
-      await employee.grep.run({ pattern: "refund", path: refunds })
+      await viewer.grep.run({ pattern: "refund", path: refunds })
     ).split("\n");
     expect(lines.length).toBeGreaterThan(1);
     expect(lines.every((line) => line.startsWith(refunds))).toBe(true);
 
     const section = (
-      await employee.grep.run({ pattern: "refund", path: damaged })
+      await viewer.grep.run({ pattern: "refund", path: damaged })
     ).split("\n");
     expect(section.every((line) => line.startsWith(`${damaged}: `))).toBe(true);
   });
 
   it("caps the lines it returns, and says so", async () => {
-    const output = await employee.grep.run({ pattern: "the" });
+    const output = await viewer.grep.run({ pattern: "the" });
     const [lines, note] = output.split("\n\n");
     expect(lines.split("\n")).toHaveLength(50);
     expect(note).toBe(
@@ -350,20 +354,20 @@ describe("grep", () => {
   });
 
   it("says when no line holds the pattern", async () => {
-    expect(await employee.grep.run({ pattern: "zzqx" })).toBe(
+    expect(await viewer.grep.run({ pattern: "zzqx" })).toBe(
       'No line holds "zzqx".',
     );
   });
 
-  it("searches only the allowed sections when no path is given", async () => {
-    const output = await customer.grep.run({ pattern: "VPN" });
+  it("searches only the public sections for a caller with no level", async () => {
+    const output = await nobody.grep.run({ pattern: "VPN" });
     for (const line of output.split("\n")) {
       expect(line).toMatch(/^(faq|policies)\//);
     }
   });
 });
 
-describe("a path outside the allowed sections", () => {
+describe("a path outside the public sections, with no level", () => {
   it.each([
     "it",
     "it/vpn-access",
@@ -373,29 +377,29 @@ describe("a path outside the allowed sections", () => {
     const plain = path.split("#")[0];
     const message = notFound(plain);
     if (plain.includes("/")) {
-      await expect(customer.ls.run({ path })).rejects.toThrow(message);
-      await expect(customer.cat.run({ path })).rejects.toThrow(message);
+      await expect(nobody.ls.run({ path })).rejects.toThrow(message);
+      await expect(nobody.cat.run({ path })).rejects.toThrow(message);
     } else {
-      await expect(customer.ls.run({ path })).rejects.toThrow(message);
+      await expect(nobody.ls.run({ path })).rejects.toThrow(message);
     }
     await expect(
-      customer.grep.run({ pattern: "the", path: plain }),
+      nobody.grep.run({ pattern: "the", path: plain }),
     ).rejects.toThrow(message);
   });
 
   it.each(["legal", "policies/nope", "policies/customer-refunds/x"])(
     "is the error a wrong path gets: %s",
     async (path) => {
-      await expect(customer.ls.run({ path })).rejects.toThrow(notFound(path));
-      await expect(customer.cat.run({ path })).rejects.toThrow(notFound(path));
-      await expect(customer.grep.run({ pattern: "the", path })).rejects.toThrow(
+      await expect(nobody.ls.run({ path })).rejects.toThrow(notFound(path));
+      await expect(nobody.cat.run({ path })).rejects.toThrow(notFound(path));
+      await expect(nobody.grep.run({ pattern: "the", path })).rejects.toThrow(
         notFound(path),
       );
     },
   );
 
-  it("is open to an employee", async () => {
-    expect(await employee.cat.run({ path: "it/vpn-access" })).toMatch(
+  it("is open to a viewer", async () => {
+    expect(await viewer.cat.run({ path: "it/vpn-access" })).toMatch(
       /^# VPN access\n/,
     );
   });

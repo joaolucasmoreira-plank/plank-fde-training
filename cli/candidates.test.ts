@@ -62,13 +62,13 @@ describe("chatCandidates", () => {
     expect(new Set(cases.map(({ id }) => id)).size).toBe(2);
     expect(cases[0]).toMatchObject({ ...drafted, source: "synthetic" });
     expect(JSON.stringify(model.doGenerateCalls[0].prompt)).toMatch(
-      /(faq|policies)\//,
+      /(faq|policies|people|it|manuals)\//,
     );
   });
 
   it("refuses more cases than there are documents, before any call", async () => {
     const model = replying(drafted);
-    await expect(chatCandidates(50, model)).rejects.toThrow(/at most 19/);
+    await expect(chatCandidates(53, model)).rejects.toThrow(/at most 52/);
     expect(model.doGenerateCalls).toHaveLength(0);
   });
 });

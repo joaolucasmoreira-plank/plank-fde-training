@@ -244,14 +244,10 @@ export function listDocuments(): DocumentListing[] {
   });
 }
 
-/** The title of each document in these sections, by its path. */
-export function documentTitles(
-  sections: readonly Section[],
-): Record<string, string> {
+/** Every document's title, by its path. */
+export function documentTitles(): Record<string, string> {
   return Object.fromEntries(
-    listDocuments()
-      .filter(({ section }) => sections.includes(section))
-      .map(({ path, title }) => [path, title]),
+    listDocuments().map(({ path, title }) => [path, title]),
   );
 }
 

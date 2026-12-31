@@ -44,12 +44,12 @@ describe("/chat", () => {
     expect(markup).toContain("New chat");
   });
 
-  it("gives the chat the documents it may read, and no others", async () => {
+  it("gives the chat the title of every document", async () => {
     const markup = await render();
 
     expect(markup).toMatch(/data-titles="[^"]*faq\/faq-expenses/);
     expect(markup).toMatch(/data-titles="[^"]*policies\/customer-refunds/);
-    expect(markup).not.toMatch(/data-titles="[^"]*(manuals|people|it)\//);
+    expect(markup).toMatch(/data-titles="[^"]*people\/annual-leave/);
   });
 
   it("opens on a new conversation, with a fresh id for each visit", async () => {

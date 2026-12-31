@@ -671,6 +671,7 @@ describe("investigateRequest", () => {
       "Badge printer out of labels\n\nThe printer at reception reports a feed error.",
       { modelId: "research" },
       {
+        level: "agent",
         limits: { time: pageInvestigationTime },
         reader: { person: "ana@example.com", keepAlive: after },
         onSpend: expect.any(Function),
