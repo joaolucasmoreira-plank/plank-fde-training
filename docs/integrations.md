@@ -225,7 +225,7 @@ GitHub [doesn't recommend personal tokens for production automation](https://git
 
 - **Off:** unset `GITHUB_MCP_TOKEN` and `GITHUB_WEBHOOK_SECRET`, deploy again, and delete the webhook on GitHub. `/admin/tickets` still lists the requests, and says that no ticketing system is connected. `sync-tickets` still maps the requests and contacts, and applies the rules, every hour, and `reconcile-tickets` does nothing. A terminal without the token keeps `find_ticket` and `find_contact`, which don't need GitHub, and files and comments only with a token [its person connected](#who-a-ticket-is-filed-as). The rows already copied stay in the database, and `find_ticket` still finds them, saying that they may be out of date. With the token back, the sync continues from the last change.
 - **Only the webhook off:** delete it in the repository's settings on GitHub, or unset `GITHUB_WEBHOOK_SECRET` and deploy again, and the route answers 503. The hourly pull and the nightly check go on.
-- **Rolled back to a version from before Day 28:** first approve or reject the documents waiting in the inbox, since that version fails to file one read by this one. `/admin/tickets` is empty until the next sync.
+- **Rolled back to an older version:** one from before Day 30 can't run on today's database ([why](data-layer.md#each-customers-rows)). Undo a change with a fix.
 - **Removed:** revert the code and the schema. The schema never drops a table, so `shared_tickets`, `contacts`, `syncs`, `ticket_log` and `filings` stay in production until someone drops them by hand, and so does the trigger on `requests`. Without `filings`, WorkBot forgets which keys it used. The tickets themselves stay in GitHub.
 
 ## Out of scope

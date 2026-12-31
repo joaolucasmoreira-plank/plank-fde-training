@@ -197,6 +197,17 @@ There are 2 exceptions. `next.config.ts` reads `CUSTOMER`, to write it into the 
 - Anything with one right answer is a rule, in `content/rules.rules` or the customer's rules, not a line in a prompt.
 - A copy always says how old it is, to the person or the model that reads it.
 
+### The security page stays true
+
+`docs/security.md` is what a customer's security reviewer reads. Update it in the same change when you add or change:
+
+- a table, or how long something is kept. `src/lib/tenants.test.ts` fails when a table is missing from it;
+- an access level, or what a page, action, route or tool allows;
+- a secret, or a company that gets data, or what one gets;
+- a gap it lists: remove it once it's closed, and add one you find, with its ticket.
+
+Link each claim to its code and test. The repository is public, so say what a gap is, never how to use it. What a provider says needs a link to its own page and the date it was read.
+
 ### Every page, action and route names a level
 
 `src/lib/auth.ts` decides who is signed in, through Neon Auth and the list in the `people` table (`src/lib/people.ts`), where each person is a `viewer`, an `agent` or an `admin` (`src/lib/levels.ts`). A viewer only reads, anything that changes a request or calls a model needs an agent, and the admin area an admin. `docs/architecture.md`, "Access levels", has the rest.

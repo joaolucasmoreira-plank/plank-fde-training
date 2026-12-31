@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+
 import { PGlite } from "@electric-sql/pglite";
 import { vector } from "@electric-sql/pglite-pgvector";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -309,6 +311,24 @@ const sharedKeys = `
   )`;
 
 describe("every table", () => {
+  it("is in the security page's list of what is stored", async () => {
+    await openAs(fieldstone);
+    const { rows: tables } = await db.query<{ name: string }>(
+      `select relname as name from pg_class
+       where relnamespace = 'public'::regnamespace and relkind in ('r', 'p')`,
+    );
+    const page = readFileSync("docs/security.md", "utf8");
+    // The middle column of the table under "## Data".
+    const [data] = page.split(/^## Data$/m)[1].split(/^## /m);
+    const listed = data
+      .split("\n")
+      .flatMap((row) => row.split("|")[2]?.match(/\w+(?=`)/g) ?? []);
+    // It may also list a table the code no longer makes: its rows stay.
+    expect(
+      tables.map(({ name }) => name).filter((name) => !listed.includes(name)),
+    ).toEqual([]);
+  });
+
   it("is protected, and has the tenant in its keys", async () => {
     const query = await openAs(fieldstone);
     expect(await query(unprotected)).toEqual([]);

@@ -130,7 +130,7 @@ An entity is a kind of record WorkBot keeps, such as vendors. Every customer get
 
 1. Write `content/entities/<name>.json`, as below.
 2. Run `pnpm generate`. It prints each file it writes.
-3. If its records hold people's details, add its table to [the README's list](../README.md#personal-data), then run `pnpm format`. The table is called by the `plural`, with `_` for each hyphen.
+3. Add its table to [the security page's list](security.md#data), with what it holds and how long it's kept, then run `pnpm format`. `pnpm test` fails without it. The table is called by the `plural`, with `_` for each hyphen.
 4. Run `pnpm check`, and commit the description with the generated files.
 
 The table is made the next time the database opens. [Entities](entities.md) says how to change one, and what is generated.
@@ -272,13 +272,13 @@ The build fails, and so does every program that reads the rules, with the file a
 
 Counted on 2026-12-30:
 
-| To add                                      | You write                                                              | Files that change                                                                     |
-| ------------------------------------------- | ---------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| A customer                                  | 2 files                                                                | 2                                                                                     |
-| A rule                                      | 1 file, and a row in the docs for the product's or Fieldstone Supply's | 1 or 2                                                                                |
-| An entity                                   | 1 file, and a row in the README for people's details                   | 7: the description, 4 of its own and 2 that list every entity. The README is one more |
-| A field on an entity                        | 1 file                                                                 | 2, or 3 when it's required                                                            |
-| A field on a request, which isn't an entity | [20 files](architecture.md#the-counts)                                 | 20, or 12 for plain text                                                              |
+| To add                                      | You write                                                              | Files that change                                                                 |
+| ------------------------------------------- | ---------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| A customer                                  | 2 files                                                                | 2                                                                                 |
+| A rule                                      | 1 file, and a row in the docs for the product's or Fieldstone Supply's | 1 or 2                                                                            |
+| An entity                                   | 1 file, and a row on the security page                                 | 8: the description, 4 of its own, 2 that list every entity, and the security page |
+| A field on an entity                        | 1 file                                                                 | 2, or 3 when it's required                                                        |
+| A field on a request, which isn't an entity | [20 files](architecture.md#the-counts)                                 | 20, or 12 for plain text                                                          |
 
 A customer whose documents need other folders or owners takes [4 files of code more](architecture.md#the-counts).
 
