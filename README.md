@@ -125,6 +125,7 @@ In Postgres:
 | A copy of the customer's GitHub tickets, with GitHub's own record of each and its people's logins                                                                                       | `shared_tickets`                                 | When it's deleted on GitHub, or by the next nightly check                                                                        |
 | A copy of each request as a ticket, with its original record                                                                                                                            | `shared_tickets`                                 | Until the request is deleted                                                                                                     |
 | Contacts: names, companies, emails and phones of people on GitHub's tickets and in documents, with what the source said about each, even after the request and its document are deleted | `contacts`                                       | Not deleted. A rule's change keeps the value before it. One deleted by hand comes back within the hour while its document exists |
+| Vendors and locations: names, emails, phones, addresses and notes, which may name anyone                                                                                                | `vendors`, `locations`                           | Not deleted                                                                                                                      |
 | Which admins hold each role, and who gave it, by email                                                                                                                                  | `roles`                                          | Until an admin removes it                                                                                                        |
 | The text of the web pages each person had WorkBot read, by email                                                                                                                        | `page_copies`                                    | About a day                                                                                                                      |
 | Who made each model call, by email, and its cost, never what was asked or answered                                                                                                      | `traces`                                         | Not deleted                                                                                                                      |
@@ -152,6 +153,9 @@ Outside Postgres:
 
 [`docs/architecture.md`](docs/architecture.md) explains how WorkBot fits
 together: what runs, where the state is, which model does what, and why.
+
+[`docs/config.md`](docs/config.md) is the guide to adding a customer, a rule or a kind of
+record: what goes where, which value wins, the steps, and what isn't built.
 
 [`docs/integrations.md`](docs/integrations.md) has the route to each of the customer's
 systems, what the ticketing ones cost, and the ticket flow. Only GitHub's is built: WorkBot copies

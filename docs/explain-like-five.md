@@ -100,6 +100,14 @@ For now you can add and see records, not edit or delete them. Each person can ad
 
 **Stop slow tests from failing CI (more time on the exam clock).** Before a new version of WorkBot goes live, thousands of small automatic tests check it. Each one had 5 seconds, and when the computer was busy, a few ran slightly over and failed with nothing broken. That could hold back a good version until someone ran the tests again. We timed it: most of the wait is setting up an empty practice database, which takes about half a second on a quiet computer and over 3 on a busy one. Now every test has 30 seconds. One that is really stuck still fails, but it takes 30 seconds to say so.
 
+**Run `pnpm check` in parallel, and skip what didn't change (only washing the dirty dishes).** `pnpm check` is the command that looks a change over before it goes live. It does 10 jobs, such as running the tests and building the app, and it used to do all 10, one after another, every time. Now it does them side by side, and skips any job where nothing it looks at has changed.
+
+- **Nothing changed:** it takes under a second.
+- **Everything has to run:** on a quiet laptop it took 80 seconds instead of 128. On a busy one, there is little gain.
+- **On GitHub's computers:** checking the same version twice is almost instant. Checking a new one isn't clearly faster yet, because the tests take nearly all the time.
+
+A job that fails is never skipped the next time. To run everything anyway, use `pnpm check --force`.
+
 **Give people roles, starting with the finance lead (a name on the door).** WorkBot already stopped large invoices so the finance lead could check them, but it didn't know who that was, so it asked every admin. Now an admin can open `/admin/settings` and press "Make finance lead" beside a person. The page shows who gave the role and when.
 
 - **An invoice over 5,000 in the inbox:** only the finance leads get the message and the daily reminder, and only they can approve or reject it. Other admins see "Waiting for the finance lead".

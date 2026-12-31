@@ -126,9 +126,15 @@ describe("propose", () => {
     expect(await propose("Wifi goes to IT", model, spent)).toEqual(wifiRule);
 
     const prompt = sent(model, 0);
-    // None of these but the grammar is in docs/config.md, which goes in whole.
+    // Only the guide's part about the language goes in, whole, and none of
+    // these but the grammar is in it.
     const guide = JSON.stringify(await readFile("docs/config.md", "utf8"));
     expect(prompt).toContain("<rule>     ::=");
+    expect(prompt).toContain("When a file is wrong");
+    for (const other of ["Add a customer", "Add an entity", "The numbers"]) {
+      expect(guide).toContain(`## ${other}`);
+      expect(prompt).not.toContain(other);
+    }
     for (const part of [
       "Wifi goes to IT",
       "contact: reads its phone, company and email",
