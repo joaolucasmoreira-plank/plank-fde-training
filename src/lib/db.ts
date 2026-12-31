@@ -5,6 +5,7 @@ import path from "node:path";
 
 import { config } from "./config.ts";
 import { copyContacts } from "./document-contacts.ts";
+import { cleanSavedErrors } from "./redact.ts";
 import { schema } from "./schema.ts";
 
 /** One row of a result, keyed by column name. */
@@ -120,6 +121,7 @@ async function open(): Promise<Run> {
       );
     }
     await copyContacts(current.run);
+    await cleanSavedErrors(current.run);
   } catch (error) {
     // The next query opens a new connection, so don't leave this one open.
     await current.close().catch(() => {});

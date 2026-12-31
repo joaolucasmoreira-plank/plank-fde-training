@@ -7,6 +7,7 @@ import { z } from "zod";
 
 import { query, reasonOf } from "./db.ts";
 import { findModel, requestCost } from "./models.ts";
+import { traceError } from "./redact.ts";
 
 // Every model call, kept in the `traces` table: whose it was, what it was
 // for, its tokens, dollars and milliseconds, and whether it failed. Never
@@ -81,17 +82,16 @@ type Trace = TraceContext &
 /** How long a call waits for its trace to be saved. */
 export const saveTimeoutMs = 2_000;
 
-const maxErrorLength = 500;
-
 let unsaved = 0;
 /** How many traces this process couldn't save, so a sum of them can be told incomplete. */
 export const unsavedTraces = () => unsaved;
 
 // Why a call failed, without what was said: these errors quote the reply.
+// Others can quote what was sent, so personal data in them becomes labels.
 function errorText(error: unknown): string {
   const quotes =
     error instanceof Error && /JSONParse|TypeValidation/.test(error.name);
-  return (quotes ? error.name : reasonOf(error)).slice(0, maxErrorLength);
+  return traceError(quotes ? error.name : reasonOf(error));
 }
 
 /**
@@ -125,8 +125,8 @@ export async function recordTrace(
     await Promise.race([
       query(
         `insert into traces (person, name, prompt, model, input, output,
-           cached, dollars, ms, ok, stopped, error, fallback)
-         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
+           cached, dollars, ms, ok, stopped, error, fallback, redacted)
+         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, true)`,
         [
           trace.person,
           trace.name,

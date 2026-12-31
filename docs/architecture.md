@@ -121,7 +121,7 @@ Tokens read from the prompt cache cost a tenth of the input price on Haiku and G
 4. **Knowledge** is Markdown in `content/knowledge`, reviewed like code. `chunks` is its search index, which can be rebuilt. `notes` holds what the terminal's chat was asked to note.
 5. **Tickets and contacts**: `ticket_drafts` holds, for a day, what the admin assistant prepared for GitHub. `shared_tickets` holds the customer's GitHub issues and WorkBot's requests in one shape, [described in The data layer](data-layer.md#one-shape). A trigger keeps a request's ticket in step, `syncs` says when GitHub's were last pulled and reconciled, and `ticket_log` how late each change arrived. Pages read the copy, never GitHub, so they work while GitHub is down. A ticket deleted there leaves the copy too. `contacts` holds the people and companies on GitHub's tickets and in documents, and outlives both. [Rules](data-layer.md#the-rules), not a model, clean both as they're saved, and `changes` keeps what they changed. `tickets`, the table from before, stays empty. `filings` holds one row for each ticket or comment WorkBot wrote on GitHub, by its key, so none is written twice. `page_copies` holds the web pages each person had WorkBot read, for a day, and `page_reads` how each read went, [described in The data layer](data-layer.md#the-web-pages-we-keep).
 6. **Roles**: `roles` holds who has each [role](#roles), who gave it and when.
-7. **Operations**: `prompts` holds the chat's prompt versions, `traces` each model call's cost and outcome (errors, but never the prompt or reply), and `rate_limits` the counts all servers share.
+7. **Operations**: `prompts` holds the chat's prompt versions, `traces` each model call's cost and outcome (errors, with labels such as `[email]` for personal data, but never the prompt or reply), and `rate_limits` the counts all servers share.
 
 Every row belongs to one customer, and Postgres shows each connection only its own: [The data layer](data-layer.md#each-customers-rows) says how.
 
@@ -451,7 +451,7 @@ flowchart TB
         Providers["routing.ts: task → model<br/>providers.ts · models.ts · catalog.ts"]
         Analytics["analytics (PostHog events)"]
         Prompts["prompts.ts: promptOf<br/>versions · split"]
-        Tracing["tracing.ts: withTrace · traced<br/>traceSummary · modelHealth · spend"]
+        Tracing["tracing.ts: withTrace · traced<br/>redact.ts: labels in errors<br/>traceSummary · modelHealth · spend"]
         Scoreboard["scoreboard.ts<br/>eval runs · frameworks · fleet"]
         GitHubMcp["github.ts: withGitHub<br/>mcp.ts: connect · withConnection"]
         Tickets["tickets.ts: syncTickets · reconcile · receiveIssue<br/>ticketOf · saveTickets · listTickets · findTickets"]

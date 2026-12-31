@@ -274,6 +274,12 @@ export const schema: readonly string[] = [
   // Whether the call answered for a model that was down.
   `alter table traces
     add column if not exists fallback boolean not null default false`,
+  // Whether personal data in its error was replaced (src/lib/redact.ts). False
+  // for the rows from before that, which are cleaned when the database opens.
+  `alter table traces
+    add column if not exists redacted boolean not null default false`,
+  `create index if not exists traces_unredacted_idx
+    on traces (id) where error is not null and not redacted`,
   // The versions of each prompt and their shares of traffic
   // (src/lib/prompts.ts).
   `create table if not exists prompts (
