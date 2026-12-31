@@ -56,6 +56,13 @@ describe("redact", () => {
     [`token%3Dsk-${secret}`, "token%3D[key]"],
     ["q=%20123-45-6789", "q=%20[ssn]"],
     ["q=%204111111111111111", "q=%20[card]"],
+    ["4111%201111%201111%201111", "[card]"],
+    [String.raw`4111\u00a01111\u00a01111\u00a01111`, "[card]"],
+    ["3782%20822463%2010005", "[card]"],
+    ["+1 209-555-0147 +1 209-555-0148", "[phone] [phone]"],
+    ["+55 11 98765-4321 +44 20 7946 0958", "[phone] [phone]"],
+    ["+1 209-555-0147 429", "[phone] 429"],
+    ["?phone=+1+209+555+0147", "?phone=[phone]"],
   ])("replaces %s", (text, clean) => {
     expect(redact(text)).toBe(clean);
     expect(redact(`Refused: ${text}, sorry`)).toBe(`Refused: ${clean}, sorry`);

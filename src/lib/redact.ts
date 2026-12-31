@@ -12,6 +12,8 @@ const end = String.raw`(?!\w|[.-]\d)`;
 const hyphen = String.raw`(?:[-\u2010-\u2015]|\\u201[0-5])`;
 const separator = String.raw`(?:${hyphen}|[ \t\u00a0\u202f.+]|%20|\\u(?:00a0|202f))`;
 const gap = `${separator}{1,3}`;
+// Between a phone's digits. A + after a space starts the next phone.
+const inPhone = String.raw`(?:(?!(?:[ \t\u00a0\u202f]|%20)\+)(?:[()]|%2[89]|${separator})){0,3}`;
 
 // Not inside a name with hyphens either. "sk-" and "pa-" are short, so what
 // follows them needs a digit, or the stars of a masked key.
@@ -41,7 +43,7 @@ const phones = new RegExp(
   [
     // With a country code, unless it's a decimal, such as +12500000.00, or a
     // date after a + in a link.
-    String.raw`(?<!\d)(?:\+|%2B)(?!\d+\.\d+(?!\.?\d)|\d{4}-\d{2}-\d{2})[1-9](?:(?:[()]|%2[89]|${separator}){0,3}\d){7,14}(?!\d)`,
+    String.raw`(?<!\d)(?:\+|%2B)(?!\d+\.\d+(?!\.?\d)|\d{4}-\d{2}-\d{2})(?:1(?:${inPhone}\d){10}|[1-9](?:${inPhone}\d){7,14})(?!\d)`,
     // With an area code in brackets.
     String.raw`(?:1${gap})?(?:\(|%28)\d{2,4}(?:\)|%29)${separator}{0,3}\d{3,5}${gap}\d{4}(?!\d)`,
     // North America's 3, 3 and 4 digits, with or without an extension.
@@ -56,7 +58,8 @@ const phones = new RegExp(
 
 /** Whether a number passes the checksum every card number does (Luhn's). */
 function isCard(text: string): boolean {
-  const digits = text.replace(/\D/g, "");
+  // An encoded separator, such as %20, has digits of its own.
+  const digits = text.replace(new RegExp(separator, "gi"), "");
   let sum = 0;
   for (let i = 0; i < digits.length; i++) {
     const digit = Number(digits[digits.length - 1 - i]);
