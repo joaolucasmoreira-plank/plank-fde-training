@@ -9,7 +9,7 @@ Two words, used the same way throughout:
 
 ## What is built
 
-Ticketing, on Day 27. [`src/lib/mcp.ts`](../src/lib/mcp.ts) connects to any MCP server, and [`src/lib/github.ts`](../src/lib/github.ts) to GitHub's. [`src/lib/tickets.ts`](../src/lib/tickets.ts) keeps a copy of the tickets in Postgres, [in 3 ways](data-layer.md#how-the-ticket-copy-stays-fresh), and `/admin/tickets` shows it. [`src/lib/ticket-tools.ts`](../src/lib/ticket-tools.ts) holds the tools. The 2 that find are for admins, in the terminal chat and the web chat. The 2 that write are only in the terminal chat.
+Ticketing, on Day 27. [`src/lib/mcp.ts`](../src/lib/mcp.ts) connects to any MCP server, and [`src/lib/github.ts`](../src/lib/github.ts) to GitHub's. [`src/lib/tickets.ts`](../src/lib/tickets.ts) keeps a copy of the tickets in Postgres, [in 3 ways](data-layer.md#how-the-ticket-copy-stays-fresh), and `/admin/tickets` shows it. [`src/lib/ticket-tools.ts`](../src/lib/ticket-tools.ts) holds the tools. The 2 that find are for admins, in the terminal chat and the web chat. The 2 that write are in the terminal chat and, as drafts a person sends, in the admin assistant ([`src/lib/ticket-drafts.ts`](../src/lib/ticket-drafts.ts)).
 
 | Tool                | What it does                                      | Writes?        | What makes it safe to repeat                                     |
 | ------------------- | ------------------------------------------------- | -------------- | ---------------------------------------------------------------- |
@@ -91,9 +91,9 @@ At our use, price doesn't decide: Composio's free plan covers it, Nango's probab
 ```mermaid
 flowchart LR
   Person["Person"]
-  Chat["Terminal chat"]
+  Chat["Terminal chat or<br/>admin assistant"]
   Write["file_ticket,<br/>comment_on_ticket"]
-  Confirm{"Person types yes<br/>to the whole text?"}
+  Confirm{"Person agrees<br/>to the whole text?"}
   Filings[("filings<br/>one row per key")]
   GitHub["GitHub Issues<br/>through GitHub's MCP server"]
   Sync["sync-tickets<br/>every hour"]
@@ -124,6 +124,7 @@ flowchart LR
 Thick arrows marked WRITE change something. Every other arrow reads or passes control. Only one write leaves WorkBot: the one to GitHub, after the person confirms.
 
 - **Code holds the write, not the prompt.** The chat reads web pages, and a malicious one could tell the model to file something. The tool itself shows the person the whole text, signature included, and waits for a `y` or `yes`. The model can't answer, skip the question or change the text after it. Piped input can't say yes. Text with characters a terminal doesn't show is refused, so nobody agrees to words they can't see.
+- **In the admin assistant, the tools only save a draft.** The page shows the same whole text, as plain text, with Send and Cancel. Send gives the server the draft's id, never the text, so a changed request can't change what is sent. Only the admin who asked can send it, within a day, and each admin can send 10 every 10 minutes. Asking again with the same key replaces the draft. The model isn't told what the person pressed. `/chat` has neither tool, and nor does a service.
 - **The person or the model names each write with a key**, such as `REQ-88`. GitHub's tools take none, so we keep a row per key in `filings`. A repeated key gets the first ticket's link, whatever the new text says. A ticket and a comment may share a key.
 - **Each write is signed.** Its last line is `Filed by WorkBot (REQ-88).` or `Commented by WorkBot (REQ-88).`, so anyone can find it on GitHub.
 - **When GitHub's answer is lost, the next try looks before it writes.** The key is taken only once the connection is open, so a failed connection doesn't use it up. Any failure after that leaves the key as unknown, even an error from GitHub, since the write may have worked. The next try reads the issues changed since then, or the ticket's comments, for the signature as the last line. It records what it finds, and writes only when there's nothing. A call that never came back counts as unknown after 5 minutes. If the look fails, nothing is written.
@@ -134,7 +135,7 @@ Thick arrows marked WRITE change something. Every other arrow reads or passes co
 
 - Keys live in one database. A laptop and production don't share them, so each could file under the same key.
 - Someone who edits a ticket's last line before the look hides it, and someone who copies the signature as their own last line is taken for WorkBot. Both matter only after a lost answer.
-- **Before the web chat gets the 2 tools that write,** it needs its own confirmation, checked on the server, and a limit per person. Its replies already link only to our pages, the person's own links, search results and tickets.
+- The assistant reads web pages, so one could talk it into preparing a bad draft. It can't send it, but a person who presses Send without reading could.
 
 ## What we measured
 
@@ -198,7 +199,7 @@ GitHub shows the account of the token that wrote. An admin can connect their own
 1. On GitHub, [make a fine-grained token](https://github.com/settings/personal-access-tokens/new) for only the ticketing repository, with the Issues permission set to Read and write. The GitHub account must have access to that repository. Someone who is only an outside collaborator of an organization can't make one that reaches it: [GitHub gives them classic tokens](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens), which WorkBot refuses, since they can't be limited to one repository.
 2. Paste it at `/settings`, under Connections, or run `pnpm users connect <email>`, which asks for it. WorkBot reads the repository's tickets with it, and saves it only if that works. It can't check that the token may write without writing, so one that only reads fails at its first ticket.
 
-**Where it's used:** today only in `pnpm chat --as <email>`, from the database that chat reads. A token connected on production isn't in a laptop's database.
+**Where it's used:** in the assistant at `/admin/assistant`, and in `pnpm chat --as <email>`, from the database that chat reads. A token connected on production isn't in a laptop's database.
 
 **When it stops working,** because it expired, was ended on GitHub or can't be opened, the write fails and says to connect it again. WorkBot never uses the app's token in its place. With no token connected, it does use the app's, and without either it sends nothing and says so.
 

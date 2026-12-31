@@ -52,6 +52,9 @@ describe("/admin/assistant", () => {
       /<section[^>]*aria-label="Assistant"[^>]*h-\[32rem\]/,
     );
     expect(markup).toContain('data-path="/admin/assistant"');
+    expect(createChat).toHaveBeenLastCalledWith(
+      expect.objectContaining({ drafts: true }),
+    );
   });
 
   it("keeps its conversation apart from /chat's saved ones", async () => {

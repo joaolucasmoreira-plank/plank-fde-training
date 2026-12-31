@@ -9,6 +9,8 @@ import { z } from "zod";
 export const PostChatRequest = z.object({
   id: z.string().min(1),
   messages: z.array(z.unknown()).min(1),
+  /** Whether the page can show drafts of tickets. An admin's reply may then prepare them. */
+  drafts: z.boolean().optional(),
 });
 export type PostChatRequest = z.infer<typeof PostChatRequest>;
 

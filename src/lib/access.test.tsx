@@ -337,6 +337,7 @@ const actions: Record<string, [Level, ...unknown[]] | "open"> = {
   connectGitHub: ["admin", {}, form()],
   disconnectGitHub: ["admin"],
   revokeGitHub: ["admin", form({ email: "nobody@example.com" })],
+  decideDraft: ["admin", none, {}, form({ decision: "cancel" })],
   changeRole: ["admin", form()],
   saveSplit: ["admin", {}, form()],
   addPromptVersion: ["admin", {}, form()],

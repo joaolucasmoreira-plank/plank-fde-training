@@ -27,10 +27,11 @@ import {
 import { tool, type Tool } from "./tool.ts";
 
 // The tools that find requests, tickets and contacts, and file and comment on
-// GitHub's tickets. Finding reads Postgres. Only the terminal chat has the 2
-// that write. Writing goes to GitHub, once per key, after `confirm` has shown a person the whole text and they
-// said yes: code asks, so the model can't skip it. The terminal chat runs
-// this file in Node, so it imports by relative path.
+// GitHub's tickets. Finding reads Postgres. Writing goes to GitHub, once per
+// key, after `confirm` has shown a person the whole text and they said yes:
+// code asks, so the model can't skip it. The terminal chat asks as it runs,
+// and the admin assistant with a draft (ticket-drafts.ts). The terminal chat
+// runs this file in Node, so it imports by relative path.
 
 /** Shows a person exactly what would be sent, and answers whether they agree. */
 export type Confirm = (preview: string) => Promise<boolean>;
@@ -187,7 +188,11 @@ export function ticketTools(confirm: Confirm, person?: string): Tool[] {
     if (earlier) return before(earlier);
     const { own, token } = await currentToken();
     if (!token) {
-      return "Nothing was sent: there is no GitHub token to write with. An admin can connect theirs at /settings, or with pnpm users connect <email>, then start the chat with pnpm chat --as <email>.";
+      const connect =
+        "Nothing was sent: there is no GitHub token to write with. An admin can connect theirs at /settings, or with pnpm users connect <email>";
+      return person
+        ? `${connect}.`
+        : `${connect}, then start the chat with pnpm chat --as <email>.`;
     }
     if (!(await confirm(preview))) {
       return `The person didn't say yes, so nothing was sent, and the key ${write.key} is still free. Don't try again unless they ask.`;
@@ -206,7 +211,13 @@ export function ticketTools(confirm: Confirm, person?: string): Tool[] {
       },
       { write: true, token },
     ).catch((error: unknown) => {
-      if (!person || !own || !refusesToken(error)) throw error;
+      if (!person || !refusesToken(error)) throw error;
+      if (!own) {
+        throw new Error(
+          `${reasonOf(error)}\nThis used WorkBot's own GitHub token. If it stopped working, connect yours at /settings.`,
+          { cause: error },
+        );
+      }
       // Never the app's token instead: the ticket would be filed as another.
       throw new Error(
         `${reasonOf(error)}\nThis used the GitHub token ${person} connected. If it expired, or can no longer write to ${source}, make a new one. ${reconnect(person)}`,

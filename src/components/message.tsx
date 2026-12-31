@@ -3,7 +3,9 @@ import { getToolName, isToolUIPart, type UIMessage } from "ai";
 
 import { DocumentTitlesContext } from "@/components/document-titles";
 import { PlainMarkdown } from "@/components/plain-markdown";
+import { TicketDraft } from "@/components/ticket-draft";
 import { ToolCall } from "@/components/tool-call";
+import { draftOf } from "@/lib/chat-view";
 import type { DocumentTitles } from "@/lib/source-links";
 
 /**
@@ -62,7 +64,7 @@ function CodeText(props: MarkdownProps) {
 /**
  * One message: the person's as a bubble on the right; WorkBot's as Markdown
  * for its text, with the documents it names as links, and a ToolCall card for
- * each tool it called, in order.
+ * each tool it called, in order, or a TicketDraft for one that prepared a draft.
  */
 export const Message = memo(function Message({
   message,
@@ -111,6 +113,8 @@ export const Message = memo(function Message({
           );
         }
         if (isToolUIPart(part)) {
+          const draft = draftOf(getToolName(part), part.output);
+          if (draft) return <TicketDraft key={part.toolCallId} {...draft} />;
           return (
             <ToolCall
               key={part.toolCallId}

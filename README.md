@@ -145,6 +145,7 @@ In Postgres:
 | Which admins hold each role, and who gave it, by email                                                                                                                                  | `roles`                                          | Until an admin removes it                                                                                                        |
 | Who may sign in, by name and email, with their access level                                                                                                                             | `people`                                         | Until an admin removes them                                                                                                      |
 | The services that may call the API, and who issued each key, by email. Only a key's hash is kept, never the key                                                                         | `services`, `service_keys`                       | Until an admin removes the service                                                                                               |
+| Tickets and comments an admin had prepared for GitHub, by email, with their text                                                                                                        | `ticket_drafts`                                  | About a day: the next draft deletes those over a day old                                                                         |
 | The GitHub token an admin connected, by email, encrypted, with its last 4 characters                                                                                                    | `github_tokens`                                  | Until they disconnect it, an admin revokes it, or they stop being an admin                                                       |
 | The text of the web pages each person had WorkBot read, by email                                                                                                                        | `page_copies`                                    | About a day                                                                                                                      |
 | Who made each model call, by email, or the service and the email it gave, and its cost, never what was asked or answered                                                                | `traces`                                         | Not deleted                                                                                                                      |
@@ -158,8 +159,8 @@ Outside Postgres:
 - **Inngest** keeps each run's data for its own retention period, which includes
   documents' names and the fields read from them.
 - **Anthropic** gets what the models read: messages, memories, requests,
-  documents and video frames, and the tickets and contacts the terminal chat
-  finds. **Cohere** gets the voice line's recordings, and
+  documents and video frames, and the tickets and contacts the chats
+  find. **Cohere** gets the voice line's recordings, and
   **Voyage** the knowledge base and what people search it for. An investigation
   may also search and read public sites for what the request says. It reads the
   documents and those sites in one conversation, so a malicious page could try to
@@ -178,7 +179,7 @@ record: what goes where, which value wins, the steps, and what isn't built.
 
 [`docs/integrations.md`](docs/integrations.md) has the route to each of the customer's
 systems, what the ticketing ones cost, and the ticket flow. Only GitHub's is built: WorkBot copies
-its tickets as they change, and the terminal chat finds, files and comments on them.
+its tickets as they change, and the terminal chat and the admin assistant find, file and comment on them.
 
 [`docs/data-layer.md`](docs/data-layer.md) has what happens to that data here: the one
 shape tickets and requests share, how the copies stay fresh and how old each can be, the

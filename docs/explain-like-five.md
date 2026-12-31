@@ -50,6 +50,15 @@ A key never opens a page, only the doors made for programs. On `/admin/traces`, 
 
 Searching the web from the chat is ready but switched off, because we haven't set up a search service.
 
+**Connect your own GitHub token, sealed in the database (signing letters with your own name).** Tickets live on GitHub, a website for tracking work, and WorkBot used to file every one from the same account, so nobody could tell who asked. Now an admin can give WorkBot their own GitHub token, a long password made just for this, and the tickets and comments they ask for appear under their name.
+
+- **Where:** in Settings, under Connections, or with `pnpm users connect` in a terminal. WorkBot tries the token on GitHub first, and doesn't save one that GitHub refuses.
+- **How it's kept:** scrambled with a key that isn't in the database, so someone who only sees the database can't read it. After you save it, you see just its last 4 characters.
+- **If it stops working:** WorkBot sends nothing and asks you to connect it again. It never quietly files your ticket from its own account instead.
+- **How it ends:** you can disconnect it, any admin can revoke it, and it's deleted when you stop being an admin.
+
+For now only the terminal chat uses it, when you start it with `pnpm chat --as` and your email. Filing tickets from the website comes later.
+
 ## Requests
 
 **Test the research analyst against one agent (a cooking contest).** When you press Investigate on a request, WorkBot reads the company's documents, and any web page the request links to, then writes a report. A lead AI on an expensive model used to do this with up to 2 helpers on a cheap one. We gave the same 17 questions to that team, to one expensive AI alone and to one cheap AI alone, and a judge scored the answers. The scores were too close to call, so the cheapest won, by a rule written before the contest: one cheap AI now does the whole job, for about a tenth of a cent a question instead of a whole cent, in about 7 seconds instead of 17. Each company document a report cites is now a link you can click. The contest had only short questions about documents, so we don't know yet how the three compare on harder ones or on reading the web.

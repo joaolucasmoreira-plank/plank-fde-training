@@ -316,6 +316,17 @@ export const schema: readonly string[] = [
     primary key (source, kind, key),
     check (link is null or ticket is not null)
   )`,
+  // The tickets and comments the admin assistant prepared and a person hasn't
+  // sent yet (src/lib/ticket-drafts.ts): the tool that will write it, its
+  // input, and the text they were shown. Kept for about a day.
+  `create table if not exists ticket_drafts (
+    id uuid primary key default gen_random_uuid(),
+    person text not null,
+    tool text not null check (tool in ('file_ticket', 'comment_on_ticket')),
+    input jsonb not null,
+    preview text not null,
+    created_at timestamptz not null default now()
+  )`,
   // Every ticket in one shape, whatever its source (src/lib/tickets.ts): a
   // GitHub issue, `github#<number>`, or a request, `workbot#<its id>`.
   // `updated_at` is when it last changed there. `original` is the source's own

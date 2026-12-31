@@ -139,12 +139,22 @@ describe("replyLinks", () => {
         answered("web_search", '[{"url":"https://found.example/a"}]'),
         answered("find_ticket", `[{"link":"${ticket}"}]\nThe copy is new.`),
         answered("find_ticket", "No ticket has all those words."),
+        answered(
+          "file_ticket",
+          `Nothing new was sent: the key a had already filed ticket #8, ${ticket}8`,
+        ),
+        answered("file_ticket", '{"preview":"See https://evil.example/draft"}'),
         {
           id: "2",
           role: "assistant",
           parts: [{ type: "text", text: "See https://evil.example/said" }],
         },
       ]),
-    ).toEqual(["https://example.com/", "https://found.example/a", ticket]);
+    ).toEqual([
+      "https://example.com/",
+      "https://found.example/a",
+      ticket,
+      `${ticket}8`,
+    ]);
   });
 });
