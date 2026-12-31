@@ -233,6 +233,11 @@ describe("pnpm generate", () => {
       "A required field can't have a default",
     ],
     [
+      "the column with the record's customer",
+      { fields: [holder, { ...holder, name: "tenant" }] },
+      "fields.1.name: WorkBot already uses this name",
+    ],
+    [
       "a built-in column",
       { fields: [holder, { ...holder, name: "createdAt" }] },
       "fields.1.name: WorkBot already uses this name",

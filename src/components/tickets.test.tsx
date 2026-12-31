@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { Tickets } from "@/components/tickets";
 import { query } from "@/lib/db";
+import { asOwner } from "@/lib/test-database";
 
 vi.mock("next/server", () => ({ connection: vi.fn(async () => {}) }));
 vi.mock("@/lib/ticket-actions", () => ({
@@ -28,7 +29,7 @@ const text = (markup: string) =>
 
 beforeEach(async () => {
   vi.useFakeTimers({ now: new Date("2026-12-28T15:00:00Z"), toFake: ["Date"] });
-  await query(
+  await asOwner(
     "truncate shared_tickets, contacts, syncs, ticket_log, page_reads",
   );
 });

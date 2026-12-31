@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
 import { currentUser } from "@/lib/auth";
-import { query } from "@/lib/db";
+import { asOwner } from "@/lib/test-database";
 import { takeRateLimit } from "@/lib/rate-limit";
 import { createRequest, listRequests } from "@/lib/requests/store";
 
@@ -68,8 +68,8 @@ const valid = {
 };
 
 beforeEach(async () => {
-  await query("truncate requests cascade");
-  await query("truncate rate_limits");
+  await asOwner("truncate requests cascade");
+  await asOwner("truncate rate_limits");
   vi.mocked(currentUser).mockResolvedValue(ana);
   track.mockClear();
 });

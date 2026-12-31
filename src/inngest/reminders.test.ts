@@ -2,6 +2,7 @@ import { InngestTestEngine } from "@inngest/test";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { query } from "@/lib/db";
+import { asOwner } from "@/lib/test-database";
 import { receive, updateItem } from "@/lib/inbox";
 import { listNotifications } from "@/lib/notify";
 import {
@@ -29,7 +30,7 @@ vi.mock("@/lib/config", async (importOriginal) => {
 });
 
 beforeEach(async () => {
-  await query("truncate requests, inbox, notifications, roles cascade");
+  await asOwner("truncate requests, inbox, notifications, roles cascade");
 });
 
 /** An inbox item waiting for a review since `hours` ago. */

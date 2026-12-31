@@ -117,7 +117,7 @@ export async function readKeptPage(
     await tryQuery(
       `insert into page_copies (person, url_hash, text, fetched_at)
        values ($1, $2, $3, $4)
-       on conflict (person, url_hash) do update
+       on conflict (tenant, person, url_hash) do update
          set text = excluded.text, fetched_at = excluded.fetched_at
          where page_copies.fetched_at < excluded.fetched_at`,
       [person, hash, stripRefused(text), fetchedAt],

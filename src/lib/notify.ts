@@ -59,7 +59,7 @@ export async function notify(
   const [row] = await query(
     `insert into notifications (recipient, message, link, key)
      values ($1, $2, $3, $4)
-     on conflict (key) do update set key = excluded.key
+     on conflict (tenant, key) do update set key = excluded.key
      returning ${columns}`,
     [parsed.recipient, parsed.message, parsed.link, parsed.key ?? null],
   );

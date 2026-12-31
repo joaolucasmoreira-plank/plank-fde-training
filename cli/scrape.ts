@@ -29,7 +29,7 @@ try {
 }
 const model = modelFor("read");
 try {
-  const result = await withTrace({ tenant: "terminal" }, () =>
+  const result = await withTrace({ person: "terminal" }, () =>
     scrape(args.url, Supplier, model, {
       pages: args.pages,
     }),

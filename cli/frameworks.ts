@@ -114,7 +114,7 @@ try {
   if (!config.anthropicApiKey) {
     throw new Error("Set ANTHROPIC_API_KEY in .env.local.");
   }
-  const reported = await withTrace({ tenant: "terminal" }, async () => {
+  const reported = await withTrace({ person: "terminal" }, async () => {
     if (args === undefined) return compareAll();
     const result = await runs[args.only](args.topic, args.thread);
     console.log(printable(formatResult(result), { keepLines: true }));

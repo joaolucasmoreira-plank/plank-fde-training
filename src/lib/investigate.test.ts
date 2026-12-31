@@ -2,6 +2,7 @@ import { MockLanguageModelV4 } from "ai/test";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { query } from "./db";
+import { asOwner } from "./test-database";
 import { outOfTime, type AgentLimits } from "./agent.ts";
 import type { Browser } from "./browser-agent.ts";
 import {
@@ -338,7 +339,7 @@ describe("what it may open", () => {
 
   it("uses the reader's copy of a page it was given or found", async () => {
     const [given, found] = ["https://a.example/1", "https://b.example/2"];
-    await query("truncate page_copies");
+    await asOwner("truncate page_copies");
     await query(
       `insert into page_copies values
          ('ana@example.com', encode(sha256(convert_to($1, 'UTF8')), 'hex'), 'Given copy', now()),

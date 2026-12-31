@@ -3,6 +3,7 @@ import { MockLanguageModelV4 } from "ai/test";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { query } from "@/lib/db";
+import { asOwner } from "@/lib/test-database";
 import type { Invoice } from "@/lib/document-model";
 import { listDocuments, saveDocument, toRequest } from "@/lib/documents";
 import { getItem, receive, updateItem } from "@/lib/inbox";
@@ -74,7 +75,7 @@ const sure = Object.fromEntries(Object.keys(invoice).map((key) => [key, 0.95]));
 let itemId: string;
 
 beforeEach(async () => {
-  await query("truncate requests, inbox, notifications, roles cascade");
+  await asOwner("truncate requests, inbox, notifications, roles cascade");
   trackAs.mockClear();
   ({ id: itemId } = await receive({
     name: "acme-INV-4471.pdf",

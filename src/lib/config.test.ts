@@ -27,6 +27,27 @@ describe("config.databaseUrl", () => {
   });
 
   it.each([
+    // Neon's pooled address becomes its direct one.
+    [
+      "postgresql://u:p-pooler@ep-cool-fog-123-pooler.eu-1.aws.neon.tech/db?sslmode=require",
+      "postgresql://u:p-pooler@ep-cool-fog-123.eu-1.aws.neon.tech/db?sslmode=require",
+    ],
+    [
+      "postgres://u:p@ep-cool-fog-123-pooler.c-2.us-1.aws.neon.tech:5432/db",
+      "postgres://u:p@ep-cool-fog-123.c-2.us-1.aws.neon.tech:5432/db",
+    ],
+    // Another host's name isn't ours to change.
+    [
+      "postgres://u:p@db-pooler.example.com/db",
+      "postgres://u:p@db-pooler.example.com/db",
+    ],
+  ])("reads %s as %s", async (url, direct) => {
+    vi.stubEnv("DATABASE_URL", url);
+
+    expect((await loadConfig()).databaseUrl).toBe(direct);
+  });
+
+  it.each([
     "POSTGRES://localhost/workbot",
     "Postgresql://localhost/workbot",
     "mysql://localhost/workbot",

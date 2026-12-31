@@ -37,7 +37,7 @@ export async function giveRole(
 ): Promise<void> {
   await query(
     `insert into roles (email, role, given_by) values ($1, $2, $3)
-     on conflict (email, role) do nothing`,
+     on conflict (tenant, email, role) do nothing`,
     [email, role, givenBy],
   );
 }

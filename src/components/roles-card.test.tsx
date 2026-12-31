@@ -4,6 +4,7 @@ import { beforeEach, expect, it, vi } from "vitest";
 import { RolesCard } from "@/components/roles-card";
 import type { User } from "@/lib/auth";
 import { query } from "@/lib/db";
+import { asOwner } from "@/lib/test-database";
 import { giveRole } from "@/lib/roles";
 
 const requireAdmin = vi.hoisted(() =>
@@ -25,7 +26,7 @@ vi.mock("@/lib/config", async (importOriginal) => {
   };
 });
 
-beforeEach(() => query("truncate roles"));
+beforeEach(() => asOwner("truncate roles"));
 
 it("lists every admin, with who gave each role and when", async () => {
   await giveRole("ada@example.com", "finance-lead", "grace@example.com");

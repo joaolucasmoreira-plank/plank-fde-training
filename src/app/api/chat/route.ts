@@ -69,7 +69,7 @@ export async function POST(request: Request) {
   );
 
   // Whose the summary's, the reply's and the memory's calls are.
-  const charged = { tenant: user.email, keepAlive: after };
+  const charged = { person: user.email, keepAlive: after };
 
   // Forget everything from here on also covers what this exchange teaches.
   const startedAt = new Date();

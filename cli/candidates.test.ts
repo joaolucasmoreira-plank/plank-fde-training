@@ -2,6 +2,7 @@ import { MockLanguageModelV4 } from "ai/test";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { query } from "../src/lib/db.ts";
+import { asOwner } from "../src/lib/test-database.ts";
 import { createRequest } from "../src/lib/requests/store.ts";
 import {
   chatCandidates,
@@ -74,7 +75,7 @@ describe("chatCandidates", () => {
 
 describe("requestCandidates", () => {
   beforeEach(async () => {
-    await query("truncate requests cascade");
+    await asOwner("truncate requests cascade");
   });
 
   it("copies the latest requests with details, but none made from a document or too short to triage", async () => {

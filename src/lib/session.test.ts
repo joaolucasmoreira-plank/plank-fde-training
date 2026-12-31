@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { Completion, Option, Provider, Usage } from "./providers";
 import { Session } from "./session";
 import { query } from "./db";
+import { asOwner } from "./test-database";
 import { systemPrompt } from "./system-prompt";
 
 import { z } from "zod";
@@ -110,7 +111,7 @@ describe("Session", () => {
   });
 
   it("traces its turns apart from the web chat's versions: the code's prompt, or a custom one", async () => {
-    await query("truncate traces");
+    await asOwner("truncate traces");
     const { provider } = fakeProvider([]);
     provider.stream = async (_completion, { text }) => {
       text("OK");

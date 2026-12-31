@@ -2,6 +2,7 @@ import { beforeEach, expect, it, vi } from "vitest";
 
 import type { User } from "@/lib/auth";
 import { query } from "@/lib/db";
+import { asOwner } from "@/lib/test-database";
 
 import { changeRole } from "./role-actions";
 import { heldRoles } from "./roles";
@@ -29,7 +30,7 @@ vi.mock("@/lib/config", async (importOriginal) => {
 });
 
 beforeEach(async () => {
-  await query("truncate roles");
+  await asOwner("truncate roles");
   refresh.mockClear();
 });
 

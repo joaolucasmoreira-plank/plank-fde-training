@@ -56,7 +56,7 @@ async function read(
   await query(
     `insert into prompts (name, version, text, note, share)
      values ($1, 1, $2, 'The prompt from the code', 100)
-     on conflict (name, version) do nothing`,
+     on conflict (tenant, name, version) do nothing`,
     [name, seed],
   );
   return select();
@@ -83,7 +83,7 @@ export async function addVersion(
       `insert into prompts (name, version, text, note)
        select $1::text, max(version) + 1, $2::text, $3::text
        from prompts where name = $1::text
-       on conflict (name, version) do nothing
+       on conflict (tenant, name, version) do nothing
        returning version`,
       [name, text, note],
     );
@@ -141,26 +141,26 @@ export async function setShares(
   }
 }
 
-/** The tenant's place from 0 to 99, always the same one: the FNV-1a hash of its name, modulo 100. */
-function bucketOf(tenant: string): number {
+/** The person's place from 0 to 99, always the same one: the FNV-1a hash of its name, modulo 100. */
+function bucketOf(person: string): number {
   let hash = 0x811c9dc5;
-  for (const byte of new TextEncoder().encode(tenant)) {
+  for (const byte of new TextEncoder().encode(person)) {
     hash = Math.imul(hash ^ byte, 0x01000193) >>> 0;
   }
   return hash % 100;
 }
 
 /**
- * The version of the prompt this tenant gets: the same one until the split
+ * The version of the prompt this person gets: the same one until the split
  * changes. On the first use, `seed` becomes version 1.
  */
 export async function promptOf(
   name: string,
-  tenant: string,
+  person: string,
   seed: string,
 ): Promise<Prompt> {
   const live = (await read(name, seed, true)).reverse();
-  const bucket = bucketOf(tenant);
+  const bucket = bucketOf(person);
   let upTo = 0;
   for (const { version, text, share } of live) {
     upTo += share;

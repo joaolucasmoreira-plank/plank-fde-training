@@ -8,7 +8,7 @@ import { pathToFileURL } from "node:url";
 import { chromium } from "playwright-core";
 import { expect, it, vi } from "vitest";
 
-import { query } from "./db";
+import { asOwner } from "./test-database";
 import { ingest, listDocuments } from "./documents";
 import type { Usage } from "./models";
 import { modelOf } from "./routing";
@@ -25,7 +25,7 @@ const hasChrome = await chromium
 it.skipIf(!hasChrome)(
   "files invoice-1, printed to a PDF, as a finance request to pay it",
   async () => {
-    await query("truncate requests cascade");
+    await asOwner("truncate requests cascade");
     const chrome = await chromium.launch({ channel: "chrome", headless: true });
     let data;
     try {

@@ -3,6 +3,7 @@ import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { query } from "@/lib/db";
+import { asOwner } from "@/lib/test-database";
 import { entities } from "@/lib/entities";
 import { tableOf } from "@/lib/entity";
 import { createRequest } from "@/lib/requests/store";
@@ -47,7 +48,7 @@ const tables = [
 ].sort();
 
 beforeEach(async () => {
-  await query("truncate requests cascade");
+  await asOwner("truncate requests cascade");
   const [clientTransport, serverTransport] =
     InMemoryTransport.createLinkedPair();
   await databaseServer(query).connect(serverTransport);
@@ -189,6 +190,7 @@ describe("the database MCP server", () => {
         "status",
         "created_at",
         "seq",
+        "tenant",
       ]);
       expect(columns).toContainEqual(
         expect.objectContaining({

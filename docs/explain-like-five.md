@@ -112,6 +112,14 @@ A job that fails is never skipped the next time. To run everything anyway, use `
 
 To test it, we gave the page to an AI agent that knew nothing else about the project. In a throwaway copy, it added a made-up bookshop, its rules and a new kind of record, and everything worked. It also showed us where the page was unclear or wrong, so we fixed those parts. We haven't tried it again since.
 
+**Test a new customer, rule and entity end to end in CI (a dress rehearsal).** Our tests used to check each part of these jobs alone, like actors practicing their own lines. Now 3 tests act out the whole play, in a throwaway copy of WorkBot that is deleted at the end:
+
+- **A new customer:** we add a made-up bookshop, start WorkBot, and look for its assistant's name on the home page.
+- **A new rule:** we add "parcels go to the orders team", send in a ticket about a late parcel, and check that the orders team gets it. The AI's answer is written in advance, so the test is free and always the same.
+- **A new kind of record:** we describe a book club, let WorkBot write the code for it, then save one and see it on its page.
+
+They run on GitHub's computers for every change, beside the other checks, and take about a minute. On your own computer, the command is `pnpm test:e2e`. They don't test the code that WorkBot emails you to sign in.
+
 **Give people roles, starting with the finance lead (a name on the door).** WorkBot already stopped large invoices so the finance lead could check them, but it didn't know who that was, so it asked every admin. Now an admin can open `/admin/settings` and press "Make finance lead" beside a person. The page shows who gave the role and when.
 
 - **An invoice over 5,000 in the inbox:** only the finance leads get the message and the daily reminder, and only they can approve or reject it. Other admins see "Waiting for the finance lead".

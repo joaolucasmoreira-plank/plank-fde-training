@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { query } from "@/lib/db";
+import { asOwner } from "@/lib/test-database";
 
 import {
   addVersion,
@@ -18,7 +19,7 @@ const shares = async () =>
   (await versions(name, seed)).map(({ version, share }) => [version, share]);
 
 beforeEach(async () => {
-  await query("truncate prompts");
+  await asOwner("truncate prompts");
 });
 
 describe("versions", () => {

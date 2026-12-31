@@ -20,6 +20,7 @@ import {
 import { after } from "next/server";
 
 import { query } from "@/lib/db";
+import { asOwner } from "@/lib/test-database";
 import { ingest } from "@/lib/documents";
 import { BadAnswerError, UnfitDocumentError } from "@/lib/extract";
 import {
@@ -156,8 +157,8 @@ const valid = {
 };
 
 beforeEach(async () => {
-  await query("truncate requests cascade");
-  await query("truncate rate_limits");
+  await asOwner("truncate requests cascade");
+  await asOwner("truncate rate_limits");
   redirect.mockClear();
   refresh.mockClear();
   track.mockClear();

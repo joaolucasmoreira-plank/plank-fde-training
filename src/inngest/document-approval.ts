@@ -38,7 +38,7 @@ async function itemOf(itemId: string) {
 }
 
 /** Where a run has ended: a later failure, such as the last notice's, doesn't undo it. */
-const charged = { tenant: "workflow" };
+const charged = { person: "workflow" };
 
 const ended = new Set(["stored", "rejected", "expired"]);
 

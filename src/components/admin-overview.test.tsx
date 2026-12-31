@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { AdminOverview } from "@/components/admin-overview";
-import { query } from "@/lib/db";
+import { asOwner } from "@/lib/test-database";
 import { createRequest } from "@/lib/requests/store";
 
 vi.mock("next/server", () => ({ connection: vi.fn(async () => {}) }));
@@ -32,7 +32,7 @@ async function submit(title: string) {
 }
 
 beforeEach(async () => {
-  await query("truncate requests cascade");
+  await asOwner("truncate requests cascade");
 });
 
 describe("AdminOverview", () => {

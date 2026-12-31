@@ -9,7 +9,7 @@ import { EntityForm } from "@/components/entity-form";
 import { EntityPage, EntityRecords } from "@/components/entity-page";
 import type { User } from "@/lib/auth";
 import { isGuardedPath } from "@/lib/auth-paths";
-import { query } from "@/lib/db";
+import { asOwner } from "@/lib/test-database";
 import { suppliersEntity } from "@/lib/fixtures/entity";
 import type { Entity } from "@/lib/entity";
 import { submitRecord } from "@/lib/entity-actions";
@@ -45,7 +45,7 @@ vi.mock("@/lib/entity-links", () => ({
 }));
 
 beforeEach(async () => {
-  await query("truncate suppliers, rate_limits");
+  await asOwner("truncate suppliers, rate_limits");
   vi.clearAllMocks();
 });
 

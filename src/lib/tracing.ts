@@ -16,14 +16,14 @@ import { findModel, requestCost } from "./models.ts";
 /** Who a call is charged to, what it does, and the version of its prompt. */
 export type TraceContext = {
   /** An account's email, or `api`, `workflow` or `terminal`. */
-  tenant: string;
+  person: string;
   name: string;
   /** Such as `workbot/intake@1`. Bump the number when the prompt changes. */
   prompt: string;
 };
 
 const unknown: TraceContext = {
-  tenant: "unknown",
+  person: "unknown",
   name: "unknown",
   prompt: "unknown",
 };
@@ -43,7 +43,7 @@ const contexts = new AsyncLocalStorage<RunContext>();
 
 /**
  * Runs `fn` with its model calls charged and labeled. What's left out comes
- * from the withTrace around this one, so a route names the tenant once and
+ * from the withTrace around this one, so a route names the person once and
  * each function names its own prompt.
  */
 export function withTrace<T>(context: Partial<RunContext>, fn: () => T): T {
@@ -124,11 +124,11 @@ export async function recordTrace(
     });
     await Promise.race([
       query(
-        `insert into traces (tenant, name, prompt, model, input, output,
+        `insert into traces (person, name, prompt, model, input, output,
            cached, dollars, ms, ok, stopped, error, fallback)
          values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
         [
-          trace.tenant,
+          trace.person,
           trace.name,
           trace.prompt,
           trace.model,
@@ -304,8 +304,8 @@ const TraceSummary = z.object({
   /** The median and 95th percentile time of the calls that worked. Null without any. */
   p50: z.number().nullable(),
   p95: z.number().nullable(),
-  /** Each tenant's and prompt version's share, the costliest first. */
-  tenants: z.array(Spend.extend({ tenant: z.string() })),
+  /** Each person's and prompt version's share, the costliest first. */
+  people: z.array(Spend.extend({ person: z.string() })),
   prompts: z.array(
     Spend.extend({ prompt: z.string(), p50: z.number().nullable() }),
   ),
@@ -315,7 +315,7 @@ const TraceSummary = z.object({
       id: z.string(),
       /** An ISO string in UTC. */
       createdAt: z.string(),
-      tenant: z.string(),
+      person: z.string(),
       name: z.string(),
       model: z.string(),
       input: z.number().nullable(),
@@ -349,7 +349,7 @@ const failed = "not ok";
 export async function traceSummary(hours: number): Promise<TraceSummary> {
   const recent = `from traces
     where created_at > now() - make_interval(hours => $1::int)`;
-  const [[totals], tenants, prompts, latest] = await Promise.all([
+  const [[totals], people, prompts, latest] = await Promise.all([
     query(
       `select ${spendColumns}, (count(*) filter (where ${failed}))::int as errors,
          coalesce(sum(cached), 0)::float8 as cached,
@@ -358,8 +358,8 @@ export async function traceSummary(hours: number): Promise<TraceSummary> {
       [hours],
     ),
     query(
-      `select tenant, ${spendColumns} ${recent}
-       group by tenant order by dollars desc, calls desc, tenant`,
+      `select person, ${spendColumns} ${recent}
+       group by person order by dollars desc, calls desc, person`,
       [hours],
     ),
     query(
@@ -368,7 +368,7 @@ export async function traceSummary(hours: number): Promise<TraceSummary> {
       [hours],
     ),
     query(
-      `select id, tenant, name, model, input, output, cached, dollars, ms,
+      `select id, person, name, model, input, output, cached, dollars, ms,
          ok, stopped, error,
          to_char(created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
            as "createdAt"
@@ -377,7 +377,7 @@ export async function traceSummary(hours: number): Promise<TraceSummary> {
       [hours],
     ),
   ]);
-  return TraceSummary.parse({ ...totals, tenants, prompts, latest });
+  return TraceSummary.parse({ ...totals, people, prompts, latest });
 }
 
 /** Each model's calls and failures in the last `hours`, and the calls it answered for one that was down. */
@@ -405,7 +405,7 @@ export async function modelHealth(hours: number) {
 }
 
 /**
- * What a tenant's calls cost since a moment, and the 95th percentile time of
+ * What a person's calls cost since a moment, and the 95th percentile time of
  * those that worked: all of them, or only one model's or those with any of
  * these names. `unpriced` counts the ones that worked with no price saved,
  * which `dollars` leaves out, and `fallbacks` the ones a model answered for
@@ -413,10 +413,10 @@ export async function modelHealth(hours: number) {
  */
 export async function spend(
   {
-    tenant,
+    person,
     names,
     model,
-  }: { tenant: string; names?: string[]; model?: string },
+  }: { person: string; names?: string[]; model?: string },
   since: Date,
 ) {
   const [row] = await query(
@@ -426,10 +426,10 @@ export async function spend(
        (count(*) filter (where fallback and ok and not stopped))::int
          as fallbacks
      from traces
-     where tenant = $1 and ($2::text[] is null or name = any($2::text[]))
+     where person = $1 and ($2::text[] is null or name = any($2::text[]))
        and ($3::text is null or model = $3)
        and created_at >= $4::timestamptz`,
-    [tenant, names ?? null, model ?? null, since.toISOString()],
+    [person, names ?? null, model ?? null, since.toISOString()],
   );
   return Spend.extend({
     p95: z.number().nullable(),

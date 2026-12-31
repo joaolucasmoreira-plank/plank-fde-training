@@ -41,7 +41,7 @@ The rules work differently: the product's run first, then the customer's, and no
 
 A deployment serves one customer, named by `CUSTOMER` as the app is built.
 
-1. Copy `content/customers/harbor-dental.json` to `content/customers/<id>.json` and change what it says. The `<id>` is lowercase words joined by hyphens, such as `harbor-dental`.
+1. Copy `content/customers/harbor-dental.json` to `content/customers/<id>.json` and change what it says. The `<id>` is lowercase words joined by hyphens, such as `harbor-dental`, of at most 43 characters.
 2. Write its rules in `content/customers/<id>.rules`, as in [Add a rule](#add-a-rule). For none, leave the file empty, but it has to exist.
 3. Build it, which checks both files, and try it on an empty database that goes away when it stops:
 
@@ -56,7 +56,7 @@ A deployment serves one customer, named by `CUSTOMER` as the app is built.
    A wrong file fails the build. Look for "is wrong" in the output, which says the file and the problem, several times over: `content/customers/<id>.json is wrong. filing.invoice: There is no team "finance".` Warnings about "Dynamic filesystem access" are harmless.
 
 4. Run `pnpm check` and merge. The check builds the customer in `CUSTOMER`, Fieldstone Supply when it's unset, so for a new one it finds only a typo in the rules or the wrong formatting. A wrong setting, team or role shows in step 3. It also replaces your build with that one, so repeat step 3 before you start the app again.
-5. To put it online, give it a deployment of its own, set up as [the README](../README.md#set-it-up-once) says, with `CUSTOMER=<id>`. Give it its own database, sign-in lists (`AUTH_ALLOWED_EMAILS` and `ADMIN_EMAILS`), Neon Auth, and Inngest account or environment, with its own keys. Nothing in WorkBot stops 2 customers from sharing one, and then one's data or jobs reach the other.
+5. To put it online, give it a deployment of its own, set up as [the README](../README.md#set-it-up-once) says, with `CUSTOMER=<id>`. Give it its own database, sign-in lists (`AUTH_ALLOWED_EMAILS` and `ADMIN_EMAILS`), Neon Auth, and Inngest account or environment, with its own keys. If 2 customers do share a database, [each reads only its own rows](data-layer.md#each-customers-rows). Nothing keeps them apart in the rest, so one's sign-ins or jobs would reach the other.
 
 What its file holds. Everything is required, unless it says otherwise:
 

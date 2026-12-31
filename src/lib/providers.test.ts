@@ -10,6 +10,7 @@ import {
   qwenModels,
 } from "./providers";
 import { query } from "./db";
+import { asOwner } from "./test-database";
 import { requestCost } from "./models";
 import { toolSchema, type ToolCall } from "./tool";
 import { calculator } from "./tools";
@@ -170,12 +171,12 @@ describe("requestCost", () => {
 });
 
 describe("traces", () => {
-  const terminal = { tenant: "terminal", name: "chat", prompt: "p@1" };
+  const terminal = { person: "terminal", name: "chat", prompt: "p@1" };
   const hi = { messages: [{ role: "user" as const, content: "Hi" }] };
   const rows = () => query("select * from traces order by seq");
 
   beforeEach(async () => {
-    await query("truncate traces");
+    await asOwner("truncate traces");
   });
 
   it("saves an Anthropic reply once, with the cached tokens in its input", async () => {

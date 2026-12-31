@@ -5,6 +5,7 @@ import { z } from "zod";
 
 import { customer } from "@/lib/customer";
 import { query } from "@/lib/db";
+import { asOwner } from "@/lib/test-database";
 import { type Connection, withConnection } from "@/lib/mcp";
 import { createRequest } from "@/lib/requests/store";
 import { schema } from "@/lib/schema";
@@ -130,8 +131,8 @@ const numberOf = ({ id }: { id: string }) => Number(id.split("#")[1]);
 const numbers = async () => (await listTickets()).map(numberOf);
 
 beforeEach(async () => {
-  await query("truncate requests cascade");
-  await query("truncate shared_tickets, contacts, syncs, ticket_log");
+  await asOwner("truncate requests cascade");
+  await asOwner("truncate shared_tickets, contacts, syncs, ticket_log");
   issues = [issue(1), issue(2), issue(3)];
   calls = [];
   tamper = (answer) => answer;
@@ -447,14 +448,14 @@ describe("reconcileTickets", () => {
   it("drops nothing when it can't record that it finished", async () => {
     await pull();
     issues = [issue(2), issue(3)];
-    await query(
+    await asOwner(
       "alter table syncs add constraint refuse check (reconciled_at is null)",
     );
 
     try {
       await expect(runReconcile()).rejects.toThrow("refuse");
     } finally {
-      await query("alter table syncs drop constraint refuse");
+      await asOwner("alter table syncs drop constraint refuse");
     }
 
     expect(await numbers()).toHaveLength(3);
@@ -558,7 +559,9 @@ describe("mapRequests", () => {
       `update shared_tickets set original = '{}', title = 'Old' where title = 'Stale'`,
     );
     const fine = () =>
-      query("select xmin::text from shared_tickets where title = 'Fine'");
+      query(`select shared_tickets.xmin::text as ticket, requests.xmin::text as request
+        from shared_tickets join requests on 'workbot#' || requests.id = shared_tickets.id
+        where requests.title = 'Fine'`);
     const [untouched] = await fine();
 
     await mapRequests();
@@ -885,7 +888,7 @@ describe("tickets from before they had one shape", () => {
       [source, title],
     );
   const open = async () => {
-    for (const statement of schema) await query(statement);
+    await asOwner(...schema);
   };
 
   it("move to their new ids once, and opening again changes nothing", async () => {

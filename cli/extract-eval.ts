@@ -25,7 +25,7 @@ const spent: Usage[] = [];
 let code = 0;
 try {
   const documents = await loadDocuments();
-  await withTrace({ tenant: "terminal" }, () =>
+  await withTrace({ person: "terminal" }, () =>
     runEval({
       ...documents,
       models: { triage: modelFor("triage"), extract: modelFor("extract") },

@@ -5,6 +5,7 @@ import { z } from "zod";
 
 import { customer } from "@/lib/customer";
 import { query } from "@/lib/db";
+import { asOwner } from "@/lib/test-database";
 import { type Connection, withConnection } from "@/lib/mcp";
 
 import { ticketTools } from "./ticket-tools";
@@ -126,7 +127,7 @@ const comment = (change: Args = {}) =>
 const signed = "It jams every few sheets.\n\nFiled by WorkBot (REQ-88).";
 
 beforeEach(async () => {
-  await query("truncate filings, shared_tickets, contacts, syncs");
+  await asOwner("truncate filings, shared_tickets, contacts, syncs");
   issues = [];
   comments = new Map();
   calls = [];

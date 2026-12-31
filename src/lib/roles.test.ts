@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { config } from "@/lib/config";
 import { query } from "@/lib/db";
+import { asOwner } from "@/lib/test-database";
 
 import { giveRole, heldRoles, removeRole, reviewersOf } from "./roles";
 
@@ -18,7 +19,7 @@ vi.mock("@/lib/config", async (importOriginal) => {
   };
 });
 
-beforeEach(() => query("truncate roles"));
+beforeEach(() => asOwner("truncate roles"));
 
 const large = { kind: "invoice", data: { total: 9000 } };
 
@@ -90,13 +91,13 @@ describe("reviewersOf", () => {
 
 it("keeps the roles out of the database MCP server's reach", async () => {
   const { schema } = await import("./schema");
-  await query(`do $$ begin
+  await asOwner(`do $$ begin
     if not exists (select from pg_roles where rolname = 'workbot_readonly') then
       create role workbot_readonly;
     end if;
   end $$`);
-  await query("grant select on roles, requests to workbot_readonly");
-  for (const statement of schema) await query(statement);
+  await asOwner("grant select on roles, requests to workbot_readonly");
+  await asOwner(...schema);
 
   expect(
     await query(`select

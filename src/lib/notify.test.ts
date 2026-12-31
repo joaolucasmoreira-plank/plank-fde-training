@@ -1,11 +1,11 @@
 import { beforeEach, describe, expect, it } from "vitest";
 
-import { query } from "@/lib/db";
+import { asOwner } from "@/lib/test-database";
 
 import { latestNotifications, listNotifications, notify } from "./notify";
 
 beforeEach(async () => {
-  await query("truncate notifications");
+  await asOwner("truncate notifications");
 });
 
 describe("notify", () => {

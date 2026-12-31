@@ -45,7 +45,7 @@ try {
   const json = (value: unknown) => `${JSON.stringify(value, null, 2)}\n`;
 
   const { written, failures } = await withTrace(
-    { tenant: "eval" },
+    { person: "eval" },
     async () => {
       if (task === "chat") {
         const { drafts, failures } = await chatCandidates(count, model);

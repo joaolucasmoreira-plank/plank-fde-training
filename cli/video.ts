@@ -43,7 +43,7 @@ try {
 // it spent.
 const spent: Usage[] = [];
 const model = modelFor("read");
-const terminal = { tenant: "terminal" };
+const terminal = { person: "terminal" };
 try {
   const [frames, seconds] = await Promise.all([
     extractFrames(args.file, { every: args.every }),

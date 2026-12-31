@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { Inbox } from "@/components/inbox";
 import { query } from "@/lib/db";
+import { asOwner } from "@/lib/test-database";
 import { receive, updateItem } from "@/lib/inbox";
 import { notify } from "@/lib/notify";
 import { createRequest } from "@/lib/requests/store";
@@ -61,7 +62,7 @@ const row = (markup: string, name: string) =>
     ?.split("</tr>")[0];
 
 beforeEach(async () => {
-  await query("truncate requests, inbox, notifications, roles cascade");
+  await asOwner("truncate requests, inbox, notifications, roles cascade");
 });
 
 describe("Inbox", () => {

@@ -3,7 +3,7 @@ import { MockLanguageModelV4 } from "ai/test";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { currentUser } from "@/lib/auth";
-import { query } from "@/lib/db";
+import { asOwner } from "@/lib/test-database";
 import { generateLimit, takeRateLimit } from "@/lib/rate-limit";
 import { createRequest } from "@/lib/requests/store";
 import { requestSummary } from "@/lib/requests/summary";
@@ -152,8 +152,8 @@ const down = () =>
   });
 
 beforeEach(async () => {
-  await query("truncate rate_limits");
-  await query("truncate requests cascade");
+  await asOwner("truncate rate_limits");
+  await asOwner("truncate requests cascade");
   settings.anthropicApiKey = "sk-ant-api03-test";
   anthropic.modelIds = [];
   anthropic.model = fakeModel();

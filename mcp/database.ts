@@ -52,6 +52,10 @@ const sql = postgres(url, {
   },
 });
 
+// Each customer's rows are kept apart (src/lib/schema.ts), so it reads one
+// customer's: the app's, by the same setting and default as config.ts.
+const tenant = process.env.CUSTOMER || "fieldstone-supply";
+
 // Every statement runs in its own read-only transaction, so a statement that
 // changes the session's default can't make the next one writable. The
 // extended protocol (`simple: false`) refuses more than one statement, which
@@ -63,6 +67,9 @@ async function query(
   { maxRows }: { maxRows?: number } = {},
 ): Promise<Record<string, unknown>[]> {
   return sql.begin("read only", async (tx) => {
+    // Every time, so a statement that names another customer doesn't change
+    // what the next one reads.
+    await tx`select set_config('app.tenant', ${tenant}, true)`;
     const statement = tx.unsafe(text, params as never[], { simple: false });
     if (maxRows === undefined) return Array.from(await statement);
     for await (const rows of statement.cursor(maxRows)) return rows;

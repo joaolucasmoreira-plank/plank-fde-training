@@ -1,10 +1,11 @@
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { query } from "./db";
+import { asOwner } from "./test-database";
 import { maxNoteLength, saveNote } from "./notes";
 
 beforeEach(async () => {
-  await query("truncate notes");
+  await asOwner("truncate notes");
 });
 
 describe("saveNote", () => {

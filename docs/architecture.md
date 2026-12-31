@@ -123,6 +123,8 @@ Tokens read from the prompt cache cost a tenth of the input price on Haiku and G
 6. **Roles**: `roles` holds who has each [role](#roles), who gave it and when.
 7. **Operations**: `prompts` holds the chat's prompt versions, `traces` each model call's cost and outcome (errors, but never the prompt or reply), and `rate_limits` the counts all servers share.
 
+Every row belongs to one customer, and Postgres shows each connection only its own: [The data layer](data-layer.md#each-customers-rows) says how.
+
 ### A chat message
 
 1. The browser sends the conversation to `/api/chat`, which checks sign-in and the message's shape.

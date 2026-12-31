@@ -3,6 +3,7 @@ import { ZodError } from "zod";
 
 import { notify } from "@/lib/notify";
 import { query } from "@/lib/db";
+import { asOwner } from "@/lib/test-database";
 import { schema } from "@/lib/schema";
 
 import {
@@ -24,8 +25,8 @@ const valid = {
 };
 
 beforeEach(async () => {
-  await query("truncate requests cascade");
-  await query("truncate shared_tickets");
+  await asOwner("truncate requests cascade");
+  await asOwner("truncate shared_tickets");
 });
 
 describe("createRequest", () => {
@@ -403,19 +404,19 @@ describe("a request's shared ticket", () => {
   });
 
   it("is made once for a request from before", async () => {
-    await query("drop trigger requests_shared_ticket on requests");
+    await asOwner("drop trigger requests_shared_ticket on requests");
     const { id } = await createRequest(valid);
     expect(await tickets()).toEqual([]);
     const row = () =>
       query("select xmin::text, shared_tickets.* from shared_tickets");
 
-    for (const statement of schema) await query(statement);
+    await asOwner(...schema);
     const copied = await row();
     expect(copied).toEqual([
       expect.objectContaining({ id: `workbot#${id}`, team: "it" }),
     ]);
 
-    for (const statement of schema) await query(statement);
+    await asOwner(...schema);
     expect(await row()).toEqual(copied);
   });
 });

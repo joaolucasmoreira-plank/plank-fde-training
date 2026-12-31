@@ -3,6 +3,7 @@ import { MockLanguageModelV4 } from "ai/test";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { query } from "../src/lib/db.ts";
+import { asOwner } from "../src/lib/test-database.ts";
 import {
   chatCase,
   documentCase,
@@ -81,7 +82,7 @@ const triageOn = (route: Route, ...replies: Reply[]) =>
   });
 
 beforeEach(async () => {
-  await query("truncate traces");
+  await asOwner("truncate traces");
 });
 
 describe("parseRoutesArgs", () => {
@@ -137,8 +138,8 @@ describe("measure", () => {
       calls: 2,
     });
     expect("dollarsPerCase" in row && row.dollarsPerCase).toBeCloseTo(dollars);
-    expect(await query("select distinct tenant from traces")).toEqual([
-      { tenant: "routes" },
+    expect(await query("select distinct person from traces")).toEqual([
+      { person: "routes" },
     ]);
   });
 

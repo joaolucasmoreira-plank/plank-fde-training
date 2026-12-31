@@ -84,7 +84,7 @@ export async function POST(request: Request) {
 
   let result;
   try {
-    result = await withTrace({ tenant: "api", keepAlive: after }, () =>
+    result = await withTrace({ person: "api", keepAlive: after }, () =>
       intake(parsed.data.message, modelFor("triage"), request.signal),
     );
   } catch (error) {

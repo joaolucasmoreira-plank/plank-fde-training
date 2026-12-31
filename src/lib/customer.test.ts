@@ -151,14 +151,15 @@ describe("another customer's file", () => {
     const insert = `insert into requests (title, details, team, priority)
       values ('Check a contract', 'It ends in May.', 'legal', 'normal')`;
     const { query } = await import("./db");
+    const { asOwner } = await import("./test-database");
     await expect(query(insert)).rejects.toThrow();
 
     change({ teams: [...file.teams, legal] });
 
     const { schema } = await import("./schema");
-    for (const statement of schema) await query(statement);
+    await asOwner(...schema);
     await query(insert);
-    await query("truncate requests cascade");
+    await asOwner("truncate requests cascade");
     const { requestInputSchema } = await import("./requests/schemas");
     expect(requestInputSchema.shape.team.parse("legal")).toBe("legal");
     const { teamLabels, teams } = await import("./customer");

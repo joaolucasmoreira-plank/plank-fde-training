@@ -94,7 +94,7 @@ export async function POST(request: Request) {
     return databaseDown(error);
   }
 
-  return withTrace({ tenant: user.email, keepAlive: after }, () =>
+  return withTrace({ person: user.email, keepAlive: after }, () =>
     streamInterface({
       prompt: parsed.data.prompt,
       currentSpec: parsed.data.currentSpec,

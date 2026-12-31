@@ -323,7 +323,7 @@ describe("researchOnLangGraph", () => {
   it("saves every model call in traces", async () => {
     await query("delete from traces");
     const model = traced(scripted(plan, [read, save], done, report));
-    await withTrace({ tenant: "terminal" }, () =>
+    await withTrace({ person: "terminal" }, () =>
       researchOnLangGraph({
         topic: "vendor",
         thread: "traced",
@@ -331,10 +331,10 @@ describe("researchOnLangGraph", () => {
         saver: new MemorySaver(),
       }),
     );
-    const rows = await query("select tenant, name, prompt from traces");
+    const rows = await query("select person, name, prompt from traces");
     expect(rows).toEqual(
       Array(4).fill({
-        tenant: "terminal",
+        person: "terminal",
         name: "research-langgraph",
         prompt: "workbot/research-langgraph@2",
       }),

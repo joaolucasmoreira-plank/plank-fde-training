@@ -699,7 +699,7 @@ describe("/reply", () => {
     // And one trace a model, the unknown one's included, with no time.
     expect((await traceSummary(1)).latest.reverse()).toMatchObject([
       {
-        tenant: "terminal",
+        person: "terminal",
         name: "reply",
         model: "claude-haiku-5-5",
         input: 1000,

@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import SettingsPage from "./page";
 import { MemoryList } from "@/components/memory-list";
-import { query } from "@/lib/db";
+import { asOwner } from "@/lib/test-database";
 import { remember } from "@/lib/memory";
 
 vi.mock("next/server", () => ({ connection: async () => {} }));
@@ -26,7 +26,7 @@ const memories = async () => renderToStaticMarkup(await MemoryList());
 
 // The real store runs on the in-memory database.
 beforeEach(async () => {
-  await query("truncate memories");
+  await asOwner("truncate memories");
 });
 
 describe("SettingsPage", () => {

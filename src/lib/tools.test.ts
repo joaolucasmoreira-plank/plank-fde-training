@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
 import { query } from "./db";
+import { asOwner } from "./test-database";
 import { tool } from "./tool";
 import {
   calculator,
@@ -137,7 +138,7 @@ describe("the tools", () => {
   });
 
   it("save_note saves the note", async () => {
-    await query("truncate notes");
+    await asOwner("truncate notes");
 
     expect(await saveNoteTool.run({ content: "Remember this." })).toMatch(
       /^Saved the note \(id [0-9a-f-]{36}\)\.$/,
@@ -159,7 +160,7 @@ describe("the tools", () => {
   });
 
   it("save_note saves nothing once its signal has fired", async () => {
-    await query("truncate notes");
+    await asOwner("truncate notes");
 
     await expect(
       saveNoteTool.run(
@@ -375,7 +376,7 @@ describe("limitLinks", () => {
     ["customer", customerTools],
     ["employee", employeeTools],
   ])("keeps the reader's copies in the %s tools", async (_, toolsFor) => {
-    await query("truncate page_copies");
+    await asOwner("truncate page_copies");
     undiciFetch.mockImplementation(async () => new Response("Kept"));
     const saved: Promise<void>[] = [];
     const reader = {

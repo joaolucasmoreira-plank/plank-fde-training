@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { Traces } from "@/components/traces";
-import { query } from "@/lib/db";
+import { asOwner } from "@/lib/test-database";
 import { recordTrace } from "@/lib/tracing";
 
 vi.mock("next/server", () => ({ connection: vi.fn(async () => {}) }));
@@ -23,7 +23,7 @@ const text = (markup: string) =>
   markup.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
 
 beforeEach(async () => {
-  await query("truncate traces");
+  await asOwner("truncate traces");
 });
 
 describe("Traces", () => {
@@ -40,9 +40,9 @@ describe("Traces", () => {
     expect(await render()).toContain("No model calls in the last 24 hours");
   });
 
-  it("shows the cards, the spend by tenant and prompt, and each call's result", async () => {
+  it("shows the cards, the spend by person and prompt, and each call's result", async () => {
     const trace = {
-      tenant: "ada@example.com",
+      person: "ada@example.com",
       name: "chat",
       prompt: "workbot/system@1",
       model: "claude-haiku-5-5",
@@ -56,7 +56,7 @@ describe("Traces", () => {
     await recordTrace({ ...trace, ms: 50, error: new Error("overloaded") });
     await recordTrace({ ...trace, ms: 60, stopped: true });
     await recordTrace({
-      tenant: "terminal",
+      person: "terminal",
       name: "reply",
       prompt: "workbot/reply@1",
       model: "claude-haiku-5-5",

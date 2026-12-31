@@ -145,7 +145,7 @@ export async function POST(request: Request) {
 
   let filed;
   try {
-    filed = await withTrace({ tenant: "api" }, () =>
+    filed = await withTrace({ person: "api" }, () =>
       ingest(
         document.source,
         document.name,

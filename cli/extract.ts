@@ -46,7 +46,7 @@ try {
 // Each model call joins as it answers, so a run that fails still says what
 // it spent.
 const spent: Usage[] = [];
-const terminal = { tenant: "terminal" };
+const terminal = { person: "terminal" };
 try {
   const source = await sourceFor(args.target);
   // A page is fetched once, as text, so telling its kind and reading it

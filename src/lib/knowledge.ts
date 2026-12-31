@@ -423,15 +423,15 @@ export async function indexKnowledge(
            first as (
              insert into chunks ${columns}
              select ${values} from c where c.position = 0
-             on conflict (path, position) do nothing returning 1
+             on conflict (tenant, path, position) do nothing returning 1
            )
            insert into chunks ${columns}
            select ${values} from c
            where c.position > 0 and exists (select 1 from first)
-           on conflict (path, position) do nothing`
+           on conflict (tenant, path, position) do nothing`
         : `insert into chunks ${columns}
            select ${values} from (${given}) as c
-           on conflict (path, position) do update set
+           on conflict (tenant, path, position) do update set
              section = excluded.section, slug = excluded.slug,
              embedding = case
                when excluded.embedding is not null then excluded.embedding

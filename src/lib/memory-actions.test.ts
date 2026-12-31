@@ -1,7 +1,7 @@
 import type { User } from "@/lib/auth";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { query } from "@/lib/db";
+import { asOwner } from "@/lib/test-database";
 import {
   listMemories,
   listSavedMemories,
@@ -61,7 +61,7 @@ async function idOf(asker: string, text: string): Promise<string> {
 
 // The real store runs on the in-memory database.
 beforeEach(async () => {
-  await query("truncate memories, memory_resets");
+  await asOwner("truncate memories, memory_resets");
   await remember(ana, [team, short]);
   await remember(bruno, [team, short]);
   refresh.mockClear();

@@ -1,7 +1,7 @@
 import { MockLanguageModelV4 } from "ai/test";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { query } from "./db";
+import { asOwner } from "./test-database";
 import { listRequests } from "./requests/store";
 import { voiceTurn } from "./voice";
 import type { Turn } from "./voice-model";
@@ -61,7 +61,7 @@ function downModel() {
 }
 
 beforeEach(async () => {
-  await query("truncate requests cascade");
+  await asOwner("truncate requests cascade");
   vi.spyOn(console, "error").mockImplementation(() => {});
 });
 

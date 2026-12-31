@@ -28,8 +28,11 @@ gets a preview, which is the staging environment.
    root directory. `site/` is a separate app, and can be a second project.
 2. **Postgres:** connect Neon from the Vercel Marketplace, and have it create a
    database branch for each preview. It sets `DATABASE_URL`. Any other Postgres
-   needs the pgvector extension and a user who may create it: WorkBot runs
-   `create extension` and creates its own tables on first use.
+   needs version 16 or later, the pgvector extension and a user who may create
+   it and create roles: on first use, WorkBot runs `create extension` and
+   creates its own tables and the role `workbot_app`, which it then queries as.
+   Give it a database of its own: it protects every table in the `public`
+   schema, so another app's tables there would change too.
 3. **Sign-in:** turn on Neon Auth and copy its settings as `.env.example`
    says. Without it, nobody can sign in.
 4. **Inngest:** install Inngest's Vercel integration for the project. It sets

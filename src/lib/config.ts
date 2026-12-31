@@ -52,7 +52,13 @@ function readDatabaseUrl(): string | undefined {
       `Invalid DATABASE_URL. Expected a URL starting with ${databaseUrlPrefixes.join(", ")}.`,
     );
   }
-  return value;
+  // Neon's pooled address refuses the role and the customer that
+  // src/lib/db.ts starts each connection with. Its direct one is the same name
+  // without `-pooler`.
+  return value.replace(
+    /@(ep-[a-z0-9-]+)-pooler(\.[a-z0-9.-]+\.neon\.tech(?:[:/?]|$))/,
+    "@$1$2",
+  );
 }
 
 /** Where analytics events go: a PostHog project, by its key and host. */
@@ -279,10 +285,11 @@ function checkAdminsAllowed(
 
 function readCustomer(): string {
   const value = process.env.CUSTOMER || "fieldstone-supply";
-  // It becomes a file's name.
-  if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(value)) {
+  // It becomes a file's name, and the end of a constraint's in
+  // src/lib/schema.ts, which Postgres would cut to 63 characters.
+  if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(value) || value.length > 43) {
     throw new Error(
-      `Invalid CUSTOMER "${value}". Expected a name like harbor-dental, a file in content/customers.`,
+      `Invalid CUSTOMER "${value}". Expected a name like harbor-dental, of at most 43 characters, a file in content/customers.`,
     );
   }
   return value;

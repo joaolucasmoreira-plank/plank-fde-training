@@ -76,6 +76,11 @@ it("refuses a name that could reach another folder", async () => {
   );
 });
 
+it("refuses a name too long for the database", async () => {
+  vi.stubEnv("CUSTOMER", "a".repeat(44));
+  await expect(import("./customer")).rejects.toThrow("at most 43 characters");
+});
+
 it("refuses to score Fieldstone Supply's eval cases", async () => {
   vi.stubEnv("CUSTOMER", "harbor-dental");
   await expect(import("./eval")).rejects.toThrow(

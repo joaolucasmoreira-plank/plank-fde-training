@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { currentUser } from "@/lib/auth";
-import { query } from "@/lib/db";
+import { asOwner } from "@/lib/test-database";
 import { takeRateLimit, transcriptionLimit } from "@/lib/rate-limit";
 import {
   BadTranscriptError,
@@ -69,7 +69,7 @@ const down = Object.assign(new Error("connect ECONNREFUSED 10.0.0.5:5432"), {
 });
 
 beforeEach(async () => {
-  await query("truncate rate_limits");
+  await asOwner("truncate rate_limits");
   vi.mocked(currentUser).mockResolvedValue(ana);
   vi.mocked(transcriptionAvailable).mockReturnValue(true);
   vi.mocked(transcribe).mockReset();

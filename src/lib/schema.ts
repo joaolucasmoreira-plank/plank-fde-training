@@ -1,3 +1,4 @@
+import { config } from "./config.ts";
 import { kinds } from "./document-model.ts";
 import { inboxStatuses } from "./inbox-options.ts";
 import { teams } from "./customer.ts";
@@ -15,6 +16,32 @@ import { priorities, statuses } from "./requests/options.ts";
 const oneOf = (values: readonly string[]) =>
   values.map((value) => `'${value}'`).join(", ");
 
+/** The customer a connection works for, or null when it names none. */
+const connectionTenant = `nullif(current_setting(''app.tenant'', true), '''')`;
+
+const teamCheck = `requests_team_check_${config.customer}`;
+
+/**
+ * The unique keys that two customers could both have, each with its table, its
+ * kind and its columns. The tenant joins them below, so name it in every
+ * `on conflict`. A key on a random or numbered id doesn't need it.
+ */
+const naturalKeys = [
+  ["rate_limits_pkey", "rate_limits", "primary key", "key, window_start"],
+  ["memories_asker_text_key", "memories", "unique", "asker, text"],
+  ["memory_resets_pkey", "memory_resets", "primary key", "asker"],
+  ["chunks_pkey", "chunks", "primary key", "path, position"],
+  ["notifications_key_idx", "notifications", "index", "key"],
+  ["prompts_pkey", "prompts", "primary key", "name, version"],
+  ["tickets_pkey", "tickets", "primary key", "source, number"],
+  ["syncs_pkey", "syncs", "primary key", "source"],
+  ["filings_pkey", "filings", "primary key", "source, kind, key"],
+  ["shared_tickets_pkey", "shared_tickets", "primary key", "id"],
+  ["contacts_pkey", "contacts", "primary key", "id"],
+  ["page_copies_pkey", "page_copies", "primary key", "person, url_hash"],
+  ["roles_pkey", "roles", "primary key", "email, role"],
+] as const;
+
 export const schema: readonly string[] = [
   // pgvector, for the knowledge base's embeddings. Neon has it; a Homebrew
   // Postgres needs `brew install pgvector`; PGlite loads it in src/lib/db.ts.
@@ -23,7 +50,7 @@ export const schema: readonly string[] = [
     id uuid primary key default gen_random_uuid(),
     title text not null check (char_length(title) between 1 and 120),
     details text not null check (char_length(details) between 1 and 2000),
-    team text not null check (team in (${oneOf(teams)})),
+    team text not null,
     priority text not null check (priority in (${oneOf(priorities)})),
     status text not null default 'open' check (status in (${oneOf(statuses)})),
     created_at timestamptz not null default now(),
@@ -130,25 +157,6 @@ export const schema: readonly string[] = [
   )`,
   `create index if not exists recordings_request_id_created_at_idx
     on recordings (request_id, created_at, seq)`,
-  // A database keeps the team check it was created with, so the check is
-  // replaced when it lacks a team the customer's file has. Don't remove
-  // or rename a team that still has requests: they no longer fit the request
-  // schema, so pages fail to read them, and the next check that's added
-  // refuses them, so the database doesn't open.
-  `do $$
-  begin
-    if not exists (
-      select from pg_constraint
-      where conrelid = 'requests'::regclass
-        and conname = 'requests_team_check'
-        and pg_get_constraintdef(oid) like all (array[${teams.map((id) => `'%''${id}''%'`).join(", ")}])
-    ) then
-      alter table requests drop constraint if exists requests_team_check;
-      alter table requests add constraint requests_team_check
-        check (team in (${oneOf(teams)}));
-    end if;
-  end
-  $$`,
   // The documents a request was filed from (src/lib/documents.ts), deleted
   // with it. The file itself is never stored: `data` is the record WorkBot
   // read, of the `kind`'s schema in src/lib/document-model.ts, `confidence`
@@ -223,7 +231,7 @@ export const schema: readonly string[] = [
   // `input` is the whole prompt; `cached`, read from the cache, is part of it.
   `create table if not exists traces (
     id uuid primary key default gen_random_uuid(),
-    tenant text not null,
+    person text not null,
     name text not null,
     prompt text not null,
     model text not null,
@@ -240,6 +248,19 @@ export const schema: readonly string[] = [
   )`,
   `create index if not exists traces_created_at_idx
     on traces (created_at desc, seq desc)`,
+  // `person` was called `tenant` until a tenant was a customer. It asks whether
+  // `person` is missing: every table gets a `tenant` column below, so on the
+  // next open one would be there to rename again.
+  `do $$
+  begin
+    if not exists (
+      select from pg_attribute
+      where attrelid = 'traces'::regclass and attname = 'person'
+    ) then
+      alter table traces rename column tenant to person;
+    end if;
+  end
+  $$`,
   // Whether the call answered for a model that was down.
   `alter table traces
     add column if not exists fallback boolean not null default false`,
@@ -314,62 +335,6 @@ export const schema: readonly string[] = [
   )`,
   `create index if not exists shared_tickets_source_updated_at_idx
     on shared_tickets (source, updated_at desc)`,
-  // Moves the tickets out of `tickets`, which only fits GitHub. That table
-  // stays, empty: an older deployment still running fills it again, and the
-  // next open moves what it added. A newer version replaces the one here, with
-  // no original, so the next pull reads it again.
-  `insert into shared_tickets
-    (id, source, title, body, state, assignee, labels, link, updated_at)
-    select 'github#' || number, 'github', title, body, state, assignee, labels,
-      link, updated_at
-    from tickets
-    on conflict (id) do update set
-      title = excluded.title, body = excluded.body, state = excluded.state,
-      assignee = excluded.assignee, labels = excluded.labels,
-      updated_at = excluded.updated_at, original = null
-    where shared_tickets.link = excluded.link
-      and shared_tickets.updated_at < excluded.updated_at`,
-  `delete from tickets using shared_tickets
-    where shared_tickets.link = tickets.link`,
-  // Keeps each request's ticket in step, whichever code changes the request.
-  // To change the function, add a statement that makes a new one.
-  `do $do$
-  begin
-    if exists (
-      select from pg_trigger
-      where tgrelid = 'requests'::regclass and tgname = 'requests_shared_ticket'
-    ) then
-      return;
-    end if;
-    create or replace function save_request_ticket() returns trigger
-    language plpgsql as $function$
-    begin
-      if tg_op = 'DELETE' then
-        delete from shared_tickets where id = 'workbot#' || old.id;
-        return null;
-      end if;
-      insert into shared_tickets
-        (id, source, title, body, state, team, link, updated_at, original)
-      values (
-        'workbot#' || new.id, 'workbot', new.title, new.details,
-        case new.status when 'done' then 'closed' else 'open' end,
-        new.team, '/requests/' || new.id, new.created_at, to_jsonb(new)
-      )
-      on conflict (id) do update set
-        title = excluded.title, body = excluded.body, state = excluded.state,
-        team = excluded.team, original = excluded.original,
-        updated_at = clock_timestamp()
-      where shared_tickets.original is distinct from excluded.original;
-      return null;
-    end
-    $function$;
-    create trigger requests_shared_ticket
-      after insert or update or delete on requests
-      for each row execute function save_request_ticket();
-    -- Changes nothing, so the trigger copies the requests already there.
-    update requests set title = title;
-  end
-  $do$`,
   // The people and companies on GitHub's tickets and in documents
   // (src/lib/contacts.ts). `original` is what the source says about them, and
   // `changes` as in shared_tickets. No foreign key: a contact stays after its
@@ -449,4 +414,161 @@ export const schema: readonly string[] = [
   $$`,
   // The tables `pnpm generate` makes, from content/entities.
   ...entities.flatMap(tableStatements),
+  // Keeps each customer's rows apart, in every table above. A row's `tenant` is
+  // its customer: it defaults to the connection's `app.tenant`, and the policy
+  // shows a connection only its own rows and refuses any other. An unset or
+  // empty `app.tenant` is null, so that connection reads and writes nothing.
+  // The app queries as `workbot_app` (src/lib/db.ts), which owns nothing. It
+  // can't truncate, since that ignores the policy. Each change is made only
+  // where it's missing, so opening a database that has them locks no table.
+  `do $do$
+  declare
+    entry record;
+  begin
+    -- Two processes opening the database at once would both make the changes.
+    if not exists (select from pg_roles where rolname = 'workbot_app') then
+      create role workbot_app;
+    end if;
+    -- The role that creates another can't switch to it until it's granted.
+    if not pg_has_role(current_user, 'workbot_app', 'set') then
+      grant workbot_app to current_user with inherit false, set true;
+    end if;
+    if not has_schema_privilege('workbot_app', 'public', 'usage') then
+      grant usage on schema public to workbot_app;
+    end if;
+    for entry in
+      select oid, oid::regclass as name, relrowsecurity and relforcerowsecurity as forced
+      from pg_class
+      where relnamespace = 'public'::regnamespace and relkind = 'r'
+    loop
+      if not exists (
+        select from pg_attribute
+        where attrelid = entry.oid and attname = 'tenant'
+      ) then
+        -- The rows already there are this customer's.
+        execute format('alter table %s add column tenant text not null
+          default ${connectionTenant}', entry.name);
+      end if;
+      if not exists (select from pg_policy where polrelid = entry.oid) then
+        execute format('create policy tenant on %s
+          using (tenant = (select ${connectionTenant}))', entry.name);
+      end if;
+      if not entry.forced then
+        execute format('alter table %s enable row level security,
+          force row level security', entry.name);
+      end if;
+      if not (
+        select bool_and(has_table_privilege('workbot_app', entry.oid, privilege))
+        from unnest(array['select', 'insert', 'update', 'delete']) as privilege
+      ) then
+        execute format('grant select, insert, update, delete on %s to workbot_app',
+          entry.name);
+      end if;
+    end loop;
+    for entry in
+      select * from (values
+        ${naturalKeys.map((key) => `(${oneOf(key)})`).join(",\n        ")}
+      ) as keys (name, on_table, kind, columns)
+      where not exists (
+        select from pg_index join pg_attribute
+          on attrelid = indrelid and attnum = any (indkey)
+        where indexrelid = keys.name::regclass and attname = 'tenant'
+      )
+    loop
+      if entry.kind = 'index' then
+        execute format('drop index %I', entry.name);
+        execute format('create unique index %I on %I (tenant, %s)',
+          entry.name, entry.on_table, entry.columns);
+      else
+        execute format('alter table %I drop constraint %I,
+          add constraint %I %s (tenant, %s)', entry.on_table, entry.name,
+          entry.name, entry.kind, entry.columns);
+      end if;
+    end loop;
+  end
+  $do$`,
+  // A request's team is one of its customer's. Each customer has a check of its
+  // own, for its rows only, which is replaced when it lacks a team the
+  // customer's file has. Don't remove or rename a team that still has requests:
+  // they no longer fit the request schema, so pages fail to read them, and the
+  // next check that's added refuses them, so the database doesn't open.
+  `do $$
+  begin
+    if not exists (
+      select from pg_constraint
+      where conrelid = 'requests'::regclass
+        and conname = '${teamCheck}'::name
+        and split_part(pg_get_constraintdef(oid), '(team = ', 2) like all (array[${teams.map((id) => `'%''${id}''%'`).join(", ")}])
+    ) then
+      alter table requests
+        drop constraint if exists requests_team_check,
+        drop constraint if exists "${teamCheck}",
+        add constraint "${teamCheck}"
+          check (tenant <> '${config.customer}' or team in (${oneOf(teams)}));
+    end if;
+  end
+  $$`,
+  // Moves the tickets out of `tickets`, which only fits GitHub. That table
+  // stays, empty. A newer version replaces the one here, with no original, so
+  // the next pull reads it again.
+  `insert into shared_tickets
+    (tenant, id, source, title, body, state, assignee, labels, link, updated_at)
+    select tenant, 'github#' || number, 'github', title, body, state, assignee,
+      labels, link, updated_at
+    from tickets
+    on conflict (tenant, id) do update set
+      title = excluded.title, body = excluded.body, state = excluded.state,
+      assignee = excluded.assignee, labels = excluded.labels,
+      updated_at = excluded.updated_at, original = null
+    where shared_tickets.link = excluded.link
+      and shared_tickets.updated_at < excluded.updated_at`,
+  `delete from tickets using shared_tickets
+    where shared_tickets.tenant = tickets.tenant
+      and shared_tickets.link = tickets.link`,
+  // Keeps each request's ticket in step, whichever code changes the request.
+  // To change the function, change what the first condition looks for too.
+  `do $do$
+  begin
+    if not exists (
+      select from pg_proc
+      where oid = to_regprocedure('save_request_ticket()')
+        and prosrc like '%new.tenant%'
+    ) then
+      create or replace function save_request_ticket() returns trigger
+      language plpgsql as $function$
+      begin
+        if tg_op = 'DELETE' then
+          delete from shared_tickets
+          where tenant = old.tenant and id = 'workbot#' || old.id;
+          return null;
+        end if;
+        insert into shared_tickets
+          (tenant, id, source, title, body, state, team, link, updated_at, original)
+        values (
+          new.tenant, 'workbot#' || new.id, 'workbot', new.title, new.details,
+          case new.status when 'done' then 'closed' else 'open' end,
+          new.team, '/requests/' || new.id, new.created_at,
+          to_jsonb(new) - 'tenant'
+        )
+        on conflict (tenant, id) do update set
+          title = excluded.title, body = excluded.body, state = excluded.state,
+          team = excluded.team, original = excluded.original,
+          updated_at = clock_timestamp()
+        where shared_tickets.original is distinct from excluded.original;
+        return null;
+      end
+      $function$;
+    end if;
+    if not exists (
+      select from pg_trigger
+      where tgrelid = 'requests'::regclass and tgname = 'requests_shared_ticket'
+    ) then
+      create trigger requests_shared_ticket
+        after insert or update or delete on requests
+        for each row execute function save_request_ticket();
+      -- Changes nothing, so the trigger copies the requests already there.
+      update requests set title = title;
+    end if;
+  end
+  $do$`,
 ];

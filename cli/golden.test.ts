@@ -1,7 +1,7 @@
 import { MockLanguageModelV4 } from "ai/test";
 import { beforeEach, describe, expect, it } from "vitest";
 
-import { query } from "../src/lib/db.ts";
+import { asOwner } from "../src/lib/test-database.ts";
 import { chatCase } from "../src/lib/eval-suite.ts";
 import { addVersion, versions } from "../src/lib/prompts.ts";
 import { systemName, systemPrompt } from "../src/lib/system-prompt.ts";
@@ -86,7 +86,7 @@ describe("pickCases", () => {
 
 describe("findPrompt", () => {
   beforeEach(async () => {
-    await query("truncate prompts");
+    await asOwner("truncate prompts");
   });
 
   it("finds the code's prompt and a version with no traffic", async () => {
