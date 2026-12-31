@@ -2,6 +2,7 @@ import { MockLanguageModelV4 } from "ai/test";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { query } from "@/lib/db";
+import { asOwner } from "@/lib/test-database";
 import { listRequests } from "@/lib/requests/store";
 
 import type {
@@ -223,8 +224,8 @@ const read = JSON.stringify({
 });
 
 beforeEach(async () => {
-  await query("truncate requests cascade");
-  await query("truncate contacts");
+  await asOwner("truncate requests cascade");
+  await asOwner("truncate contacts");
 });
 
 /** One scripted model for both of ingest's calls. */
@@ -372,7 +373,7 @@ describe("ingest", () => {
 
   it("files nothing when the document can't be saved", async () => {
     // The documents table refuses every row.
-    await query("alter table documents add constraint no_rows check (false)");
+    await asOwner("alter table documents add constraint no_rows check (false)");
     try {
       await expect(
         ingest(
@@ -382,7 +383,7 @@ describe("ingest", () => {
         ),
       ).rejects.toThrow();
     } finally {
-      await query("alter table documents drop constraint no_rows");
+      await asOwner("alter table documents drop constraint no_rows");
     }
 
     expect(await listRequests()).toEqual([]);
@@ -631,7 +632,7 @@ describe("a document's contact", () => {
   it("saves the other contacts when one can't be saved, and says so only with all", async () => {
     await save({ kind: "invoice", data: invoice });
     await save({ kind: "letter", data: { ...letter, from: "Dana" } });
-    await query("truncate contacts");
+    await asOwner("truncate contacts");
     const logged = vi.spyOn(console, "error").mockReturnValue();
     const run: typeof query = (text, params = []) =>
       String(params[0]).includes("Acme")
@@ -654,7 +655,7 @@ describe("a document's contact", () => {
     delete before.phone;
     const { request } = await save({ kind: "invoice", data: invoice });
     await save({ kind: "letter", data: letter });
-    await query("truncate contacts");
+    await asOwner("truncate contacts");
     await query(
       `update documents set contact_saved = false,
          data = case kind when 'invoice' then $1::text::jsonb else '{}' end`,
@@ -672,7 +673,7 @@ describe("a document's contact", () => {
     logged.mockClear();
     await copyContacts(query, { all: true });
     expect(await saved()).toEqual([first]);
-    await query("truncate contacts");
+    await asOwner("truncate contacts");
     logged.mockClear();
     await copyContacts(query, { all: true });
 

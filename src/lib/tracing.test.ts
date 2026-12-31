@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
 import * as db from "./db.ts";
+import { asOwner } from "./test-database.ts";
 import { query } from "./db.ts";
 import {
   recordTrace,
@@ -65,18 +66,18 @@ const hanging = (signal: AbortSignal | undefined) => ({
   }),
 });
 
-const chat = { tenant: "ada@example.com", name: "chat", prompt: "p@1" };
+const chat = { person: "ada@example.com", name: "chat", prompt: "p@1" };
 const rows = () => query("select * from traces order by seq");
 
 beforeEach(async () => {
-  await query("truncate traces");
+  await asOwner("truncate traces");
 });
 afterEach(() => {
   vi.restoreAllMocks();
 });
 
 describe("traced", () => {
-  it("saves a call with its tenant, tokens, cached tokens, dollars and time", async () => {
+  it("saves a call with its person, tokens, cached tokens, dollars and time", async () => {
     const model = haiku({
       doGenerate: {
         content: [{ type: "text", text: "Hello" }],
@@ -115,7 +116,7 @@ describe("traced", () => {
     expect(saved[0].dollars).toBeCloseTo(dollars, 12);
   });
 
-  it("charges every round of a reply that uses tools to the same tenant", async () => {
+  it("charges every round of a reply that uses tools to the same person", async () => {
     let round = 0;
     const model = haiku({
       doStream: async () =>
@@ -345,14 +346,14 @@ describe("withTrace", () => {
     });
 
   it("takes what it leaves out from the one around it, and unknown without one", async () => {
-    await withTrace({ tenant: "api" }, () =>
+    await withTrace({ person: "api" }, () =>
       withTrace({ name: "intake", prompt: "workbot/intake@1" }, call),
     );
     await call();
 
     expect(await rows()).toMatchObject([
-      { tenant: "api", name: "intake", prompt: "workbot/intake@1" },
-      { tenant: "unknown", name: "unknown", prompt: "unknown" },
+      { person: "api", name: "intake", prompt: "workbot/intake@1" },
+      { person: "unknown", name: "unknown", prompt: "unknown" },
     ]);
   });
 });
@@ -387,12 +388,12 @@ describe("recordTrace", () => {
 describe("traceSummary", () => {
   const trace = { ...chat, model: "claude-haiku-5-5" };
 
-  it("adds up the calls, by tenant and by prompt version", async () => {
+  it("adds up the calls, by person and by prompt version", async () => {
     const tokens = { input: 100, output: 10, cacheRead: 40 };
     await recordTrace({ ...trace, ms: 100, dollars: 0.01, tokens });
     await recordTrace({ ...trace, ms: 300, dollars: 0.02, tokens });
     await recordTrace({
-      tenant: "api",
+      person: "api",
       name: "intake",
       prompt: "i@1",
       model: "claude-haiku-5-5",
@@ -410,9 +411,9 @@ describe("traceSummary", () => {
     expect(summary.dollars).toBeCloseTo(0.08, 10);
     expect(summary.p50).toBe(300);
     expect(summary.p95).toBeCloseTo(480, 6);
-    expect(summary.tenants).toEqual([
-      { tenant: "api", calls: 1, dollars: 0.05 },
-      { tenant: "ada@example.com", calls: 4, dollars: 0.03 },
+    expect(summary.people).toEqual([
+      { person: "api", calls: 1, dollars: 0.05 },
+      { person: "ada@example.com", calls: 4, dollars: 0.03 },
     ]);
     expect(summary.prompts).toEqual([
       { prompt: "i@1", calls: 1, dollars: 0.05, p50: 500 },
@@ -435,7 +436,7 @@ describe("traceSummary", () => {
       cached: 0,
       p50: null,
       p95: null,
-      tenants: [],
+      people: [],
       prompts: [],
       latest: [],
     });
@@ -476,11 +477,11 @@ describe("traceTotals", () => {
 });
 
 describe("spend", () => {
-  it("adds up one model's calls under the tenant and names since a moment", async () => {
-    await query("truncate traces");
+  it("adds up one model's calls under the person and names since a moment", async () => {
+    await asOwner("truncate traces");
     const add = (values: Record<string, unknown>, ago = "0 seconds") => {
       const row = {
-        tenant: "routes",
+        person: "routes",
         name: "classify",
         model: "claude-haiku-5-5",
         dollars: 1,
@@ -489,7 +490,7 @@ describe("spend", () => {
         ...values,
       };
       return query(
-        `insert into traces (tenant, name, prompt, model, dollars, ms, ok, stopped, created_at)
+        `insert into traces (person, name, prompt, model, dollars, ms, ok, stopped, created_at)
          values ($1, $2, 'p', $3, $4, $5, $6, false, now() - $7::interval)`,
         [...Object.values(row), ago],
       );
@@ -500,12 +501,12 @@ describe("spend", () => {
     await add({ dollars: null, ms: 9_000, ok: false });
     // None of these is on the bill.
     await add({ name: "judge" });
-    await add({ tenant: "eval" });
+    await add({ person: "eval" });
     await add({ model: "claude-sonnet-5-5" });
     await add({}, "1 hour");
 
     const context = {
-      tenant: "routes",
+      person: "routes",
       names: ["classify", "extract"],
       model: "claude-haiku-5-5",
     };
@@ -527,8 +528,8 @@ describe("spend", () => {
 
     await add({ dollars: null });
     expect(await spend(context, minuteAgo)).toMatchObject({ unpriced: 1 });
-    // Without names or a model, everything the tenant was charged.
-    expect(await spend({ tenant: "routes" }, minuteAgo)).toMatchObject({
+    // Without names or a model, everything the person was charged.
+    expect(await spend({ person: "routes" }, minuteAgo)).toMatchObject({
       calls: 6,
       dollars: 4,
     });

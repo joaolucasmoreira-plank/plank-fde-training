@@ -286,7 +286,7 @@ export async function investigateRequest(
       track("request_investigated", { ...requestProperties(request), dollars });
     let investigation;
     try {
-      investigation = await withTrace({ tenant: user.email }, () =>
+      investigation = await withTrace({ person: user.email }, () =>
         investigate(question, modelFor("research"), {
           limits: { time: pageInvestigationTime },
           reader: { person: user.email, keepAlive: after },
@@ -401,7 +401,7 @@ export async function attachRecording(
       spent.reduce((sum, usage) => sum + costOf(usage.model, usage), 0);
     try {
       const { scenes, summary } = await withTrace(
-        { tenant: user.email },
+        { person: user.email },
         async () => {
           const scenes = await describeFrames(frames, model, spent, { signal });
           return {
@@ -503,7 +503,7 @@ export async function submitDocument(
         error: `You've filed too many requests. Try again in ${minutesToWait(limit.retryAfter)}.`,
       };
     }
-    const { request } = await withTrace({ tenant: user.email }, async () =>
+    const { request } = await withTrace({ person: user.email }, async () =>
       ingest(
         {
           kind: "file",
@@ -572,7 +572,7 @@ export async function askAboutRecording(
         error: `You've asked too many questions. Try again in ${minutesToWait(limit.retryAfter)}.`,
       };
     }
-    const answer = await withTrace({ tenant: user.email }, () =>
+    const answer = await withTrace({ person: user.email }, () =>
       askRecording(recording.scenes, question.data, modelFor("read"), []),
     );
     return { question: question.data, answer };

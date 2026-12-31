@@ -42,7 +42,7 @@ const calls: Record<EvalTask, Task[]> = {
   triage: ["triage"],
 };
 
-const tenant = "eval";
+const person = "eval";
 
 /** The commit being tested, ending in -dirty when tracked files, the scoreboard aside, have changed since. */
 function commitNow(): string {
@@ -94,13 +94,13 @@ try {
     if (index > 0) console.log("");
     const since = new Date();
     const unsaved = unsavedTraces();
-    const { hard, mean, sd } = await withTrace({ tenant }, () =>
+    const { hard, mean, sd } = await withTrace({ person }, () =>
       // A row quotes the model's words, so control characters print as escapes.
       runEval({ title, cases, runs, modelFor, print: say }),
     );
     if (!measured) continue;
-    const { dollars, fallbacks, unpriced } = await spend({ tenant }, since);
-    const { p95 } = await spend({ tenant, names: traceNames[task] }, since);
+    const { dollars, fallbacks, unpriced } = await spend({ person }, since);
+    const { p95 } = await spend({ person, names: traceNames[task] }, since);
     results.push({
       run: {
         at: since.toISOString(),

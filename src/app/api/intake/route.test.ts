@@ -6,6 +6,7 @@ import { currentUser } from "@/lib/auth";
 import { canRun } from "@/lib/routing";
 import type { Task } from "@/lib/settings";
 import { query } from "@/lib/db";
+import { asOwner } from "@/lib/test-database";
 import { maxMessageLength } from "@/lib/intake";
 import { requestCreationLimit, takeRateLimit } from "@/lib/rate-limit";
 import { createRequest, listRequests } from "@/lib/requests/store";
@@ -113,8 +114,8 @@ const down = Object.assign(new Error("connect ECONNREFUSED 10.0.0.5:5432"), {
 let model: MockLanguageModelV4;
 
 beforeEach(async () => {
-  await query("truncate requests cascade");
-  await query("truncate rate_limits");
+  await asOwner("truncate requests cascade");
+  await asOwner("truncate rate_limits");
   vi.mocked(currentUser).mockResolvedValue(ana);
   vi.mocked(canRun).mockReturnValue(true);
   model = fakeModel(triaged);
@@ -150,14 +151,14 @@ describe("POST /api/intake", () => {
   });
 
   it("charges its model calls to api", async () => {
-    await query("truncate traces");
+    await asOwner("truncate traces");
     small.model = traced(model);
 
     await post({ message });
 
     expect(
-      await query("select tenant, name, prompt from traces order by seq"),
-    ).toEqual([{ tenant: "api", name: "intake", prompt: "workbot/intake@2" }]);
+      await query("select person, name, prompt from traces order by seq"),
+    ).toEqual([{ person: "api", name: "intake", prompt: "workbot/intake@2" }]);
   });
 
   it("tracks request_submitted with channel api, never the text", async () => {

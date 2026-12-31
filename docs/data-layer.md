@@ -41,6 +41,27 @@ Every ticket is a row in `shared_tickets`, whichever system it's from, so a tool
 - **Nobody checks a contact.** Anyone who gets a document filed can name a real vendor's address with a phone of their own, and it stays if it fills a gap. `find_contact` tells the model to say so. Check a phone or an email with the vendor before you pay or reply. Only the number in a phone is kept, never other words.
 - **The limit:** `github#164` doesn't name the repository. Before you change `ticketRepository`, delete the rows of `shared_tickets` whose source is `github`, and every row of `syncs`. Otherwise a comment on an old ticket lands on the new one with its number.
 
+## Each customer's rows
+
+Every table has a `tenant` column, the customer a row belongs to, and Postgres itself keeps customers apart:
+
+- **Who fills it in:** the database. Each connection starts with `app.tenant`, the customer its build serves, and that is the column's default.
+- **What a connection sees:** a policy on every table shows it only its own customer's rows, and refuses a write for another. A connection that names no customer reads and writes nothing.
+- **What the app runs as:** `workbot_app`, a role that can only read, add, change and delete rows. The app uses the owner in `DATABASE_URL` only to apply the schema, as the database opens. An embedded database has one connection, so it changes role instead.
+- **What can repeat:** 2 customers can each have issue 1, the same contact or the same document. Such keys start with the tenant, and so must every `on conflict` that names one.
+- **What a request's team can be:** each customer has a check of its own, for its rows only.
+- **On Neon:** the pooled address refuses these settings, so WorkBot connects to the direct one, which it gets by removing `-pooler` from the name. It takes about 100 connections on the smallest size.
+
+It protects against a query of ours that forgets whose rows it wants. It doesn't protect against:
+
+- **Someone who can run SQL of their own,** with the database's password, through the agents' database tool or through a hole in our code. They can name any customer. A customer who needs that gets a database of its own.
+- **A request's id used by another customer.** Postgres checks a link to a request without the policy, so a row could point to another customer's request, and would be deleted or unlinked with it. The app looks the request up first, and the ids are random.
+- **The first opening.** The rows from before Day 30 become those of the customer whose build opens the database first, so open an older database with its own customer.
+- **What isn't in these tables:** sign-in, Inngest's jobs and the keys of other services. `pnpm frameworks` also saves its runs as the owner, in tables of its own with no tenant, in the schema `langgraph`.
+- **An older version of WorkBot,** which doesn't know the new keys. It can't run on a database that a newer one has opened, so undo a release with a fix, not with Vercel's rollback.
+
+`src/lib/schema.ts` sets it up, and [D32](../brain/architecture/decisions.md#d32-postgres-keeps-each-customers-rows-apart) says why.
+
 ## How the ticket copy stays fresh
 
 We sync it ourselves, in 3 ways, since each one covers what the one before can miss. All 3 map an issue with the same `ticketOf`, and a ticket is only replaced by the same version or a newer one, so they can run at once.

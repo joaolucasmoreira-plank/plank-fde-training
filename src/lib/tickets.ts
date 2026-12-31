@@ -192,7 +192,7 @@ export async function saveTickets(
          'github#' || lower(login), 'github', login, person
        from jsonb_array_elements($2::text::jsonb) as person,
          lateral (select person->>'login' as login) as named
-       on conflict (id) do nothing
+       on conflict (tenant, id) do nothing
      ), saved as (
        insert into shared_tickets as saved
          (id, source, title, body, state, assignee, labels, team, changes, link, updated_at, original)
@@ -201,7 +201,7 @@ export async function saveTickets(
          id text, title text, body text, state text, assignee text,
          labels jsonb, team text, changes jsonb, link text, "updatedAt" timestamptz, original jsonb
        )
-       on conflict (id) do update set
+       on conflict (tenant, id) do update set
          title = excluded.title, body = excluded.body, state = excluded.state,
          assignee = excluded.assignee, labels = excluded.labels,
          team = excluded.team, changes = excluded.changes,
@@ -261,7 +261,7 @@ async function pulledSince(repository: string): Promise<string | null> {
 const recordPull = (reconciledAt: "now()" | "null") => `
   insert into syncs (source, pulled_at, reconciled_at)
   values ($1, $2::timestamptz, ${reconciledAt})
-  on conflict (source) do update set
+  on conflict (tenant, source) do update set
     pulled_at = greatest(syncs.pulled_at, excluded.pulled_at),
     reconciled_at = coalesce(excluded.reconciled_at, syncs.reconciled_at)`;
 

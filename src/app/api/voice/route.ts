@@ -81,7 +81,7 @@ export async function POST(request: Request) {
     // request, counted with the form's just before intake runs.
     const limit = await takeRateLimit(chatReplyLimit, user.email);
     if (!limit.allowed) return tooMany(limit.retryAfter);
-    result = await withTrace({ tenant: user.email, keepAlive: after }, () =>
+    result = await withTrace({ person: user.email, keepAlive: after }, () =>
       voiceTurn(parsed.data.turns, modelFor("triage"), {
         canFile: () => takeRateLimit(requestCreationLimit, user.email),
         abortSignal: request.signal,

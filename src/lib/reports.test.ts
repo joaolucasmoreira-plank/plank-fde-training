@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { query } from "@/lib/db";
+import { asOwner } from "@/lib/test-database";
 import { createRequest, deleteRequest } from "@/lib/requests/store";
 
 import {
@@ -24,7 +25,7 @@ const finding = (n: number) => ({
 });
 
 beforeEach(async () => {
-  await query("truncate requests cascade");
+  await asOwner("truncate requests cascade");
 });
 
 describe("saveReport", () => {

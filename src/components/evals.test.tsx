@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { Evals } from "@/components/evals";
 import type { User } from "@/lib/auth";
-import { query } from "@/lib/db";
+import { asOwner } from "@/lib/test-database";
 import type { Run } from "@/lib/scoreboard";
 import { recordTrace } from "@/lib/tracing";
 
@@ -49,7 +49,7 @@ const run = (minute: number, changes: Partial<Run> = {}): Run => ({
 });
 
 beforeEach(async () => {
-  await query("truncate traces");
+  await asOwner("truncate traces");
 });
 
 describe("Evals", () => {
@@ -131,7 +131,7 @@ describe("Evals", () => {
   });
 
   it("counts the last day's failed calls and the ones a fallback answered", async () => {
-    const call = { tenant: "t", name: "chat", prompt: "p", ms: 1 };
+    const call = { person: "t", name: "chat", prompt: "p", ms: 1 };
     const error = new Error("overloaded");
     await recordTrace({ ...call, model: "claude-haiku-5-5", error });
     await recordTrace({ ...call, model: "claude-haiku-5-5" });

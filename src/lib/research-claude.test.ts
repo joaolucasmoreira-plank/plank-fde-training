@@ -280,16 +280,16 @@ it("traces a call that was cut off as failed, and doesn't count it", async () =>
 it("saves every model call in traces, with its tokens and dollars", async () => {
   await query("delete from traces");
   script = whole();
-  const result = await withTrace({ tenant: "terminal" }, () =>
+  const result = await withTrace({ person: "terminal" }, () =>
     researchOnClaude("What do vendors need?"),
   );
   const rows = await query<{ dollars: number }>(
-    "select tenant, prompt, input, output, cached, ok, dollars::float8 as dollars from traces",
+    "select person, prompt, input, output, cached, ok, dollars::float8 as dollars from traces",
   );
   expect(rows).toHaveLength(3);
   for (const row of rows) {
     expect(row).toMatchObject({
-      tenant: "terminal",
+      person: "terminal",
       prompt: "workbot/research-claude@2",
       input: 500,
       output: 50,

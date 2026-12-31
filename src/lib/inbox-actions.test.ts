@@ -1,7 +1,7 @@
 import type { User } from "@/lib/auth";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { query } from "@/lib/db";
+import { asOwner } from "@/lib/test-database";
 import { discard, listInbox, receive, updateItem } from "@/lib/inbox";
 import { giveRole } from "@/lib/roles";
 import { maxUploadBytes } from "@/lib/upload";
@@ -51,7 +51,7 @@ const notAnAdmin = () =>
   });
 
 beforeEach(async () => {
-  await query("truncate inbox, roles");
+  await asOwner("truncate inbox, roles");
   send.mockClear();
   refresh.mockClear();
   requireAdmin.mockClear();

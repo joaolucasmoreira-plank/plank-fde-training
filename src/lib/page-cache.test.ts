@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import * as db from "./db";
+import { asOwner } from "./test-database";
 import { query } from "./db";
 import {
   deleteOldPages,
@@ -49,7 +50,7 @@ const outcomes = async () =>
     ({ outcome, age }) => [outcome, age],
   );
 
-beforeEach(() => query("truncate page_copies, page_reads"));
+beforeEach(() => asOwner("truncate page_copies, page_reads"));
 afterEach(() => {
   vi.restoreAllMocks();
   vi.useRealTimers();

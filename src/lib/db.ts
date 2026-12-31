@@ -29,15 +29,41 @@ function embeddedDataDir(): string {
   return path.join(process.cwd(), ".data", "pg");
 }
 
-async function connect(url: string | undefined): Promise<Connection> {
+/**
+ * A database that was just connected to, as its owner, and how to go on as
+ * `workbot_app`, once the schema has made it.
+ */
+type Database = { owner: Connection; stepDown: () => Promise<Connection> };
+
+// The customer whose rows a connection reads and writes: the policy on every
+// table (src/lib/schema.ts) compares it with the row's.
+const tenant = { "app.tenant": config.customer };
+
+async function connect(url: string | undefined): Promise<Database> {
   if (url?.startsWith("postgres://") || url?.startsWith("postgresql://")) {
     const { default: postgres } = await import("postgres");
-    // `create ... if not exists` reports a notice when the object exists.
-    const sql = postgres(url, { onnotice: () => {} });
+    const open = (options: object): Connection => {
+      // `create ... if not exists` reports a notice when the object exists.
+      const sql = postgres(url, { onnotice: () => {}, ...options });
+      return {
+        run: async (text, params) =>
+          Array.from(await sql.unsafe(text, params as never[])),
+        close: () => sql.end(),
+      };
+    };
+    const owner = open({ max: 1, connection: tenant });
     return {
-      run: async (text, params) =>
-        Array.from(await sql.unsafe(text, params as never[])),
-      close: () => sql.end(),
+      owner,
+      stepDown: async () => {
+        await owner.close();
+        return open({
+          connection: { ...tenant, role: "workbot_app" },
+          // Neon's direct address takes about 100 connections in all, so each
+          // server takes few, and gives them back when idle.
+          max: 5,
+          idle_timeout: 20,
+        });
+      },
     };
   }
 
@@ -52,29 +78,49 @@ async function connect(url: string | undefined): Promise<Connection> {
   }
   // pgvector, so the schema's `create extension vector` runs here too.
   const db = await PGlite.create(dataDir, { extensions: { vector } });
-  return {
+  const owner: Connection = {
     run: async (text, params) => (await db.query<Row>(text, [...params])).rows,
     close: () => db.close(),
+  };
+  await owner.run("select set_config('app.tenant', $1, false)", [
+    config.customer,
+  ]);
+  return {
+    owner,
+    // An embedded database has one connection, so it changes role.
+    stepDown: async () => {
+      await owner.run("set role workbot_app", []);
+      return owner;
+    },
   };
 }
 
 async function open(): Promise<Run> {
-  const { run, close } = await connect(config.databaseUrl);
+  const { owner, stepDown } = await connect(config.databaseUrl);
+  let current = owner;
   try {
-    for (const statement of schema) await run(statement, []);
-    await copyContacts(run);
+    // Processes that open it at the same time take turns. Closing the owner's
+    // connection lets the next one in.
+    await owner.run(
+      "select pg_advisory_lock(hashtextextended('workbot schema', 0))",
+      [],
+    );
+    for (const statement of schema) await owner.run(statement, []);
+    current = await stepDown();
+    await copyContacts(current.run);
   } catch (error) {
     // The next query opens a new connection, so don't leave this one open.
-    await close().catch(() => {});
+    await current.close().catch(() => {});
     throw error;
   }
-  return run;
+  return current.run;
 }
 
 /**
  * Runs one SQL statement and returns its rows as objects. Pass values as
  * `$1` to `$n` in the text and in order in `params`, never inside the text.
- * The first call opens the database and runs the schema.
+ * The first call opens the database and runs the schema. It reads and writes
+ * only the rows of the customer this build serves.
  */
 export async function query<T extends Row = Row>(
   text: string,

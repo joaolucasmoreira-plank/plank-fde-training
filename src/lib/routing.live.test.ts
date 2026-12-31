@@ -10,6 +10,7 @@ import { Action } from "./browse";
 import { config } from "./config";
 import { summarize } from "./context";
 import { query } from "./db";
+import { asOwner } from "./test-database";
 import { Invoice } from "./document-model";
 import { extract } from "./extract";
 import { modelOf } from "./routing";
@@ -21,7 +22,7 @@ describe.each(allRoutes)("%s", (route) => {
   it.skipIf(route.startsWith("google/") && noGemini)(
     "answers, and its trace has a price",
     async () => {
-      await query("truncate traces");
+      await asOwner("truncate traces");
       const { text, response } = await generateText({
         model: modelOf(route),
         prompt: "What is the capital of France? One word.",

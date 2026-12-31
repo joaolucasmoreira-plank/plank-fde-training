@@ -2,6 +2,7 @@ import { MockLanguageModelV4 } from "ai/test";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { query } from "./db";
+import { asOwner } from "./test-database";
 import {
   answer,
   judge,
@@ -296,21 +297,21 @@ describe("judge", () => {
 
 describe("traces", () => {
   beforeEach(async () => {
-    await query("truncate traces");
+    await asOwner("truncate traces");
   });
 
   it("lists answers under the version tested and scores under the judge's prompt", async () => {
-    await withTrace({ tenant: "eval" }, async () => {
+    await withTrace({ person: "eval" }, async () => {
       const prompt = { id: "workbot/system@2", text: "Hi." };
       const reply = await answer(refusal, prompt, traced(saying("No.")));
       await judge(refusal, reply, traced(saying('{"score":1,"reason":"Ok."}')));
     });
 
     expect(
-      await query("select tenant, name, prompt from traces order by seq"),
+      await query("select person, name, prompt from traces order by seq"),
     ).toEqual([
-      { tenant: "eval", name: "eval", prompt: "workbot/system@2" },
-      { tenant: "eval", name: "judge", prompt: "workbot/judge@1" },
+      { person: "eval", name: "eval", prompt: "workbot/system@2" },
+      { person: "eval", name: "judge", prompt: "workbot/judge@1" },
     ]);
   });
 });

@@ -25,7 +25,7 @@ const tokens = (value: number | null) =>
 
 /**
  * The model calls of the last 24 hours: their count, spend, errors and times,
- * then the spend by tenant and by prompt version, then the newest calls.
+ * then the spend by person and by prompt version, then the newest calls.
  * Admins only: anyone else goes to sign in, or gets the not-found page.
  */
 export async function Traces() {
@@ -63,13 +63,13 @@ export async function Traces() {
 
       <div className="grid gap-6 xl:grid-cols-2">
         <AdminSection
-          id="spend-by-tenant"
-          title="Spend by tenant"
-          columns={["Tenant", "Calls", "Spend"]}
+          id="spend-by-person"
+          title="Spend by person"
+          columns={["Person", "Calls", "Spend"]}
         >
-          {summary.tenants.map(({ tenant, calls, dollars }) => (
-            <TableRow key={tenant}>
-              <TableCell>{tenant}</TableCell>
+          {summary.people.map(({ person, calls, dollars }) => (
+            <TableRow key={person}>
+              <TableCell>{person}</TableCell>
               <TableCell>{calls}</TableCell>
               <TableCell>{money(dollars)}</TableCell>
             </TableRow>
@@ -96,7 +96,7 @@ export async function Traces() {
         title="Latest calls"
         columns={[
           "When (UTC)",
-          "Tenant",
+          "Person",
           "Call",
           "Model",
           "In / cached / out",
@@ -112,8 +112,8 @@ export async function Traces() {
                 {clock.format(new Date(call.createdAt))}
               </time>
             </TableCell>
-            <TableCell title={call.tenant} className="max-w-24 truncate">
-              {call.tenant}
+            <TableCell title={call.person} className="max-w-24 truncate">
+              {call.person}
             </TableCell>
             <TableCell>{call.name}</TableCell>
             <TableCell>{call.model}</TableCell>

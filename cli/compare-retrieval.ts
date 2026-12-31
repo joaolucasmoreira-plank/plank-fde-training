@@ -25,7 +25,7 @@ import {
 
 console.log(`${openingLine}\n`);
 try {
-  const { totals } = await withTrace({ tenant: "terminal" }, () =>
+  const { totals } = await withTrace({ person: "terminal" }, () =>
     compareRetrieval(retrievalQuestions, {
       model: modelFor("read"),
       embedder: voyageEmbedder(),

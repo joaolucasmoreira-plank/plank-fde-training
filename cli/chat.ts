@@ -50,9 +50,9 @@ try {
 }
 
 // Who every model call here is charged to.
-const terminal = { tenant: "terminal" };
+const terminal = { person: "terminal" };
 // Whose copies of web pages it reads.
-const reader = { person: terminal.tenant };
+const reader = { person: terminal.person };
 
 const session = new Session({
   provider: providers[flags.provider],

@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { query } from "@/lib/db";
+import { asOwner } from "@/lib/test-database";
 
 import {
   chatReplyLimit,
@@ -21,7 +22,7 @@ async function take(times: number, limit = three, who = "ana@example.com") {
 }
 
 beforeEach(async () => {
-  await query("truncate rate_limits");
+  await asOwner("truncate rate_limits");
 });
 
 describe("takeRateLimit", () => {

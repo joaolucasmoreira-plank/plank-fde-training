@@ -121,7 +121,7 @@ export async function takeRateLimit(
      )
      insert into rate_limits (key, window_start, count)
      values ($1, (select start from current_window), 1)
-     on conflict (key, window_start)
+     on conflict (tenant, key, window_start)
        do update set count = rate_limits.count + 1
      returning count::integer as count,
        greatest(1, ceil(

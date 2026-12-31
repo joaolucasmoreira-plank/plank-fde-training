@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { currentUser } from "@/lib/auth";
 import { query } from "@/lib/db";
+import { asOwner } from "@/lib/test-database";
 import { forgetAll, listMemories, remember } from "@/lib/memory";
 import { chatReplyLimit, takeRateLimit } from "@/lib/rate-limit";
 import { addVersion, setShares, versions } from "@/lib/prompts";
@@ -184,8 +185,8 @@ async function issues(response: Response) {
 }
 
 beforeEach(async () => {
-  await query("truncate rate_limits");
-  await query("truncate memories, memory_resets");
+  await asOwner("truncate rate_limits");
+  await asOwner("truncate memories, memory_resets");
   scheduled.length = 0;
   settings.anthropicApiKey = "sk-ant-api03-test";
   settings.chatContextBudget = 24_000;
@@ -240,7 +241,7 @@ describe("/api/chat", () => {
 
   it("POST reads the signed-in person's copy of a page, and says when it was fetched", async () => {
     const link = "https://example.com/prices";
-    await query("truncate page_copies");
+    await asOwner("truncate page_copies");
     await query(
       `insert into page_copies values
          ($1, encode(sha256(convert_to($2, 'UTF8')), 'hex'), 'Widgets: $5', now())`,
@@ -639,13 +640,13 @@ describe("/api/chat", () => {
     });
 
     it("charges the reply's rounds and the memory call to the sender", async () => {
-      await query("truncate traces");
+      await asOwner("truncate traces");
 
       await (await post(told)).text();
       await afterResponse();
 
       const chat = {
-        tenant: ana.email,
+        person: ana.email,
         name: "chat",
         prompt: "workbot/system@1",
         input: 10,
@@ -654,7 +655,7 @@ describe("/api/chat", () => {
       expect(await query("select * from traces order by seq")).toMatchObject([
         chat,
         chat,
-        { tenant: ana.email, name: "memory", prompt: "workbot/memory@2" },
+        { person: ana.email, name: "memory", prompt: "workbot/memory@2" },
       ]);
     });
 
@@ -763,7 +764,7 @@ describe("/api/chat", () => {
         .content;
 
     it("sends and traces the version with the traffic, and the old one again after a rollback", async () => {
-      await query("truncate prompts, traces");
+      await asOwner("truncate prompts, traces");
       await versions(systemName, systemPrompt);
       await addVersion(systemName, "You are WorkBot, in short.", "Shorter");
 

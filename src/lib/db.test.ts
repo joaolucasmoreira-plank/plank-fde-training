@@ -3,6 +3,7 @@ import { vector } from "@electric-sql/pglite-pgvector";
 import { describe, expect, it, vi } from "vitest";
 
 import { databaseReachable, databaseUnavailable, query, reasonOf } from "./db";
+import { asOwner } from "./test-database";
 import { schema } from "./schema";
 
 describe("query", () => {
@@ -47,17 +48,21 @@ describe("query", () => {
       "status",
       "created_at",
       "seq",
+      "tenant",
     ]);
   });
 
   it("can run the schema again without error", async () => {
-    for (const statement of schema) await query(statement);
+    await asOwner(...schema);
   });
 
   it("lets a database made before a team was added take it", async () => {
-    await query("truncate requests cascade");
-    await query(`alter table requests drop constraint requests_team_check`);
-    await query(`alter table requests add constraint requests_team_check
+    await asOwner("truncate requests cascade");
+    await asOwner(
+      `alter table requests drop constraint "requests_team_check_fieldstone-supply"`,
+    );
+    await asOwner(`alter table requests
+      add constraint "requests_team_check_fieldstone-supply"
       check (team in ('operations', 'engineering', 'finance', 'people', 'it'))`);
     const insert = () =>
       query(
@@ -66,10 +71,10 @@ describe("query", () => {
       );
     await expect(insert()).rejects.toThrow();
 
-    for (const statement of schema) await query(statement);
+    await asOwner(...schema);
 
     await insert();
-    await query("truncate requests cascade");
+    await asOwner("truncate requests cascade");
   });
 
   it("moves an older database's tickets and gives its documents' contacts, once", async () => {
@@ -79,6 +84,8 @@ describe("query", () => {
     const create = vi.spyOn(PGlite, "create").mockResolvedValue(older as never);
     const open = async () => {
       cache.workbotDatabase = undefined;
+      // As a new connection would be.
+      await older.query("reset role");
       return [
         await query("select xmin::text, id, source from shared_tickets"),
         await query("select xmin::text, id, company from contacts"),

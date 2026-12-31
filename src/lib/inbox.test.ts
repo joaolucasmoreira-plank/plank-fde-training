@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { query } from "@/lib/db";
+import { asOwner } from "@/lib/test-database";
 import { createRequest, deleteRequest } from "@/lib/requests/store";
 
 import {
@@ -24,7 +25,7 @@ const upload = (name = "acme-INV-4471.pdf") =>
   });
 
 beforeEach(async () => {
-  await query("truncate requests, inbox cascade");
+  await asOwner("truncate requests, inbox cascade");
 });
 
 describe("receive", () => {

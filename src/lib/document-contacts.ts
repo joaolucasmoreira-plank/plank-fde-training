@@ -110,7 +110,7 @@ export const saveContact = (contact: string, document: string) => `
     original jsonb
   )
   where ${contact}::text is not null
-  on conflict (id) do update set
+  on conflict (tenant, id) do update set
     name = coalesce(contacts.name, excluded.name),
     company = case when ${takesCompany} then excluded.company else contacts.company end,
     phone = coalesce(contacts.phone, excluded.phone),

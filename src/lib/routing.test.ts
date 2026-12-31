@@ -303,8 +303,9 @@ describe("an outage", () => {
     vi.resetModules();
     const { modelFor } = await import("./routing");
     const { query } = await import("./db");
+    const { asOwner } = await import("./test-database");
     const { withTrace } = await import("./tracing");
-    await query("truncate traces");
+    await asOwner("truncate traces");
     const urls: string[] = [];
     vi.stubGlobal("fetch", async (url: unknown) => {
       urls.push(String(url));
@@ -314,7 +315,7 @@ describe("an outage", () => {
       );
     });
     try {
-      await withTrace({ tenant: "test", name: "chat", prompt: "p@1" }, () =>
+      await withTrace({ person: "test", name: "chat", prompt: "p@1" }, () =>
         generateText({ model: modelFor("chat"), prompt: "Hi", maxRetries: 0 }),
       ).catch(() => {});
     } finally {

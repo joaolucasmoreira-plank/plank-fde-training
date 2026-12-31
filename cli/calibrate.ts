@@ -64,7 +64,7 @@ try {
     }
     if (!canRun("chat"))
       throw new Error("Set ANTHROPIC_API_KEY in .env.local.");
-    const collected = await withTrace({ tenant: "eval" }, () =>
+    const collected = await withTrace({ person: "eval" }, () =>
       collectReplies(
         cases,
         args.count,
@@ -109,7 +109,7 @@ try {
     // With no fallback: another model's scores would pass for this one's.
     const model = modelOf(settings.routes.judge[0]);
     print(`${replies.length} replies, judged by ${model.modelId}\n`);
-    await withTrace({ tenant: "eval" }, () =>
+    await withTrace({ person: "eval" }, () =>
       compareScores(replies, model, print),
     );
   }

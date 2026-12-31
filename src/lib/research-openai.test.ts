@@ -188,7 +188,7 @@ describe("researchOnOpenAI", () => {
     const fetched = vi.fn();
     vi.stubGlobal("fetch", fetched);
     const model = traced(scripted(research(), handOff(), write(), done));
-    await withTrace({ tenant: "terminal" }, () =>
+    await withTrace({ person: "terminal" }, () =>
       researchOnOpenAI(question, model),
     );
     const { getGlobalTraceProvider } = await import("@openai/agents");
@@ -197,11 +197,11 @@ describe("researchOnOpenAI", () => {
 
     expect(fetched).not.toHaveBeenCalled();
     const rows = await query(
-      "select tenant, prompt, input, output from traces",
+      "select person, prompt, input, output from traces",
     );
     expect(rows).toEqual(
       Array(4).fill({
-        tenant: "terminal",
+        person: "terminal",
         prompt: "workbot/research-openai@2",
         input: 1_000,
         output: 50,

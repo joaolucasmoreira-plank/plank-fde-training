@@ -19,9 +19,10 @@ async function chatWith(outage: string) {
   vi.resetModules();
   const { chatTools, streamReply } = await import("./chat");
   const { query } = await import("./db");
+  const { asOwner } = await import("./test-database");
   const { withTrace } = await import("./tracing");
-  await query("truncate traces");
-  const response = await withTrace({ tenant: "test" }, () =>
+  await asOwner("truncate traces");
+  const response = await withTrace({ person: "test" }, () =>
     streamReply({
       messages: [
         {

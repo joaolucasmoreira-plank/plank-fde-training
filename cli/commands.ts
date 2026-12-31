@@ -423,7 +423,7 @@ export async function runPipelineReply(
     // The Agent SDK calls the models itself, and gives each one's totals
     // with no time.
     await recordTrace({
-      tenant: "terminal",
+      person: "terminal",
       name: "reply",
       prompt: "workbot/reply@2",
       model: used.model,

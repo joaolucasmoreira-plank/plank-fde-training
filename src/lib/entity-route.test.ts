@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { currentUser } from "@/lib/auth";
 import { query } from "@/lib/db";
+import { asOwner } from "@/lib/test-database";
 import { suppliersEntity } from "@/lib/fixtures/entity";
 import type { Entity } from "@/lib/entity";
 import { getRecords, postRecord } from "@/lib/entity-route";
@@ -35,7 +36,7 @@ const valid = JSON.stringify({ name: "Acme" });
 
 beforeEach(async () => {
   vi.mocked(takeRateLimit).mockClear();
-  await query("truncate suppliers, rate_limits");
+  await asOwner("truncate suppliers, rate_limits");
   vi.mocked(currentUser).mockResolvedValue(admin);
 });
 

@@ -13,7 +13,7 @@ import { allRoutes, type Route } from "../src/lib/settings.ts";
 import { spend, withTrace } from "../src/lib/tracing.ts";
 
 /** Who the run's model calls are charged to. */
-export const tenant = "routes";
+export const person = "routes";
 
 /** The names each task's calls are traced under. */
 export const traceNames: Record<EvalTask, string[]> = {
@@ -197,7 +197,7 @@ export async function measure({
       throw error;
     }
   };
-  const ended = await withTrace({ tenant }, () =>
+  const ended = await withTrace({ person }, () =>
     Promise.allSettled(Array.from({ length: atOnce }, work)),
   );
   const errors = ended.flatMap((one) =>
@@ -211,7 +211,7 @@ export async function measure({
   }
 
   const { calls, dollars, p95, unpriced } = await spend(
-    { tenant, names: traceNames[task], model: meter.model.modelId },
+    { person, names: traceNames[task], model: meter.model.modelId },
     since,
   );
   const made = meter.calls() - before;

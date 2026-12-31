@@ -1,6 +1,6 @@
 # Decisions
 
-What we decided while building WorkBot from Day 5 to Day 29, why, and what it would take to go back. Cite one by its number, such as D8.
+What we decided while building WorkBot from Day 5 to Day 30, why, and what it would take to go back. Cite one by its number, such as D8.
 
 - A number is never reused, and never changes.
 - A decision is never deleted. When one is reversed, it stays here with "Reversed by D<n>, Day <n>" under its heading, and the new decision gets the next number.
@@ -247,7 +247,8 @@ Reversed by D16, Day 24.
 - **Why a build:** Next.js writes pages while it builds, with the customer's name on them. Were `CUSTOMER` read again at start, one customer's pages could show another's name.
 - **Why the browser gets less:** A file with every customer setting is a file someone will one day put something private in. A Client Component now gets the names it shows as props, and the module that reads the file can't be bundled for the browser.
 - **Measured:** Harbor Dental, the second customer, took 2 files and no code. Fieldstone Supply's prompts, models and rules came out the same, compared before and after.
-- **What we accept:** One deployment and one database per customer. Nothing stops a build from opening another customer's database, and every customer answers from the same sample documents, until each has its own.
+- **What we accept:** One deployment and one database per customer. Every customer answers from the same sample documents, until each has its own.
+- **Changed by:** [D32](#d32-postgres-keeps-each-customers-rows-apart): 2 customers can now share a database without reading each other's rows. One each stays the default.
 - **Principles:** It fails none of [the 7](principles.md). It makes 6 true for the first time: a new customer needs no code.
 - **To reverse:** Easy. Put one customer's values back in one file and drop `CUSTOMER`. Serving several from one deployment stays hard, as [D19](#d19-what-varies-by-customer-lives-in-one-configuration-file) says.
 - **Code:** [`src/lib/settings.ts`](../../src/lib/settings.ts), [`src/lib/customer.ts`](../../src/lib/customer.ts), [`content/defaults.json`](../../content/defaults.json), [`content/customers/harbor-dental.json`](../../content/customers/harbor-dental.json), [`next.config.ts`](../../next.config.ts). [`docs/config.md`](../../docs/config.md#add-a-customer) says how to add a customer.
@@ -312,3 +313,15 @@ Reversed by D16, Day 24.
 - **Principles:** It fails none of [the 7](principles.md). It says where 6, configuration for what varies by customer, ends.
 - **To reverse:** Easy: it's a page and a habit. Each mechanism has its own decision: [D26](#d26-a-customer-is-a-file-and-a-build) for customers, [D27](#d27-the-rules-have-a-language-of-their-own) and [D28](#d28-a-model-proposes-a-rule-and-a-person-approves-it) for rules, [D29](#d29-entities-are-generated-from-a-description) for entities.
 - **Code:** [`content/defaults.json`](../../content/defaults.json), [`src/lib/settings.ts`](../../src/lib/settings.ts), [`src/lib/rules.ts`](../../src/lib/rules.ts), [`cli/generator.ts`](../../cli/generator.ts).
+
+## D32. Postgres keeps each customer's rows apart
+
+- **Day:** 30
+- **Decision:** Every row has a `tenant`, its customer, and a policy on every table shows a connection only its own customer's rows. The app queries as `workbot_app`, a role the policy always applies to. Each customer still gets a database of its own by default.
+- **Why in the database:** A `where tenant = ...` in every query works until one query forgets it, and nothing would show it. Here a forgotten one returns nothing it shouldn't, and a new table is protected with no code of its own.
+- **Why the connection names the customer:** A build serves one customer ([D26](#d26-a-customer-is-a-file-and-a-build)), so all its connections do. Setting it per query would add a transaction to each.
+- **Why Neon's direct address:** The pooled one shares connections between clients, so it refuses settings that belong to one. The direct one takes about 100 connections on the smallest size, enough for our traffic.
+- **What we accept:** It guards against a query that forgets the customer, not against someone who can run SQL of their own, who can name any customer. An older version of WorkBot can't run on a database that a newer one has opened, so a release is undone with a fix. Each server opens one more connection as it starts, to apply the schema as the owner.
+- **Principles:** It fails none of [the 7](principles.md). It uses what Postgres already has.
+- **To reverse:** Medium. Drop the policies, take the tenant out of the keys and every `on conflict`, and query as the owner again. With 2 customers in one database, move one out first.
+- **Code:** [`src/lib/schema.ts`](../../src/lib/schema.ts), [`src/lib/db.ts`](../../src/lib/db.ts), [`src/lib/tenants.test.ts`](../../src/lib/tenants.test.ts). [`docs/data-layer.md`](../../docs/data-layer.md#each-customers-rows) says what it covers.

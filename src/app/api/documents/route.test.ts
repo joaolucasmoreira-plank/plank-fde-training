@@ -5,6 +5,7 @@ import { currentUser } from "@/lib/auth";
 import { canRun } from "@/lib/routing";
 import type { Task } from "@/lib/settings";
 import { query } from "@/lib/db";
+import { asOwner } from "@/lib/test-database";
 import { listDocuments } from "@/lib/documents";
 import { requestCreationLimit, takeRateLimit } from "@/lib/rate-limit";
 import { listRequests } from "@/lib/requests/store";
@@ -130,8 +131,8 @@ const pdf = () =>
 let model: MockLanguageModelV4;
 
 beforeEach(async () => {
-  await query("truncate requests cascade");
-  await query("truncate rate_limits");
+  await asOwner("truncate requests cascade");
+  await asOwner("truncate rate_limits");
   vi.mocked(currentUser).mockResolvedValue(ana);
   vi.mocked(canRun).mockReturnValue(true);
   vi.mocked(fetchPage).mockRejectedValue(new Error("fetch failed"));
@@ -177,16 +178,16 @@ describe("POST /api/documents", () => {
   });
 
   it("charges its model calls to api", async () => {
-    await query("truncate traces");
+    await asOwner("truncate traces");
     small.model = traced(model);
 
     await post({ text: "Hi, the chairs arrived broken." });
 
     expect(
-      await query("select tenant, name, prompt from traces order by seq"),
+      await query("select person, name, prompt from traces order by seq"),
     ).toEqual([
-      { tenant: "api", name: "classify", prompt: "workbot/classify@1" },
-      { tenant: "api", name: "extract", prompt: "workbot/extract@2" },
+      { person: "api", name: "classify", prompt: "workbot/classify@1" },
+      { person: "api", name: "extract", prompt: "workbot/extract@2" },
     ]);
   });
 

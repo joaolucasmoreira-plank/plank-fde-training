@@ -1,13 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import * as db from "@/lib/db";
+import { asOwner } from "@/lib/test-database";
 import { query } from "@/lib/db";
 
 import { createRequest } from "./store";
 import { latestCount, requestSummary } from "./summary";
 
 beforeEach(async () => {
-  await query("truncate requests cascade");
+  await asOwner("truncate requests cascade");
 });
 
 function file(title: string, team: string, priority: string) {

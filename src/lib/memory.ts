@@ -66,7 +66,7 @@ export async function remember(
           select from memory_resets
             where asker = $1 and reset_at >= $4::timestamptz
         )
-        on conflict (asker, text) do nothing`,
+        on conflict (tenant, asker, text) do nothing`,
       [asker, kind, line, since ?? null],
     );
   }
@@ -107,7 +107,7 @@ export async function forgetAll(asker: string, at = new Date()): Promise<void> {
   await query(
     `with reset as (
        insert into memory_resets (asker, reset_at) values ($1, $2)
-         on conflict (asker) do update set reset_at = excluded.reset_at
+         on conflict (tenant, asker) do update set reset_at = excluded.reset_at
      )
      delete from memories where asker = $1`,
     [asker, at],

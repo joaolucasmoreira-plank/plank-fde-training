@@ -1,7 +1,7 @@
 import type { User } from "@/lib/auth";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { query } from "@/lib/db";
+import { asOwner } from "@/lib/test-database";
 import { versions } from "@/lib/prompts";
 import { systemName } from "@/lib/system-prompt";
 
@@ -33,7 +33,7 @@ function send(
 }
 
 beforeEach(async () => {
-  await query("truncate prompts");
+  await asOwner("truncate prompts");
   await saved();
   refresh.mockClear();
   requireAdmin.mockClear();

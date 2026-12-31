@@ -2,6 +2,7 @@ import { InngestTestEngine } from "@inngest/test";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import * as db from "@/lib/db";
+import { asOwner } from "@/lib/test-database";
 import { query } from "@/lib/db";
 import { listNotifications } from "@/lib/notify";
 
@@ -16,7 +17,7 @@ vi.mock("@/lib/config", async (importOriginal) => {
 });
 
 beforeEach(async () => {
-  await query("truncate traces, notifications");
+  await asOwner("truncate traces, notifications");
 });
 
 afterEach(() => {
@@ -29,7 +30,7 @@ async function traces(
   { ok = true, stopped = false, dollars = 0, minutes = 5 } = {},
 ) {
   await query(
-    `insert into traces (tenant, name, prompt, model, dollars, ok, stopped, created_at)
+    `insert into traces (person, name, prompt, model, dollars, ok, stopped, created_at)
      select 'ana@example.com', 'chat', 'workbot/system@1', 'claude-haiku-5-5',
        $2, $3, $4, now() - make_interval(mins => $5)
      from generate_series(1, $1::int)`,
@@ -45,7 +46,7 @@ const run = () =>
 
 describe("watch", () => {
   it("deletes the web pages kept for over a day", async () => {
-    await query("truncate page_copies");
+    await asOwner("truncate page_copies");
     await query(
       `insert into page_copies values
          ('ana@example.com', 'https://a.example/', 'Old', now() - interval '25 hours'),

@@ -1,8 +1,10 @@
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { query } from "@/lib/db";
+import { asOwner } from "@/lib/test-database";
 import { type Entity, inputSchema, tableStatements } from "@/lib/entity";
 import { addRecord, createRecord, listRecords } from "@/lib/entity-store";
+import { schema } from "@/lib/schema";
 
 const name = {
   name: "name",
@@ -29,12 +31,12 @@ const bag = (...fields: unknown[]) =>
 
 /** Opens the database for an entity, as a deploy with its description does. */
 async function open(entity: Entity) {
-  for (const statement of tableStatements(entity)) await query(statement);
+  await asOwner(...tableStatements(entity), ...schema);
 }
 
 beforeEach(async () => {
-  await query("drop table if exists bags");
-  await query("truncate rate_limits");
+  await asOwner("drop table if exists bags");
+  await asOwner("truncate rate_limits");
 });
 
 describe("records already saved", () => {

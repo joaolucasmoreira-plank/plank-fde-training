@@ -25,7 +25,7 @@ it("closes the database when the schema fails, then opens it again on the next q
   await expect(query("select 1 as ok")).rejects.toThrow();
   expect(ranOn.get("create table broken (")?.closed).toBe(true);
 
-  schema.splice(0, schema.length, "create table if not exists fixed (n int)");
+  schema.splice(0, schema.length, "create role workbot_app");
   expect(await query("select 1 as ok")).toEqual([{ ok: 1 }]);
   expect(ranOn.get("select 1 as ok")?.closed).toBe(false);
 });

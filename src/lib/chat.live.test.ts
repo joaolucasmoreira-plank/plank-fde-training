@@ -11,6 +11,7 @@ import { expect, it, vi } from "vitest";
 
 import { chatTools, streamReply } from "./chat";
 import { query } from "./db";
+import { asOwner } from "./test-database";
 import { systemPrompt, systemVersion } from "./system-prompt";
 import { modelOf } from "./routing";
 
@@ -85,7 +86,7 @@ it("answers after the note changes, whether the earlier reply ended or was stopp
 });
 
 it("reads the tools and the prompt from the cache on a conversation's next call", async () => {
-  await query("truncate traces");
+  await asOwner("truncate traces");
   const hello = user("m1", "Hello");
   const first = (await reply([hello], "The person is called Ana.")).at(-1)!;
   await reply([hello, first, user("m3", "Thanks")], "They work in support.");

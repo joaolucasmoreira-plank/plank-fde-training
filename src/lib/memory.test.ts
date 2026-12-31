@@ -2,6 +2,7 @@ import { MockLanguageModelV4 } from "ai/test";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { query } from "./db";
+import { asOwner } from "./test-database";
 import { schema } from "./schema";
 import {
   extractMemories,
@@ -36,7 +37,7 @@ const short: Memory = {
 };
 
 beforeEach(async () => {
-  await query("truncate memories, memory_resets");
+  await asOwner("truncate memories, memory_resets");
 });
 
 describe("remember and listMemories", () => {
@@ -314,15 +315,15 @@ describe("extractMemories", () => {
 
 describe("the memories table", () => {
   it("stays unreadable to the database MCP server's role, whatever it was granted", async () => {
-    await query(`do $$ begin
+    await asOwner(`do $$ begin
       if not exists (select from pg_roles where rolname = 'workbot_readonly')
         then create role workbot_readonly; end if; end $$`);
-    await query(
+    await asOwner(
       "grant select on all tables in schema public to workbot_readonly",
     );
 
     // The schema runs every time the app opens the database.
-    for (const statement of schema) await query(statement);
+    await asOwner(...schema);
 
     const [{ memories, resets, pages, requests }] = await query<{
       memories: boolean;

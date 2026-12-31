@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { Prompts } from "@/components/prompts";
 import { query } from "@/lib/db";
+import { asOwner } from "@/lib/test-database";
 import { addVersion, setShares, versions } from "@/lib/prompts";
 import { systemName, systemPrompt } from "@/lib/system-prompt";
 
@@ -22,7 +23,7 @@ vi.mock("@/lib/auth", () => ({ requireAdmin }));
 const render = async () => renderToStaticMarkup(await Prompts());
 
 beforeEach(async () => {
-  await query("truncate prompts");
+  await asOwner("truncate prompts");
 });
 
 describe("Prompts", () => {

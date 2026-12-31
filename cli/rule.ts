@@ -35,7 +35,7 @@ try {
   if (!canRun("generate")) {
     throw new Error("Set ANTHROPIC_API_KEY in .env.local.");
   }
-  await withTrace({ tenant: "terminal" }, () =>
+  await withTrace({ person: "terminal" }, () =>
     proposeRule(args, {
       model: modelFor("generate"),
       ask: stdin.isTTY && stdout.isTTY ? ask : null,

@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { InvalidRequestResponse } from "@/app/api/requests/types";
 import { customer } from "@/lib/customer";
 import { query } from "@/lib/db";
+import { asOwner } from "@/lib/test-database";
 import * as tickets from "@/lib/tickets";
 import { listTickets, saveTickets, ticketOf } from "@/lib/tickets";
 
@@ -91,7 +92,7 @@ beforeEach(async () => {
   env.secret = secret;
   env.token = "github_pat_test";
   customer.ticketRepository = source;
-  await query("truncate shared_tickets, contacts, syncs, ticket_log");
+  await asOwner("truncate shared_tickets, contacts, syncs, ticket_log");
   await query("insert into syncs values ($1, now())", [source]);
   await saveTickets([
     ticketOf({ ...issue, updated_at: "2026-12-28T09:00:00Z" }, source),

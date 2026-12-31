@@ -6,7 +6,7 @@ import { currentUser } from "@/lib/auth";
 import { withTrace } from "@/lib/tracing";
 import { canRun } from "@/lib/routing";
 import type { Task } from "@/lib/settings";
-import { query } from "@/lib/db";
+import { asOwner } from "@/lib/test-database";
 import {
   chatReplyLimit,
   requestCreationLimit,
@@ -135,8 +135,8 @@ function script(...replies: unknown[]) {
 }
 
 beforeEach(async () => {
-  await query("truncate requests cascade");
-  await query("truncate rate_limits");
+  await asOwner("truncate requests cascade");
+  await asOwner("truncate rate_limits");
   vi.mocked(currentUser).mockResolvedValue(ana);
   vi.mocked(canRun).mockReturnValue(true);
   script({ say: question.text, done: false });

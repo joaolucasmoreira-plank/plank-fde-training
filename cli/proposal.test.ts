@@ -6,6 +6,7 @@ import { MockLanguageModelV4 } from "ai/test";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { query } from "../src/lib/db.ts";
+import { asOwner } from "../src/lib/test-database.ts";
 import type { Usage } from "../src/lib/models.ts";
 import { printRules } from "../src/lib/rule-language.ts";
 import {
@@ -81,7 +82,7 @@ async function saveTickets(...titles: string[]) {
 }
 
 beforeEach(async () => {
-  await query("truncate shared_tickets, contacts, requests cascade");
+  await asOwner("truncate shared_tickets, contacts, requests cascade");
 });
 
 describe("parseRuleArgs", () => {

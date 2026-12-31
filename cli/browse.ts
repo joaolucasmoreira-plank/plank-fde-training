@@ -63,7 +63,7 @@ try {
   launching = chromeBrowser(start);
   const opened = await untilAborted(launching, signal);
   browser = opened;
-  const result = await withTrace({ tenant: "terminal" }, () =>
+  const result = await withTrace({ person: "terminal" }, () =>
     browse(args.task, start, model, opened, {
       maxSteps: args.steps,
       signal,
