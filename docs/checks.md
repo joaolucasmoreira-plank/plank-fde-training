@@ -45,7 +45,7 @@ The tests take nearly all of a full run, so running the rest beside them saves o
 
 They add all 3 to one temporary copy of the repository, build it once and serve it from an empty database in memory, so a broken build fails them together, and so does an error while adding the rule or the entity. They need no key. The build downloads its fonts from Google, as any first build does, so they need the internet. They remove the copy when they end. Stopped with Ctrl+C, they can leave a `workbot-e2e-` folder in the system's temporary folder.
 
-`pnpm check` doesn't run them, so run them before a pull request that changes how a customer, a rule or an entity works. In CI they have a job of their own, `e2e`, on every pull request, on its own machine so neither job slows the other. They took 20 s on the laptop above.
+`pnpm check` doesn't run them, so run them before a pull request that changes how a customer, a rule or an entity works. In CI they have a job of their own, `e2e`, on every pull request, on its own machine so neither job slows the other. They took 20 s on the laptop above. In their first run in CI, on 2026-12-30, the whole `e2e` job took 63 s and `check` 270 s, so a pull request waits no longer than before.
 
 **How they sign in:** they make a session cookie signed with a secret made for that run, and the app checks it as it checks a real one. Nothing in the app is turned on for them. The email code isn't tested. A new version of `@neon/auth` can change the cookie, and then these tests fail.
 
