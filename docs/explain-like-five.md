@@ -98,6 +98,8 @@ The first rule made this way sends tickets with words like "password" or "laptop
 
 For now you can add and see records, not edit or delete them. Each person can add 30 every 10 minutes.
 
+**Stop slow tests from failing CI (more time on the exam clock).** Before a new version of WorkBot goes live, thousands of small automatic tests check it. Each one had 5 seconds, and when the computer was busy, a few ran slightly over and failed with nothing broken. That could hold back a good version until someone ran the tests again. We timed it: most of the wait is setting up an empty practice database, which takes about half a second on a quiet computer and over 3 on a busy one. Now every test has 30 seconds. One that is really stuck still fails, but it takes 30 seconds to say so.
+
 **Give people roles, starting with the finance lead (a name on the door).** WorkBot already stopped large invoices so the finance lead could check them, but it didn't know who that was, so it asked every admin. Now an admin can open `/admin/settings` and press "Make finance lead" beside a person. The page shows who gave the role and when.
 
 - **An invoice over 5,000 in the inbox:** only the finance leads get the message and the daily reminder, and only they can approve or reject it. Other admins see "Waiting for the finance lead".

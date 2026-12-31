@@ -29,4 +29,20 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
+      # What `pnpm check` already ran (turbo.json): the same commit's, or the
+      # latest one's. docs/checks.md says how it works.
+      # Not for a fork's pull request: one commit could save a made-up pass for
+      # the next one.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: cache
+        if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
+        with:
+          path: .turbo/cache
+          key: check-${{ runner.os }}-${{ github.sha }}
+          restore-keys: check-${{ runner.os }}-
+
+      # Each commit saves its whole cache, so a new one starts by dropping the
+      # oldest results over 50 MB. The same commit again keeps them all.
       - run: pnpm check
+        env:
+          TURBO_CACHE_MAX_SIZE: ${{ steps.cache.outputs.cache-hit == 'true' && '500MB' || '50MB' }}

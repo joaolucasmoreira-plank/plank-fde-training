@@ -288,3 +288,15 @@ Reversed by D16, Day 24.
 - **Principles:** It fails none of [the 7](principles.md). It improves 2 of the 4 questions: how many places a new field touches, and whether an agent can regenerate a part from configuration.
 - **To reverse:** Easy: delete the first line of each generated file and keep them as hand-written code, then drop the generator.
 - **Code:** [`cli/generator.ts`](../../cli/generator.ts), [`src/lib/entity.ts`](../../src/lib/entity.ts), [`content/entities/vendor.json`](../../content/entities/vendor.json). [`docs/entities.md`](../../docs/entities.md) says how to add one.
+
+## D30. The checks run in parallel and skip what didn't change
+
+- **Day:** 29
+- **Decision:** `pnpm check` runs its 10 tasks through Turborepo. A task that passed with the same inputs is restored from a cache, on each person's machine or in GitHub's own cache. The 2 apps stay where they are, and move to `apps/` and `packages/` when they first share code.
+- **Why:** The check ran everything on every change, most of it for nothing. Running it again with nothing changed now takes under a second.
+- **Why not split the repository now:** The cache gives most of what a split would, with one new file. A split moves every path in the project, for 2 apps that share nothing.
+- **Why each task reads nearly every file:** A list that misses a file hides a failure. Only the site's pages are left out of the app's tasks, and Tailwind no longer reads them for the app's styles.
+- **What we accept:** An edit to a page in `docs` runs the app's 6 tasks again, since the tests read some of them. The cache doesn't notice a new version of Node. The tests still set the time of a full run.
+- **Principles:** It fails none of [the 7](principles.md). For 7, boring technology, it adds a package, since pnpm can run tasks in parallel but not skip them. It adds no service.
+- **To reverse:** Easy: write the tasks back in the `check` script, one after another, and delete `turbo.json`.
+- **Code:** [`turbo.json`](../../turbo.json), [`scripts/turbo.test.ts`](../../scripts/turbo.test.ts), [`.github/workflows/check.yml`](../../.github/workflows/check.yml). [`docs/checks.md`](../../docs/checks.md) has the times and the layout.

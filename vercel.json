@@ -1,5 +1,6 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
+  "buildCommand": "pnpm build",
   "git": { "deploymentEnabled": { "fleet_*": false } },
   "functions": {
     "src/app/api/chat/route.ts": { "supportsCancellation": true },

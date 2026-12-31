@@ -44,6 +44,17 @@ describe("workflows", () => {
   });
 });
 
+// A commit of a fork's pull request could save a made-up pass for the next one.
+describe("the check's cache", () => {
+  it("isn't used for a fork's pull request", () => {
+    const text = workflows.find(({ file }) => file === "check.yml")?.text;
+
+    expect(text).toMatch(
+      /uses: actions\/cache@.+\n +id: cache\n +if: github\.event_name == 'push' \|\| github\.event\.pull_request\.head\.repo\.full_name == github\.repository\n/,
+    );
+  });
+});
+
 // The evals run with a key that costs money, on code from pull requests.
 describe("the evals' workflow", () => {
   const text = workflows.find(({ file }) => file === "eval.yml")?.text ?? "";

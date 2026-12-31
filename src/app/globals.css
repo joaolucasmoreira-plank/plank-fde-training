@@ -2,6 +2,11 @@
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
 
+/* The public site has its own styles. Without this, a class used only there
+   would be built into the app's, and `pnpm check` skips the app's build when
+   only the site's pages change. */
+@source not "../../site";
+
 @custom-variant dark (&:is(.dark *));
 
 /* The voice line's waveform: each bar grows and shrinks while it listens. */

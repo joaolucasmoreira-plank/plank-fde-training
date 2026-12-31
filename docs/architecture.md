@@ -182,16 +182,17 @@ The build carries the customer, so `pnpm start` ignores `CUSTOMER`. The browser 
 
 ## Technology
 
-| Need              | Choice                          | Reason                                                               |
-| ----------------- | ------------------------------- | -------------------------------------------------------------------- |
-| Web app and API   | Next.js on Vercel               | One codebase and one deploy, with a preview for each pull request    |
-| Model calls       | AI SDK                          | Streaming, tools and typed output behind one interface               |
-| State and search  | Postgres with pgvector, on Neon | One database for rows, vectors and counters                          |
-| Long jobs         | Inngest                         | Saves each step, retries it, and waits days without a running server |
-| Sign-in           | Neon Auth                       | Accounts sit with the database; an allowlist decides who gets in     |
-| Search by meaning | Voyage `voyage-3.5`             | Finds a policy whose words differ from the question                  |
-| Speech to text    | Cohere Transcribe               | Works in every browser that can record                               |
-| Validation        | Zod                             | One schema checks requests, model output and rows                    |
+| Need              | Choice                          | Reason                                                                 |
+| ----------------- | ------------------------------- | ---------------------------------------------------------------------- |
+| Web app and API   | Next.js on Vercel               | One codebase and one deploy, with a preview for each pull request      |
+| Model calls       | AI SDK                          | Streaming, tools and typed output behind one interface                 |
+| State and search  | Postgres with pgvector, on Neon | One database for rows, vectors and counters                            |
+| Long jobs         | Inngest                         | Saves each step, retries it, and waits days without a running server   |
+| Sign-in           | Neon Auth                       | Accounts sit with the database; an allowlist decides who gets in       |
+| Search by meaning | Voyage `voyage-3.5`             | Finds a policy whose words differ from the question                    |
+| Speech to text    | Cohere Transcribe               | Works in every browser that can record                                 |
+| Checks            | Turborepo                       | Runs them in parallel, and skips what didn't change ([how](checks.md)) |
+| Validation        | Zod                             | One schema checks requests, model output and rows                      |
 
 ## Tradeoffs
 
