@@ -1,8 +1,7 @@
-// Lists who can sign in, adds someone, changes their level or removes them, in
-// the list of the customer in CUSTOMER. It adds the first admin to an empty
-// database; after that, /admin/users does the same.
-//
-//   pnpm users [add <email> <level> "<name>" | level <email> <level> | remove <email>]
+// Lists who can sign in and the services that can call the API, and changes
+// them and the services' keys, for the customer in CUSTOMER. It adds the first
+// admin to an empty database; after that, /admin/users does the same.
+// `usersUsage` in cli/people.ts has the commands.
 //
 // Like pnpm knowledge:index, it loads .env.local with Node's
 // --env-file-if-exists, runs with the react-server condition and uses

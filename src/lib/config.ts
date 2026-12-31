@@ -240,34 +240,6 @@ function readNeonAuth(): NeonAuth | undefined {
   return { baseUrl, cookieSecret };
 }
 
-/**
- * Comma-separated entries, each an email (ana@example.com) or, when
- * `domains` is true, a whole domain (@example.com), lowercased. Unset, the
- * list is empty.
- */
-function readEmailList(name: string, domains: boolean): readonly string[] {
-  const value = process.env[name];
-  if (value === undefined || value.trim() === "") return [];
-  const entries = value.split(",").map((entry) => entry.trim().toLowerCase());
-  // A trailing or doubled comma leaves an empty entry: skip it.
-  return entries.filter(Boolean).map((item) => {
-    if (!/^[^@\s,]*@[^@\s,]+\.[^@\s,]+$/.test(item)) {
-      throw new Error(
-        domains
-          ? `Invalid ${name} entry "${item}". Expected an email (ana@example.com) or a domain (@example.com).`
-          : `Invalid ${name} entry "${item}". Expected emails only (ana@example.com).`,
-      );
-    }
-    if (!domains && item.startsWith("@")) {
-      // WorkBot writes to each admin, and there is no one to write to at a domain.
-      throw new Error(
-        `Invalid ${name} entry "${item}". Expected emails only (ana@example.com), not a domain.`,
-      );
-    }
-    return item;
-  });
-}
-
 function readCustomer(): string {
   const value = process.env.CUSTOMER || "fieldstone-supply";
   // It becomes a file's name, and the end of a constraint's in
@@ -305,10 +277,6 @@ export const config = {
   chatContextBudget: readChatContextBudget(),
   alertDailyDollars: readAlertDailyDollars(),
   neonAuth: readNeonAuth(),
-  // Who could sign in, and who was an admin, before the list of people
-  // (src/lib/people.ts). They only fill an empty list (src/lib/db.ts).
-  allowedEmails: readEmailList("AUTH_ALLOWED_EMAILS", true),
-  adminEmails: readEmailList("ADMIN_EMAILS", false),
 } as const;
 
 export type Config = typeof config;

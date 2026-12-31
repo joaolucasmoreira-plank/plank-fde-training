@@ -14,9 +14,9 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { levels } from "@/lib/levels";
-import { changePerson, submitPerson } from "@/lib/people-actions";
+import { submitPerson } from "@/lib/people-actions";
 
-function LevelSelect({
+export function LevelSelect({
   level,
   onChoose,
   ...trigger
@@ -46,7 +46,7 @@ function LevelSelect({
   );
 }
 
-function FormError({ message }: { message?: string }) {
+export function FormError({ message }: { message?: string }) {
   return (
     <p
       aria-live="polite"
@@ -102,14 +102,39 @@ export function AddPersonForm() {
   );
 }
 
+/** Shows while a row in the same `group/people` has a level that isn't saved. */
+export function UnsavedNotice() {
+  return (
+    <p
+      role="status"
+      className="hidden rounded-md border border-dashed px-3 py-2 text-sm group-has-data-unsaved/people:block"
+    >
+      There are unsaved changes. Press Save on each changed row.
+    </p>
+  );
+}
+
 /**
- * Someone's level, with a button that removes them and, once another level is
+ * The level of a person or a service, with a button that removes them and, once another level is
  * chosen, one that saves it. Until it's saved, the form is marked as unsaved,
- * which shows the notice above the table (src/components/people.tsx). Key it
- * by the saved level, so it starts over once that changes.
+ * which shows `UnsavedNotice`. Key it by the saved level, so it starts over
+ * once that changes. The action gets who it's about in `field`.
  */
-export function PersonForm({ email, level }: { email: string; level: string }) {
-  const [{ error }, action, saving] = useActionState(changePerson, {});
+export function LevelForm({
+  action: change,
+  field,
+  who,
+  level,
+}: {
+  action: (
+    previous: { error?: string },
+    formData: FormData,
+  ) => Promise<{ error?: string }>;
+  field: "email" | "service";
+  who: string;
+  level: string;
+}) {
+  const [{ error }, action, saving] = useActionState(change, {});
   const [chosen, setChosen] = useState(level);
   const unsaved = chosen !== level;
   return (
@@ -118,32 +143,32 @@ export function PersonForm({ email, level }: { email: string; level: string }) {
       data-unsaved={unsaved || undefined}
       className="flex flex-col gap-1"
     >
-      <input type="hidden" name="email" value={email} />
+      <input type="hidden" name={field} value={who} />
       <div className="flex items-center gap-2">
         <LevelSelect
           level={level}
           onChoose={setChosen}
           disabled={saving}
-          aria-label={`Level of ${email}`}
+          aria-label={`Level of ${who}`}
         />
-        <PendingButton
-          name="change"
-          value="level"
-          // Its place is kept, so Remove never moves under a second click.
-          className={unsaved ? undefined : "invisible"}
-          busy="Saving…"
-          aria-label={`Save the level of ${email}`}
-        >
-          Save
-        </PendingButton>
         <PendingButton
           name="change"
           value="remove"
           variant="ghost"
           busy="Removing…"
-          aria-label={`Remove ${email}`}
+          aria-label={`Remove ${who}`}
         >
           Remove
+        </PendingButton>
+        <PendingButton
+          name="change"
+          value="level"
+          // Its place is kept, so the columns never move as it shows.
+          className={unsaved ? undefined : "invisible"}
+          busy="Saving…"
+          aria-label={`Save the level of ${who}`}
+        >
+          Save
         </PendingButton>
       </div>
       <FormError message={error} />

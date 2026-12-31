@@ -37,9 +37,10 @@ export const maxDuration = 60;
 
 export async function POST(request: Request) {
   // Each reply costs money, so only signed-in people get one.
-  const signedIn = await apiUser("agent");
+  const signedIn = await apiUser(request, "agent");
   if (!signedIn.ok) return signedIn.response;
-  const { user } = signedIn;
+  const { caller } = signedIn;
+  const { asker } = caller;
 
   if (!canRun("chat")) {
     return Response.json(
@@ -59,26 +60,28 @@ export async function POST(request: Request) {
 
   // read_url reads only links from this conversation, in full.
   const tools = chatTools(
-    customerTools({ reader: { person: user.email, keepAlive: after } }),
+    customerTools({
+      reader: asker ? { person: asker, keepAlive: after } : undefined,
+    }),
     checked.messages,
   );
 
   // Whose the summary's, the reply's and the memory's calls are.
-  const charged = { person: user.email, keepAlive: after };
+  const charged = { person: caller.person, keepAlive: after };
 
   // Forget everything from here on also covers what this exchange teaches.
   const startedAt = new Date();
 
   // Facts learned now reach the next reply, not this one. Read alongside the
   // limit, so the two waits don't add up; recall never throws.
-  const recalled = recall(user.email);
+  const recalled = asker ? recall(asker) : [];
 
   // Counted only once the conversation is valid, just before the model runs.
   let limit, system;
   try {
     [limit, system] = await Promise.all([
-      takeRateLimit(chatReplyLimit, user.email),
-      promptOf(systemName, user.email, systemPrompt),
+      takeRateLimit(chatReplyLimit, caller.id),
+      promptOf(systemName, caller.id, systemPrompt),
     ]);
   } catch (error) {
     // A reply costs money, so without a count there's no reply. Nor without
@@ -120,9 +123,9 @@ export async function POST(request: Request) {
   let finished: Exchange | undefined;
   after(async () => {
     const exchange = finished;
-    if (exchange) {
+    if (exchange && asker) {
       await withTrace(charged, () =>
-        learnFrom(user.email, exchange, known, modelFor("extract"), startedAt),
+        learnFrom(asker, exchange, known, modelFor("extract"), startedAt),
       );
     }
   });

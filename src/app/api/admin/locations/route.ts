@@ -3,8 +3,8 @@
 import { locationsEntity } from "@/lib/entities/locations";
 import { getRecords, postRecord } from "@/lib/entity-route";
 
-export async function GET() {
-  return getRecords(locationsEntity);
+export async function GET(request: Request) {
+  return getRecords(locationsEntity, request);
 }
 
 export async function POST(request: Request) {

@@ -108,7 +108,11 @@ export async function changeLevel(email: string, level: Level) {
   await refuseUnlessDone(changed, email);
 }
 
-/** Takes someone off the list. What they made stays, and the roles they hold. */
+/**
+ * Takes someone off the list. What they made stays, and the roles they hold,
+ * but the keys they issued end (`revoke_issued_keys` in src/lib/schema.ts), as
+ * they do for an admin who gets a lower level.
+ */
 export async function removePerson(email: string) {
   const removed = await query(
     `${lockAdmins} delete from people

@@ -338,4 +338,20 @@ Reversed by D16, Day 24.
 - **What we accept:** Each signed-in request reads the list once. With the database down, everyone counts as signed out. Whole domains can't be on the list, so each person is added by name. Nothing records who changed a level.
 - **Principles:** It fails none of [the 7](principles.md): it adds 1 table, and no service or package.
 - **To reverse:** Medium. The check is in one module, but every page and route names a level. The accounts stay in Neon Auth either way.
+- **Changed by:** [D34](#d34-services-have-a-level-and-keys-of-their-own): programs have a level too. The code that copied the 2 settings into the table is gone.
 - **Code:** [`src/lib/people.ts`](../../src/lib/people.ts), [`src/lib/levels.ts`](../../src/lib/levels.ts), [`src/lib/auth.ts`](../../src/lib/auth.ts), [`src/lib/access.test.tsx`](../../src/lib/access.test.tsx). [`docs/architecture.md`](../../docs/architecture.md#access-levels) says what each level can do.
+
+## D34. Services have a level and keys of their own
+
+- **Day:** 30
+- **Decision:** A program calls the API as a service, with a key it sends as `Authorization: Bearer wb_…`. The `services` table holds each one's level, the same 3 as people's, and `service_keys` its keys. An admin manages them at `/admin/users`, and `pnpm users` does the same.
+- **Why not a person's session:** A session ends, belongs to someone who can leave, and gives a program that person's level. A service has its own name in the traces, its own rate limits, and an end that touches nobody else.
+- **Why only a hash:** The database, its copies in previews and its backups never hold a key that works. A key is 32 random bytes, so SHA-256 is enough: there is nothing to guess, as there is with a password.
+- **Why several keys:** A service gets its next key while the last one still works, so changing keys stops nothing.
+- **Why 7 days:** A forgotten key should end by itself. An admin can choose longer, or never.
+- **Why keys end with their issuer:** An admin sees each key they issue, and could keep it. So when they're removed or get a lower level, their keys end in the same change. The price: a service stops until another admin issues it a key. Keys from `pnpm users` name nobody, so they stay.
+- **Why the key alone counts:** A request that sends one is never judged by a browser's session too, so a wrong key can't pass as whoever is signed in.
+- **What we accept:** The person a service says it calls for is its own word. It's shown in the traces and gives no rights. Nobody is told before a key expires. Whoever holds a key is the service, from anywhere, until it ends.
+- **Principles:** It fails none of [the 7](principles.md): it adds 2 tables, and no service or package.
+- **To reverse:** Easy: have `apiUser` read only the session. Then remove the section, the commands and the 2 tables.
+- **Code:** [`src/lib/services.ts`](../../src/lib/services.ts), [`src/lib/api-user.ts`](../../src/lib/api-user.ts), [`src/lib/service-actions.ts`](../../src/lib/service-actions.ts). [`docs/architecture.md`](../../docs/architecture.md#services) says how to call the API.

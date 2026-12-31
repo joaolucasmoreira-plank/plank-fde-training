@@ -33,3 +33,39 @@ it.each([
 ])("refuses %j", async (args, message) => {
   await expect(runUsers(args)).rejects.toThrow(message);
 });
+
+it("adds a service, shows its keys once, and ends them", async () => {
+  await asOwner("truncate services cascade");
+  await runUsers(["add", "ana@example.com", "admin", "Ana Lima"]);
+  const added = await runUsers(["service", "Intake", "viewer"]);
+  expect(added).toMatch(
+    /^Added Intake as viewer\.\nThe key for Intake, shown this once:\nwb_[\w-]{43}$/,
+  );
+  const last4 = added.slice(-4);
+  const inDays = (days: number) =>
+    new Date(Date.now() + days * 24 * 60 * 60_000).toISOString().slice(0, 10);
+  expect(await runUsers([])).toContain(`…${last4}  expires ${inDays(7)}`);
+  const second = await runUsers(["key", "intake", "never"]);
+  expect(await runUsers(["level", "Intake", "agent"])).toBe(
+    "Intake is now agent.",
+  );
+
+  expect(await runUsers(["revoke", "Intake", last4])).toBe(
+    `Revoked the key ending in ${last4}.`,
+  );
+  await expect(runUsers(["revoke", "Intake", last4])).rejects.toThrow(
+    `Intake has no working key ending in ${last4}.`,
+  );
+  const listed = await runUsers([]);
+  expect(listed).toContain("agent   Intake (service)");
+  expect(listed).toContain(
+    `…${second.slice(-4)}  never expires, never used, by terminal`,
+  );
+  expect(listed).toMatch(new RegExp(`…${last4}  revoked \\d{4}-`));
+  expect(listed).not.toContain("wb_");
+
+  expect(await runUsers(["remove", "Intake"])).toBe("Removed Intake.");
+  await expect(runUsers(["service", "Intake", "agent", "0"])).rejects.toThrow(
+    "Choose from 1 to 365 days, or never.",
+  );
+});

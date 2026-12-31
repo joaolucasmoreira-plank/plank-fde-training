@@ -20,6 +20,18 @@ A mistake in these files stops WorkBot from being built, and the message says wh
 
 It doesn't stop someone who has the database's password, since they can say they're any customer. So each customer still gets a database of its own, and this is a second lock. On the admins' page `/admin/traces`, which shows what the AI costs, "Spend by tenant" is now "Spend by person".
 
+## Signing in
+
+**Give each person an access level (a guest list with 3 colors of wristband).** WorkBot now keeps a list of the people who can sign in, and each one has a level:
+
+- **Viewer:** reads requests, policies and the company's documents, and changes nothing but their own settings.
+- **Agent:** also files and changes requests, and uses the chat, the voice line and the dashboards.
+- **Admin:** also opens the admin pages, where this list is.
+
+An admin adds people, changes their level or removes them at `/admin/users`, and it counts from that person's next click, even if they're already signed in. Before, the list was a setting of the live site, so each change meant publishing WorkBot again, and anyone who could sign in could change any request. If you pick a new level and forget to save it, the page tells you.
+
+You don't see buttons for things you can't do, and if you type the address of such a page, WorkBot says it doesn't exist. The last admin can't be removed, so nobody gets locked out. The first one is added from the terminal, with `pnpm users`. You still sign in with a code sent to your email, and each customer has its own list. Two things are missing: you can't let a whole company in at once, only one person at a time, and WorkBot doesn't note who changed a level.
+
 ## Requests
 
 **Test the research analyst against one agent (a cooking contest).** When you press Investigate on a request, WorkBot reads the company's documents, and any web page the request links to, then writes a report. A lead AI on an expensive model used to do this with up to 2 helpers on a cheap one. We gave the same 17 questions to that team, to one expensive AI alone and to one cheap AI alone, and a judge scored the answers. The scores were too close to call, so the cheapest won, by a rule written before the contest: one cheap AI now does the whole job, for about a tenth of a cent a question instead of a whole cent, in about 7 seconds instead of 17. Each company document a report cites is now a link you can click. The contest had only short questions about documents, so we don't know yet how the three compare on harder ones or on reading the web.

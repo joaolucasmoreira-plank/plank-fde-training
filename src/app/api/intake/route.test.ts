@@ -6,6 +6,7 @@ import { currentUser, type User } from "@/lib/auth";
 import { canRun } from "@/lib/routing";
 import type { Task } from "@/lib/settings";
 import { query } from "@/lib/db";
+import { addService } from "@/lib/services";
 import { asOwner } from "@/lib/test-database";
 import { maxMessageLength } from "@/lib/intake";
 import { requestCreationLimit, takeRateLimit } from "@/lib/rate-limit";
@@ -154,7 +155,7 @@ describe("POST /api/intake", () => {
     expect(small.tasks).toEqual(["triage"]);
   });
 
-  it("charges its model calls to api", async () => {
+  it("charges its model calls to the caller", async () => {
     await asOwner("truncate traces");
     small.model = traced(model);
 
@@ -162,7 +163,28 @@ describe("POST /api/intake", () => {
 
     expect(
       await query("select person, name, prompt from traces order by seq"),
-    ).toEqual([{ person: "api", name: "intake", prompt: "workbot/intake@2" }]);
+    ).toEqual([
+      { person: "ana@example.com", name: "intake", prompt: "workbot/intake@2" },
+    ]);
+  });
+
+  it("charges a service's calls to it and who it names, and counts them as its own", async () => {
+    await asOwner("truncate traces", "truncate services cascade");
+    small.model = traced(model);
+    const service = { name: "Intake", level: "agent" as const };
+    const Authorization = `Bearer ${await addService(service, 7, "terminal")}`;
+
+    for (const email of ["bo@example.com", "eve@example.com"]) {
+      await post({ message }, { Authorization, "X-WorkBot-User": email });
+    }
+
+    expect(await query("select person from traces order by seq")).toEqual([
+      { person: "service:Intake - bo@example.com" },
+      { person: "service:Intake - eve@example.com" },
+    ]);
+    expect(await query("select key, count from rate_limits")).toEqual([
+      { key: expect.stringContaining("service:intake"), count: 2 },
+    ]);
   });
 
   it("tracks request_submitted with channel api, never the text", async () => {

@@ -6,13 +6,17 @@ import { entities } from "@/lib/entities";
 import { levelsOf, pagePath } from "@/lib/entity";
 import { atLeast, type Level, levels } from "@/lib/levels";
 import { createRequest } from "@/lib/requests/store";
+import { addService } from "@/lib/services";
 import { asOwner, setPeople } from "@/lib/test-database";
 
 // Every page, API route and Server Action against each level, with the real
 // check and the real list. A new one fails here until it's in a table below,
 // except a generated entity's, whose levels come from its description.
 
-const signedIn = vi.hoisted(() => ({ email: null as string | null }));
+const signedIn = vi.hoisted(() => ({
+  email: null as string | null,
+  headers: new Headers(),
+}));
 vi.mock("@neon/auth/server", () => ({
   createAuthServer: () => ({
     getSession: async () => ({
@@ -31,7 +35,7 @@ vi.mock("@/lib/config", async (importOriginal) => {
 });
 vi.mock("next/headers", () => ({
   cookies: async () => ({ has: () => true, set: () => {} }),
-  headers: async () => new Headers(),
+  headers: async () => signedIn.headers,
 }));
 vi.mock("next/navigation", async (importOriginal) => ({
   ...(await importOriginal<typeof import("next/navigation")>()),
@@ -210,6 +214,15 @@ const routes: Record<string, Record<string, Level> | "open"> = {
 
 const routeFile = (route: string) => `../app/api/${route}/route.ts`;
 
+/** Every method that needs a level: its name, its route and the level. */
+const guarded = Object.entries(routes).flatMap(([route, methods]) =>
+  methods === "open"
+    ? []
+    : Object.entries(methods).map(
+        ([method, level]) => [method, route, level] as const,
+      ),
+);
+
 describe("API routes", () => {
   it("are all here, with every method", async () => {
     expect(Object.keys(routes).map(routeFile).sort()).toEqual(
@@ -224,13 +237,7 @@ describe("API routes", () => {
     }
   });
 
-  it.each(
-    Object.entries(routes).flatMap(([route, methods]) =>
-      methods === "open"
-        ? []
-        : Object.entries(methods).map(([m, level]) => [m, route, level]),
-    ),
-  )("%s /api/%s needs %s", async (method, route, needed) => {
+  it.each(guarded)("%s /api/%s needs %s", async (method, route, needed) => {
     const answer = async (level: Level | null) => {
       as(level);
       const handler = (await modules.routes[routeFile(route)]())[method];
@@ -242,7 +249,7 @@ describe("API routes", () => {
     expect(await signedOut.json()).toEqual({ error: "Sign in first" });
     for (const level of levels) {
       const response = await answer(level);
-      if (atLeast(level, needed as Level)) {
+      if (atLeast(level, needed)) {
         expect([401, 403]).not.toContain(response.status);
         continue;
       }
@@ -252,6 +259,38 @@ describe("API routes", () => {
         error: "Your access level doesn't allow this",
       });
     }
+  });
+});
+
+describe("A service's key", () => {
+  beforeEach(() => asOwner("truncate services cascade"));
+
+  it.each(guarded)("%s /api/%s needs %s", async (method, route, needed) => {
+    const answer = async (key: string) => {
+      const handler = (await modules.routes[routeFile(route)]())[method];
+      const headers = { Authorization: `Bearer ${key}` };
+      return handler(
+        new Request(`http://localhost/api/${route}`, { method, headers }),
+      );
+    };
+    // The key alone counts, whoever is signed in.
+    as("admin");
+    expect((await answer("wb_wrong")).status).toBe(401);
+    for (const level of levels) {
+      const key = await addService({ name: level, level }, 7, "terminal");
+      const { status } = await answer(key);
+      if (atLeast(level, needed)) expect([401, 403]).not.toContain(status);
+      else expect(status).toBe(403);
+    }
+  });
+
+  it("opens no page", async () => {
+    const key = await addService({ name: "a", level: "admin" }, 7, "terminal");
+    signedIn.headers = new Headers({ Authorization: `Bearer ${key}` });
+    as(null);
+    const { refused } = await open("requests");
+    signedIn.headers = new Headers();
+    expect(refused).toMatch(/sign-in/);
   });
 });
 
@@ -293,6 +332,8 @@ const actions: Record<string, [Level, ...unknown[]] | "open"> = {
     {},
     form({ change: "remove", email: "nobody@example.com" }),
   ],
+  makeKey: ["admin", {}, form()],
+  changeService: ["admin", {}, form({ change: "revoke", key: none })],
   changeRole: ["admin", form()],
   saveSplit: ["admin", {}, form()],
   addPromptVersion: ["admin", {}, form()],

@@ -181,7 +181,7 @@ describe("POST /api/documents", () => {
     );
   });
 
-  it("charges its model calls to api", async () => {
+  it("charges its model calls to the caller", async () => {
     await asOwner("truncate traces");
     small.model = traced(model);
 
@@ -190,8 +190,16 @@ describe("POST /api/documents", () => {
     expect(
       await query("select person, name, prompt from traces order by seq"),
     ).toEqual([
-      { person: "api", name: "classify", prompt: "workbot/classify@1" },
-      { person: "api", name: "extract", prompt: "workbot/extract@2" },
+      {
+        person: "ana@example.com",
+        name: "classify",
+        prompt: "workbot/classify@1",
+      },
+      {
+        person: "ana@example.com",
+        name: "extract",
+        prompt: "workbot/extract@2",
+      },
     ]);
   });
 

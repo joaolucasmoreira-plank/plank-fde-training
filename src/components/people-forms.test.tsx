@@ -3,7 +3,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
 
-import { AddPersonForm, PersonForm } from "@/components/people-forms";
+import { AddPersonForm, LevelForm } from "@/components/people-forms";
 import { changePerson, submitPerson } from "@/lib/people-actions";
 
 vi.mock("@/lib/people-actions", () => ({
@@ -63,9 +63,14 @@ it("keeps the level after an error, and goes back to viewer after each person ad
 
 it("offers to save only a level that isn't saved, and spins only the button pressed until it is", async () => {
   const { container, choose, submit } = await render(
-    <PersonForm email="bo@example.com" level="viewer" />,
+    <LevelForm
+      action={changePerson}
+      field="email"
+      who="bo@example.com"
+      level="viewer"
+    />,
   );
-  const [save, remove] = container.querySelectorAll<HTMLElement>(
+  const [remove, save] = container.querySelectorAll<HTMLElement>(
     'button[type="submit"]',
   );
   /** The form is marked for the notice, and its Save button shows. */
