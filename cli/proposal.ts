@@ -72,6 +72,17 @@ const Answer = z.object({
     ),
 });
 
+const guide = "docs/config.md";
+const heading = "\n## The language of the rules\n";
+
+/** The guide's part about the rules' language, without how to add a customer or an entity. */
+async function language(): Promise<string> {
+  const part = (await readFile(guide, "utf8")).split(heading)[1];
+  if (!part)
+    throw new Error(`${guide} has no part called "The language of the rules".`);
+  return part.split("\n## ")[0].trim();
+}
+
 /** What the model is told: the language, what a rule can read, and the customer. Never a record. */
 async function instructions(): Promise<string> {
   const { company, teams, roles } = customer;
@@ -86,7 +97,7 @@ async function instructions(): Promise<string> {
     `The teams, with what each one takes: ${JSON.stringify(teams.map(({ id, label, files }) => ({ id, label, files })))}`,
     `The roles: ${JSON.stringify(roles)}`,
     `The current rules:\n\n${printRules(rules)}`,
-    `The language:\n\n${await readFile("docs/config.md", "utf8")}`,
+    `The language:\n\n${await language()}`,
   ].join("\n\n");
 }
 
@@ -117,7 +128,7 @@ export async function propose(
     let problem: string;
     try {
       const result = await withTrace(
-        { name: "propose-rule", prompt: "workbot/propose-rule@1" },
+        { name: "propose-rule", prompt: "workbot/propose-rule@2" },
         () =>
           generateText({
             model,

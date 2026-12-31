@@ -151,7 +151,7 @@ A role says who is responsible for something, such as the finance lead for large
 - **Who can hold it:** an admin, since reviews happen in the admin inbox. Someone removed from `ADMIN_EMAILS` loses its powers with that deployment. Their row stays, so they get the role back if they're added again.
 - **When it counts:** it's read at each message, page and decision. A new holder can decide on what already waits, and hears of it in the next daily reminder.
 - **What it isn't:** a barrier between admins. Any admin can take the role, and the page then says so.
-- **To add one:** add its `id` and `name` to `roles` in the customer's file, and name the `id` as the `reviewer` of a review rule in its rules, beside it. Both files are checked as the app builds. A role that no rule names does nothing.
+- **To add one:** add its `id` and `name` to `roles` in the customer's file, and name the `id` after `by` in a review rule in its rules, beside it. Both files are checked as the app builds. A role that no rule names does nothing.
 
 `src/lib/roles.ts` reads them, and [D24](../brain/architecture/decisions.md#d24-roles-are-in-our-own-table) says why they're in our own table.
 
@@ -159,26 +159,9 @@ A role says who is responsible for something, such as the finance lead for large
 
 A deployment serves one customer, from its own files. `CUSTOMER` names it as the app is built: `fieldstone-supply` when unset, or `harbor-dental`, a made-up dental practice whose assistant is DeskBot.
 
-A setting is decided in this order, and the last one that names it wins:
+A setting comes from the product's defaults, then the customer's file, then the deployment: [the levels](config.md#the-levels). To add a customer, follow [the guide](config.md#add-a-customer).
 
-1. **The product's defaults,** `content/defaults.json`: each task's models, and how long a web page counts as fresh and is kept.
-2. **The customer,** `settings` in its file. It replaces one task's models, or one age, and leaves the rest.
-3. **The deployment,** `ROUTES`, for models only. Its model goes first for its task, with the others behind it.
-
-`resolve` in `src/lib/settings.ts` holds that order. An unknown name in any of them fails the build.
-
-**To add a customer:**
-
-1. Copy `content/customers/harbor-dental.json` to `content/customers/<id>.json` and change what it says. `settings` can be left out.
-2. Write its rules in `content/customers/<id>.rules`, in [their language](config.md), or leave the file empty for none.
-3. Give it a database of its own, and its own sign-in lists. A database keeps the chat's prompt and the list of teams, and nothing stops a build from opening another customer's.
-4. Build it with `CUSTOMER=<id>`. To try one on this machine, on an empty database that goes away when it stops:
-
-   ```
-   CUSTOMER=harbor-dental pnpm build && DATABASE_URL=memory:// pnpm start
-   ```
-
-The build carries the customer, so `pnpm start` ignores `CUSTOMER`. The browser gets the assistant's name and the teams it shows, not the file. Every customer still answers from the same 52 sample documents, so DeskBot can name a team that Harbor Dental doesn't have. [D26](../brain/architecture/decisions.md#d26-a-customer-is-a-file-and-a-build) says why a customer is a build.
+The build carries the customer. The browser gets the assistant's name and the teams it shows, not the file. Every customer still answers from the same 52 sample documents, so DeskBot can name a team that Harbor Dental doesn't have. [D26](../brain/architecture/decisions.md#d26-a-customer-is-a-file-and-a-build) says why a customer is a build.
 
 ## Technology
 
@@ -321,7 +304,7 @@ The score, dollars and seconds of each case:
 
 ### The 4 questions
 
-- **How many places does a new field touch?** On a request, 20 files, or 12 for plain text. On an [entity](entities.md), one description.
+- **How many places does a new field touch?** On a request, 20 files, or 12 for plain text. On an [entity](entities.md), one description. [The guide](config.md#the-numbers) counts the files behind it.
 - **What happens when a provider is down?** [Reliability](#reliability) has the table. Models, search and transcription have a fallback; Postgres, Neon Auth and Inngest don't.
 - **Can one engineer run it all locally?** Almost. `pnpm dev` uses an embedded Postgres when `DATABASE_URL` isn't set, and `pnpm inngest` runs the workflows. Sign-in still needs Neon Auth, and replies need a model key.
 - **Can an agent regenerate a part from configuration?** The model routes, the chat's prompt, the knowledge base, the customer's teams and filing rules, and the [entities](entities.md), yes.

@@ -1,6 +1,6 @@
 # Model routing
 
-Every routed model call names a task, and one table, in [`content/defaults.json`](../content/defaults.json), gives the task its models in order. A customer's file can replace a task's models: [the order](architecture.md#customers). This page has the reason for each row and the measurements behind them. The choice of a table, and of Google, is D16 in [the decisions](../brain/architecture/decisions.md).
+Every routed model call names a task, and one table, in [`content/defaults.json`](../content/defaults.json), gives the task its models in order. A customer's file can replace a task's models: [the order](config.md#the-levels). This page has the reason for each row and the measurements behind them. The choice of a table, and of Google, is D16 in [the decisions](../brain/architecture/decisions.md).
 
 A route is a provider and a size, such as `anthropic/small`:
 

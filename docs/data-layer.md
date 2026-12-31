@@ -84,19 +84,12 @@ What has a right answer is decided by a rule, not a model. The first 3 are the p
 
 - **The first team rule that fits wins,** in the order above. It matches whole words, whatever the letter case, and never reads the ticket's text. A ticket that fits none has no team. A request keeps its own.
 - **Every change is recorded** in the row's `changes`: the rule, the field, and the value before and after. The rules start again from the value before, so running them twice changes nothing.
-- **A large invoice** in the inbox waits for an admin, even when the model was sure of every field. Filed from the new-request page or `/api/documents`, it's filed at once, and its request shows the flag. The rule's `reviewer` names a [role](architecture.md#roles), so only the finance leads are told and can decide. While nobody holds the role, every admin is and can.
+- **A large invoice** in the inbox waits for an admin, even when the model was sure of every field. Filed from the new-request page or `/api/documents`, it's filed at once, and its request shows the flag. Its `by` names a [role](architecture.md#roles), so only the finance leads are told and can decide. While nobody holds the role, every admin is and can.
 - **A guess can be wrong.** The company comes from an address nobody checked, so the page and `find_contact` say which companies are guesses.
 - **The large invoice rule reads only the total** WorkBot found. An invoice that gives none, or a smaller one beside large lines, isn't flagged.
 - **An amount isn't converted,** so 5,001 Chilean pesos are flagged too.
 
-**To add a rule, or change one:**
-
-1. Edit `content/rules.rules` for every customer, or `content/customers/<id>.rules` for one, which is the only place that can name a team or a role. [The language's page](config.md) has an example of each kind of rule. Copy one that does the same thing, and say why it's there in a comment, after `#`. Or [have a model write it](config.md#have-a-model-write-it) with `pnpm rule "<what it should do>"`, which shows what it would change before you say yes.
-2. Put a team or review rule where it should be tried: the first that fits wins. With 2 limits on a total, put the higher one first.
-3. For one of the product's rules or Fieldstone Supply's, update the table above to match, in the same order. Then run `pnpm test src/lib/rules.test.ts`, which fails when they differ. A typo, a repeated id, or a team or role that isn't in the customer's file fails it, and the build, with the line and column.
-4. Merge. New rows follow the rule at once, and saved tickets and contacts within the hour, or with Sync now. An invoice already filed isn't flagged again.
-
-A new kind of action is code, in `src/lib/rules.ts`, and grammar, in `src/lib/rule-language.ts` and [the language's page](config.md#the-grammar).
+To add a rule, or change one, follow [the guide](config.md#add-a-rule).
 
 ## The web pages we keep
 

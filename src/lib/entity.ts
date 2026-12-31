@@ -2,7 +2,7 @@ import { z } from "zod";
 
 // What an entity is: a kind of record described by a file in content/entities.
 // `pnpm generate` reads those files and writes the code that uses this module.
-// docs/entities.md says how to add one. The generator runs this file in Node.
+// docs/config.md says how to add one. The generator runs this file in Node.
 
 /** A record's own columns, and those Postgres gives every table: no field can have one of these names. */
 const builtIn = [

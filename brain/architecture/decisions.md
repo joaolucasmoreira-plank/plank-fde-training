@@ -204,7 +204,7 @@ Reversed by D16, Day 24.
 - **How an edited rule reaches old rows:** The hourly sync applies the rules to every saved ticket and contact again, starting from the value before each change.
 - **Principles:** It fails none of [the 7](principles.md). For 6, configuration, a new customer now edits 2 files, not 1, since the rules name its teams.
 - **To reverse:** Easy: empty the file, and the next sync puts every contact's phone and company back and takes the teams away. Invoices already flagged stay flagged.
-- **Code:** [`content/rules.rules`](../../content/rules.rules), [`fieldstone-supply.rules`](../../content/customers/fieldstone-supply.rules), [`src/lib/rules.ts`](../../src/lib/rules.ts), [`src/lib/tickets.ts`](../../src/lib/tickets.ts), [`src/lib/document-contacts.ts`](../../src/lib/document-contacts.ts). [`docs/data-layer.md`](../../docs/data-layer.md#the-rules) says how to add one.
+- **Code:** [`content/rules.rules`](../../content/rules.rules), [`fieldstone-supply.rules`](../../content/customers/fieldstone-supply.rules), [`src/lib/rules.ts`](../../src/lib/rules.ts), [`src/lib/tickets.ts`](../../src/lib/tickets.ts), [`src/lib/document-contacts.ts`](../../src/lib/document-contacts.ts). [`docs/config.md`](../../docs/config.md#add-a-rule) says how to add one.
 
 ## D23. Web pages are kept per person, for a day
 
@@ -250,12 +250,12 @@ Reversed by D16, Day 24.
 - **What we accept:** One deployment and one database per customer. Nothing stops a build from opening another customer's database, and every customer answers from the same sample documents, until each has its own.
 - **Principles:** It fails none of [the 7](principles.md). It makes 6 true for the first time: a new customer needs no code.
 - **To reverse:** Easy. Put one customer's values back in one file and drop `CUSTOMER`. Serving several from one deployment stays hard, as [D19](#d19-what-varies-by-customer-lives-in-one-configuration-file) says.
-- **Code:** [`src/lib/settings.ts`](../../src/lib/settings.ts), [`src/lib/customer.ts`](../../src/lib/customer.ts), [`content/defaults.json`](../../content/defaults.json), [`content/customers/harbor-dental.json`](../../content/customers/harbor-dental.json), [`next.config.ts`](../../next.config.ts). [`docs/architecture.md`](../../docs/architecture.md#customers) says how to add a customer.
+- **Code:** [`src/lib/settings.ts`](../../src/lib/settings.ts), [`src/lib/customer.ts`](../../src/lib/customer.ts), [`content/defaults.json`](../../content/defaults.json), [`content/customers/harbor-dental.json`](../../content/customers/harbor-dental.json), [`next.config.ts`](../../next.config.ts). [`docs/config.md`](../../docs/config.md#add-a-customer) says how to add a customer.
 
 ## D27. The rules have a language of their own
 
 - **Day:** 29
-- **Decision:** The rules are written in a small language, in `.rules` files, instead of JSON. Its grammar is on [one page](../../docs/config.md). A parser turns the text into the same rules as before, and a printer turns rules back into text. The code that applies them didn't change.
+- **Decision:** The rules are written in a small language, in `.rules` files, instead of JSON. Its grammar is on [one page](../../docs/config.md#the-language-of-the-rules). A parser turns the text into the same rules as before, and a printer turns rules back into text. The code that applies them didn't change.
 - **Why:** In JSON, a rule took several lines of brackets, nothing could say why it was there, and a mistake was reported by its place in a list. Now a rule reads as a sentence, has comments, and a mistake has a line and a column.
 - **Why only the rules:** A customer's company, teams and settings are plain values, which JSON holds well. A rule has a condition and an action.
 - **Why Ohm:** Its grammar reads almost like the BNF on the page, it has no dependencies of its own, and nothing is generated before the build. Peggy generates its parser, and Chevrotain's grammar is written as code. Both bring other packages.
@@ -287,7 +287,7 @@ Reversed by D16, Day 24.
 - **What we accept:** No editing or deleting yet. Every customer gets every entity. A removed field or entity leaves its data in the database, for someone to drop by hand.
 - **Principles:** It fails none of [the 7](principles.md). It improves 2 of the 4 questions: how many places a new field touches, and whether an agent can regenerate a part from configuration.
 - **To reverse:** Easy: delete the first line of each generated file and keep them as hand-written code, then drop the generator.
-- **Code:** [`cli/generator.ts`](../../cli/generator.ts), [`src/lib/entity.ts`](../../src/lib/entity.ts), [`content/entities/vendor.json`](../../content/entities/vendor.json). [`docs/entities.md`](../../docs/entities.md) says how to add one.
+- **Code:** [`cli/generator.ts`](../../cli/generator.ts), [`src/lib/entity.ts`](../../src/lib/entity.ts), [`content/entities/vendor.json`](../../content/entities/vendor.json). [`docs/config.md`](../../docs/config.md#add-an-entity) says how to add one.
 
 ## D30. The checks run in parallel and skip what didn't change
 
@@ -300,3 +300,15 @@ Reversed by D16, Day 24.
 - **Principles:** It fails none of [the 7](principles.md). For 7, boring technology, it adds a package, since pnpm can run tasks in parallel but not skip them. It adds no service.
 - **To reverse:** Easy: write the tasks back in the `check` script, one after another, and delete `turbo.json`.
 - **Code:** [`turbo.json`](../../turbo.json), [`scripts/turbo.test.ts`](../../scripts/turbo.test.ts), [`.github/workflows/check.yml`](../../.github/workflows/check.yml). [`docs/checks.md`](../../docs/checks.md) has the times and the layout.
+
+## D31. Configuration for values, generated code for shapes, code for behavior
+
+- **Day:** 29
+- **Decision:** What differs between customers is configuration. What is the same code with other names is generated from a description. How WorkBot behaves is code, written once. One page, [`docs/config.md`](../../docs/config.md), has the steps to add a customer, a rule or an entity.
+- **Why these lines:** A value in a file is checked as the app builds, and someone who doesn't write code can read it. A generated file gives each entity a real page and API, with nothing to maintain by hand. Behavior in configuration would be code without tests or types.
+- **The test for a new case:** If 2 customers would want different values, it's configuration. If the next one would be a copy with other names, generate it. Otherwise, write code.
+- **Why one page:** The steps were on 4 pages, so an agent could follow one and miss the rest. The other pages link to it, and say how things work.
+- **What we accept:** The page is long, and `pnpm rule` reads its part about the language by its heading, so renaming that heading fails a test.
+- **Principles:** It fails none of [the 7](principles.md). It says where 6, configuration for what varies by customer, ends.
+- **To reverse:** Easy: it's a page and a habit. Each mechanism has its own decision: [D26](#d26-a-customer-is-a-file-and-a-build) for customers, [D27](#d27-the-rules-have-a-language-of-their-own) and [D28](#d28-a-model-proposes-a-rule-and-a-person-approves-it) for rules, [D29](#d29-entities-are-generated-from-a-description) for entities.
+- **Code:** [`content/defaults.json`](../../content/defaults.json), [`src/lib/settings.ts`](../../src/lib/settings.ts), [`src/lib/rules.ts`](../../src/lib/rules.ts), [`cli/generator.ts`](../../cli/generator.ts).
