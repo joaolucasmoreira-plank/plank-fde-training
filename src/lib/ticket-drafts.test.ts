@@ -120,6 +120,16 @@ describe("preparing", () => {
   });
 });
 
+it("keeps one draft per key when 2 are prepared together", async () => {
+  await Promise.all([draft(), draft({ ...jam, body: "It smokes." })]);
+  expect(await query("select from ticket_drafts")).toHaveLength(1);
+  await expect(
+    query(
+      "insert into ticket_drafts (person, tool, input, preview) select person, tool, input, preview from ticket_drafts",
+    ),
+  ).rejects.toThrow("ticket_drafts_key_idx");
+});
+
 describe("deciding", () => {
   it("sends exactly what was shown, whatever else the form says", async () => {
     const { id } = await draft();
@@ -180,7 +190,9 @@ describe("deciding", () => {
     const refused = new Error("401 Unauthorized");
     const { id } = await draft();
     withGitHub.mockRejectedValueOnce(refused);
-    expect((await decide(id)).error).toMatch(/own GitHub token.*\/settings/);
+    expect((await decide(id)).error).toMatch(
+      /the app's GitHub token.*\/settings/,
+    );
     expect(withGitHub.mock.lastCall![1]).toEqual({
       write: true,
       token: "github_pat_app",
@@ -202,6 +214,15 @@ describe("deciding", () => {
     github.token = undefined;
     expect((await decide(id)).error).toMatch(/no GitHub token.*\/settings/);
     expect(withGitHub).not.toHaveBeenCalled();
+  });
+
+  it("says that a try may have reached GitHub when cancelled after one", async () => {
+    const { id } = await draft();
+    call.mockRejectedValueOnce(new Error("The connection dropped."));
+    expect((await decide(id)).error).toContain("can't tell whether");
+    expect((await decide(id, "cancel")).done).toContain(
+      "may have reached GitHub",
+    );
   });
 
   it("sends nothing once cancelled", async () => {

@@ -44,6 +44,12 @@ const naturalKeys = [
   ["people_pkey", "people", "primary key", "email"],
   ["github_tokens_pkey", "github_tokens", "primary key", "email"],
   ["services_name_key_key", "services", "unique", "name_key"],
+  [
+    "ticket_drafts_key_idx",
+    "ticket_drafts",
+    "index",
+    "person, tool, (input->>''key'')",
+  ],
 ] as const;
 
 export const schema: readonly string[] = [
@@ -327,6 +333,8 @@ export const schema: readonly string[] = [
     preview text not null,
     created_at timestamptz not null default now()
   )`,
+  `create unique index if not exists ticket_drafts_key_idx
+    on ticket_drafts (person, tool, (input->>'key'))`,
   // Every ticket in one shape, whatever its source (src/lib/tickets.ts): a
   // GitHub issue, `github#<number>`, or a request, `workbot#<its id>`.
   // `updated_at` is when it last changed there. `original` is the source's own

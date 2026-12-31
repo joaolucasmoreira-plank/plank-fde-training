@@ -4,7 +4,7 @@ import { z } from "zod";
 
 import { customer } from "./customer.ts";
 import { query } from "./db.ts";
-import { type Filing, filingOf } from "./filings.ts";
+import { type Filing, filingOf, wasTried, type Write } from "./filings.ts";
 import { type Confirm, ticketTools } from "./ticket-tools.ts";
 import type { Tool } from "./tool.ts";
 
@@ -53,17 +53,30 @@ async function saveDraft(
 ): Promise<string> {
   const [{ id }] = await query<{ id: string }>(
     // As text first: postgres.js would encode the JSON a second time.
+    // The new id is what ends the card of the draft it replaces.
     `with dropped as (
        delete from ticket_drafts
-       where created_at < now() - interval '1 day'
-         or (person = $1 and tool = $2 and input->>'key' = $3::text::jsonb->>'key')
+       where created_at < now() - interval '1 day' and not (
+         person = $1 and tool = $2 and input->>'key' = $3::text::jsonb->>'key'
+       )
      )
      insert into ticket_drafts (person, tool, input, preview)
-     values ($1, $2, $3::text::jsonb, $4) returning id`,
+     values ($1, $2, $3::text::jsonb, $4)
+     on conflict (tenant, person, tool, (input->>'key')) do update set
+       id = excluded.id, input = excluded.input, preview = excluded.preview,
+       created_at = excluded.created_at
+     returning id`,
     [person.toLowerCase(), tool, JSON.stringify(input), preview],
   );
   return id;
 }
+
+/** The write a draft stands for. */
+const writeOf = (source: string, tool: string, key: string): Write => ({
+  source,
+  kind: tool === "file_ticket" ? "ticket" : "comment",
+  key,
+});
 
 /** What sending a draft came to: what was filed, now or before, or why not. */
 export type Sent = { message: string; filing?: Filing };
@@ -94,21 +107,27 @@ export async function sendDraft(id: string, person: string): Promise<Sent> {
   }, person).filter((tool) => tool.name === name);
 
   const answer = await write.run(input, { level: "admin" });
-  const filing = await filingOf({
-    source,
-    kind: name === "file_ticket" ? "ticket" : "comment",
-    key: input.key,
-  });
+  const filing = await filingOf(writeOf(source, name, input.key));
   return filing
     ? { message: answer.replace(`, ${filing.link}`, "."), filing }
     : { message: answer };
 }
 
-/** Deletes a draft of `person`'s. */
-export async function cancelDraft(id: string, person: string): Promise<void> {
-  if (!z.uuid().safeParse(id).success) return;
-  await query("delete from ticket_drafts where id = $1 and person = $2", [
-    id,
-    person.toLowerCase(),
-  ]);
+/**
+ * Deletes a draft of `person`'s, and answers whether an earlier try to send it
+ * may have reached GitHub, which this doesn't undo.
+ */
+export async function cancelDraft(
+  id: string,
+  person: string,
+): Promise<boolean> {
+  if (!z.uuid().safeParse(id).success) return false;
+  const [draft] = await query<{ tool: string; key: string }>(
+    `delete from ticket_drafts where id = $1 and person = $2
+     returning tool, input->>'key' as key`,
+    [id, person.toLowerCase()],
+  );
+  const source = customer.ticketRepository;
+  if (!draft || !source) return false;
+  return wasTried(writeOf(source, draft.tool, draft.key));
 }

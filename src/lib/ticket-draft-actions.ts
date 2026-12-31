@@ -26,8 +26,11 @@ export async function decideDraft(
   const decision = formData.get("decision");
   try {
     if (decision === "cancel") {
-      await cancelDraft(id, email);
-      return { done: "Cancelled." };
+      return (await cancelDraft(id, email))
+        ? {
+            done: "Cancelled, but an earlier try may have reached GitHub. Look for it there.",
+          }
+        : { done: "Cancelled." };
     }
     if (decision !== "send") return { error: "Press Send or Cancel." };
     const limit = await takeRateLimit(ticketLimit, email);

@@ -214,7 +214,7 @@ export function ticketTools(confirm: Confirm, person?: string): Tool[] {
       if (!person || !refusesToken(error)) throw error;
       if (!own) {
         throw new Error(
-          `${reasonOf(error)}\nThis used WorkBot's own GitHub token. If it stopped working, connect yours at /settings.`,
+          `${reasonOf(error)}\nThis used the app's GitHub token. If it stopped working, connect yours at /settings.`,
           { cause: error },
         );
       }
