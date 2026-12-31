@@ -95,21 +95,24 @@ const entity = {
 let root: string;
 let app: ChildProcess | undefined;
 let url: string;
+/** The key of a service that is a viewer. */
+let serviceKey: string;
 /** Stops the program that is running when the time is up. */
 const stopped = new AbortController();
 
 const execute = promisify(execFile);
 const at = (file: string) => path.join(root, file);
 
-/** Runs a program in the copy. When it fails, the error has what it printed. */
+/** Runs a program in the copy and gives what it printed. When it fails, the error has it. */
 async function run(file: string, ...args: string[]) {
   try {
-    await execute(file, args, {
+    const { stdout } = await execute(file, args, {
       cwd: root,
       env,
       signal: stopped.signal,
       maxBuffer: 64 * 1024 * 1024,
     });
+    return stdout.trim();
   } catch (error) {
     const { stdout, stderr } = error as { stdout: string; stderr: string };
     throw new Error(
@@ -259,6 +262,18 @@ beforeAll(async () => {
       level,
     );
   }
+  serviceKey = (
+    await run(
+      process.execPath,
+      "--conditions=react-server",
+      "cli/users.ts",
+      "service",
+      "Reader",
+      "viewer",
+    )
+  )
+    .split("\n")
+    .at(-1)!;
   url = await start();
 }, 5 * 60_000);
 
@@ -347,4 +362,25 @@ it("saves and shows a record of an entity that was generated", async () => {
     records: [{ name: "Tuesday readers" }],
   });
   expect(await open("/book-clubs")).toContain("Tuesday readers");
+});
+
+it("lets a service call the API with its key, and open no page", async () => {
+  const send = (page: string, key: string, init: RequestInit = {}) =>
+    fetch(url + page, {
+      ...init,
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${key}`,
+      },
+      redirect: "manual",
+    });
+  const add = { method: "POST", body: JSON.stringify({ name: "Mystery" }) };
+
+  expect((await send("/api/book-clubs", serviceKey)).status).toBe(200);
+  expect((await send("/api/book-clubs", serviceKey, add)).status).toBe(403);
+  expect((await send("/api/book-clubs", `${serviceKey}x`)).status).toBe(401);
+  expect(
+    (await send("/book-clubs", serviceKey)).headers.get("location"),
+  ).toMatch(/sign-in/);
+  expect(await open("/admin/users")).toContain(serviceKey.slice(-4));
 });

@@ -41,7 +41,9 @@ gets a preview, which is the staging environment.
    pnpm users add ana@example.com admin "Ana Lima"
    ```
 
-   Add everyone else at `/admin/users`.
+   Add everyone else at `/admin/users`, and the programs that call the API,
+   each with its own keys. [Services](docs/architecture.md#services) shows how
+   one sends its key.
 
 4. **Inngest:** install Inngest's Vercel integration for the project. It sets
    `INNGEST_EVENT_KEY` and `INNGEST_SIGNING_KEY`, and syncs the functions on
@@ -100,6 +102,9 @@ Both are one Vercel project, and some things are shared:
 - **Copied data:** a preview starts with everything production holds, people's
   data included. Keep previews behind Vercel's sign-in, and delete their
   database branches when you're done.
+- **Copied keys:** a service's key from production also works on the previews
+  made after it, until it ends there too: revoking it in production doesn't
+  reach their copies.
 - **Trusted branches only:** a preview runs its branch's code with these keys
   and that data. Give write access only to people you trust with both, and keep
   Vercel's Git Fork Protection on, so a fork's pull request needs approval.
@@ -139,8 +144,9 @@ In Postgres:
 | Vendors and locations: names, emails, phones, addresses and notes, which may name anyone                                                                                                | `vendors`, `locations`                           | Not deleted                                                                                                                      |
 | Which admins hold each role, and who gave it, by email                                                                                                                                  | `roles`                                          | Until an admin removes it                                                                                                        |
 | Who may sign in, by name and email, with their access level                                                                                                                             | `people`                                         | Until an admin removes them                                                                                                      |
+| The services that may call the API, and who issued each key, by email. Only a key's hash is kept, never the key                                                                         | `services`, `service_keys`                       | Until an admin removes the service                                                                                               |
 | The text of the web pages each person had WorkBot read, by email                                                                                                                        | `page_copies`                                    | About a day                                                                                                                      |
-| Who made each model call, by email, and its cost, never what was asked or answered                                                                                                      | `traces`                                         | Not deleted                                                                                                                      |
+| Who made each model call, by email, or the service and the email it gave, and its cost, never what was asked or answered                                                                | `traces`                                         | Not deleted                                                                                                                      |
 | How often each person used a limited feature, by email, and sign-in attempts, by email and IP address                                                                                   | `rate_limits`                                    | Until their next use; sign-in attempts, until the next attempt by anyone once their 10 minutes are over                          |
 
 The logs of how late each ticket arrived and how each page read went (`ticket_log`,

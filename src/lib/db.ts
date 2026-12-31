@@ -3,8 +3,6 @@ import "server-only";
 import { mkdir } from "node:fs/promises";
 import path from "node:path";
 
-import { z } from "zod";
-
 import { config } from "./config.ts";
 import { copyContacts } from "./document-contacts.ts";
 import { schema } from "./schema.ts";
@@ -99,38 +97,6 @@ async function connect(url: string | undefined): Promise<Database> {
   };
 }
 
-/**
- * Fills an empty list of people (src/lib/people.ts) from AUTH_ALLOWED_EMAILS
- * and ADMIN_EMAILS, which it replaced, so whoever could sign in still can. An
- * address gives the name: ana.lima@example.com is Ana Lima. A whole domain
- * isn't a person, so it's left out. Delete this, and the 2 settings, once
- * every deployment has opened its database with it (WB-204).
- */
-async function copyPeople(run: Run): Promise<void> {
-  const { adminEmails, allowedEmails } = config;
-  // With an admin, the list never empties again, so this runs once.
-  if (adminEmails.length === 0) return;
-  // The settings take addresses that the list, as sign-in, refuses.
-  const isEmail = (email: string) =>
-    z.email().max(254).safeParse(email).success;
-  const people = allowedEmails.filter((email) => !email.startsWith("@"));
-  const refused = [...adminEmails, ...people].filter((one) => !isEmail(one));
-  if (refused.length > 0) {
-    console.error(
-      `Left out of the list of people, as invalid emails: ${refused.length}`,
-    );
-  }
-  await run(
-    `insert into people (email, name, level)
-     select email, initcap(translate(split_part(email, '@', 1), '._-', '   ')),
-       case when email = any($1::text[]) then 'admin' else 'agent' end
-     from unnest($1::text[] || $2::text[]) as email
-     where not exists (select from people)
-     on conflict (tenant, email) do nothing`,
-    [adminEmails.filter(isEmail), people.filter(isEmail)],
-  );
-}
-
 async function open(): Promise<Run> {
   const { owner, stepDown } = await connect(config.databaseUrl);
   let current = owner;
@@ -154,7 +120,6 @@ async function open(): Promise<Run> {
       );
     }
     await copyContacts(current.run);
-    await copyPeople(current.run);
   } catch (error) {
     // The next query opens a new connection, so don't leave this one open.
     await current.close().catch(() => {});

@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { currentUser, type User } from "@/lib/auth";
 import { query } from "@/lib/db";
+import { addService } from "@/lib/services";
 import { asOwner } from "@/lib/test-database";
 import { forgetAll, listMemories, remember } from "@/lib/memory";
 import { chatReplyLimit, takeRateLimit } from "@/lib/rate-limit";
@@ -627,6 +628,29 @@ describe("/api/chat", () => {
         .map(({ content }) => content)
         .join("\n\n");
     }
+
+    it("remembers nothing for a service", async () => {
+      await asOwner("truncate services cascade");
+      const service = { name: "Helper", level: "agent" as const };
+      const key = await addService(service, 7, "terminal");
+      anthropic.small = smallModel([short]);
+
+      const response = await POST(
+        new Request("http://localhost/api/chat", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${key}`,
+          },
+          body: JSON.stringify(valid),
+        }),
+      );
+      expect(response.status).toBe(200);
+      await response.text();
+      await afterResponse();
+
+      expect(await query("select * from memories")).toEqual([]);
+    });
 
     it("after the reply, keeps the facts the small model picks out of the exchange", async () => {
       anthropic.small = smallModel([team, short]);

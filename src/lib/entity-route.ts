@@ -37,10 +37,13 @@ async function orUnavailable(work: () => Promise<Response>): Promise<Response> {
 }
 
 /** Answers GET with the 100 latest records, newest first. */
-export async function getRecords(entity: Entity): Promise<Response> {
+export async function getRecords(
+  entity: Entity,
+  request: Request,
+): Promise<Response> {
   // Never prerendered: the list changes with every new record.
   await connection();
-  const reader = await apiUser(levelsOf(entity).read);
+  const reader = await apiUser(request, levelsOf(entity).read);
   if (!reader.ok) return reader.response;
   return orUnavailable(async () =>
     Response.json(
@@ -61,7 +64,7 @@ export async function postRecord(
   entity: Entity,
   request: Request,
 ): Promise<Response> {
-  const adder = await apiUser(levelsOf(entity).add);
+  const adder = await apiUser(request, levelsOf(entity).add);
   if (!adder.ok) return adder.response;
   const json = await readJson(request, maxBytes(entity));
   if (!json.ok) return json.response;
@@ -69,7 +72,7 @@ export async function postRecord(
   if (!parsed.success) return invalid(parsed.error.issues);
 
   return orUnavailable(async () => {
-    const added = await addRecord(entity, parsed.data, adder.user.email);
+    const added = await addRecord(entity, parsed.data, adder.caller.id);
     if (!added.ok) {
       return Response.json(
         { error: "Too many requests" },

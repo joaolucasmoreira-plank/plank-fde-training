@@ -59,9 +59,9 @@ function databaseDown(error: unknown): Response {
 
 export async function POST(request: Request) {
   // Each turn costs a model call, and the last one files a request.
-  const signedIn = await apiUser("agent");
+  const signedIn = await apiUser(request, "agent");
   if (!signedIn.ok) return signedIn.response;
-  const { user } = signedIn;
+  const { caller } = signedIn;
   if (!canRun("triage")) return unavailable("The model isn't available");
 
   const json = await readJson(request, MAX_BODY_BYTES);
@@ -74,11 +74,11 @@ export async function POST(request: Request) {
   try {
     // Each turn is a reply, counted with the chat's; a filing is also a new
     // request, counted with the form's just before intake runs.
-    const limit = await takeRateLimit(chatReplyLimit, user.email);
+    const limit = await takeRateLimit(chatReplyLimit, caller.id);
     if (!limit.allowed) return tooMany(limit.retryAfter);
-    result = await withTrace({ person: user.email, keepAlive: after }, () =>
+    result = await withTrace({ person: caller.person, keepAlive: after }, () =>
       voiceTurn(parsed.data.turns, modelFor("triage"), {
-        canFile: () => takeRateLimit(requestCreationLimit, user.email),
+        canFile: () => takeRateLimit(requestCreationLimit, caller.id),
         abortSignal: request.signal,
       }),
     );

@@ -159,40 +159,26 @@ describe("two customers on one database", () => {
     }
   });
 
-  it("each have a list of people of their own, first copied from the old settings", async () => {
-    vi.stubEnv("ADMIN_EMAILS", "ana.lima@example.com");
-    vi.stubEnv(
-      "AUTH_ALLOWED_EMAILS",
-      "ana.lima@example.com,bo@example.com,a..b@example.com,@acme.example",
-    );
+  it("each have people, services and keys of their own", async () => {
     await openAs(fieldstone);
-    const people = await import("./people");
-    expect(await people.listPeople()).toEqual([
-      { email: "ana.lima@example.com", name: "Ana Lima", level: "admin" },
-      { email: "bo@example.com", name: "Bo", level: "agent" },
-    ]);
-    await people.removePerson("bo@example.com");
+    const { addPerson } = await import("./people");
+    const { addService, serviceOf } = await import("./services");
+    const ana = { email: "ana@example.com", name: "Ana" };
+    await addPerson({ ...ana, level: "admin" });
+    const intake = { name: "Intake", level: "admin" as const };
+    const key = await addService(intake, null, ana.email);
+    expect(await serviceOf(key)).toMatchObject(intake);
 
-    // The other customer's list is empty, whatever the first one's has. Without
-    // an admin nobody is copied, since such a list could empty and fill again.
-    vi.stubEnv("ADMIN_EMAILS", "");
-    vi.stubEnv("AUTH_ALLOWED_EMAILS", "ana.lima@example.com");
     await openAs(harbor);
-    const others = await import("./people");
-    expect(await others.personOf("ana.lima@example.com")).toBeNull();
-    await others.addPerson({
-      email: "ana.lima@example.com",
-      name: "Ana",
-      level: "viewer",
-    });
-
-    // A list with someone in it is left alone: a removal lasts.
-    vi.stubEnv("ADMIN_EMAILS", "ana.lima@example.com");
-    vi.stubEnv("AUTH_ALLOWED_EMAILS", "bo@example.com");
-    await openAs(fieldstone);
-    expect(await (await import("./people")).listPeople()).toEqual([
-      { email: "ana.lima@example.com", name: "Ana Lima", level: "admin" },
-    ]);
+    const people = await import("./people");
+    const services = await import("./services");
+    expect(await people.personOf(ana.email)).toBeNull();
+    expect(await services.listServices()).toEqual([]);
+    expect(await services.serviceOf(key)).toBe("unknown");
+    // The same email and name are free here.
+    await people.addPerson({ ...ana, level: "viewer" });
+    await services.addService({ ...intake, level: "viewer" }, 7, "terminal");
+    expect(await services.listServices()).toHaveLength(1);
   });
 
   it("search only their own copy of the same document", async () => {

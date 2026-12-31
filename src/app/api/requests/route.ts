@@ -53,7 +53,7 @@ async function withDatabase<T>(
 export async function GET(request: Request) {
   // Never prerendered: the list changes with every new request.
   await connection();
-  const reader = await apiUser("viewer");
+  const reader = await apiUser(request, "viewer");
   if (!reader.ok) return reader.response;
 
   const query = Object.fromEntries(new URL(request.url).searchParams);
@@ -70,9 +70,9 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
-  const signedIn = await apiUser("agent");
+  const signedIn = await apiUser(request, "agent");
   if (!signedIn.ok) return signedIn.response;
-  const { user } = signedIn;
+  const { caller } = signedIn;
   const json = await readJson(request, MAX_BODY_BYTES);
   if (!json.ok) return json.response;
 
@@ -81,7 +81,7 @@ export async function POST(request: Request) {
 
   // Counted only once the request is valid, shared with the intake form.
   const limited = await withDatabase(() =>
-    takeRateLimit(requestCreationLimit, user.email),
+    takeRateLimit(requestCreationLimit, caller.id),
   );
   if (!limited.ok) return limited.response;
   if (!limited.value.allowed) {

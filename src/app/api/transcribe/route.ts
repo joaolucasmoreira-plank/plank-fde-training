@@ -36,9 +36,9 @@ function unavailable(error: UnavailableTranscribeResponse["error"]): Response {
 
 export async function POST(request: Request) {
   // Each clip costs a call to Cohere.
-  const signedIn = await apiUser("agent");
+  const signedIn = await apiUser(request, "agent");
   if (!signedIn.ok) return signedIn.response;
-  const { user } = signedIn;
+  const { caller } = signedIn;
   if (!transcriptionAvailable()) {
     return unavailable("The transcriber isn't available");
   }
@@ -52,7 +52,7 @@ export async function POST(request: Request) {
 
   let limit;
   try {
-    limit = await takeRateLimit(transcriptionLimit, user.email);
+    limit = await takeRateLimit(transcriptionLimit, caller.id);
   } catch (error) {
     if (!databaseUnavailable(error)) throw error;
     console.error(

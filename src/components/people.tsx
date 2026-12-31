@@ -1,10 +1,15 @@
 import { connection } from "next/server";
 
 import { AdminSection } from "@/components/admin-section";
-import { AddPersonForm, PersonForm } from "@/components/people-forms";
+import {
+  AddPersonForm,
+  LevelForm,
+  UnsavedNotice,
+} from "@/components/people-forms";
 import { TableCell, TableRow } from "@/components/ui/table";
 import { requireUser } from "@/lib/auth";
 import { listPeople } from "@/lib/people";
+import { changePerson } from "@/lib/people-actions";
 
 /** Who can sign in: a form that adds someone, then everyone, by name. Admins only. */
 export async function People() {
@@ -19,14 +24,7 @@ export async function People() {
           id="people"
           title="Everyone who can sign in"
           columns={["Name", "Email", "Level"]}
-          before={
-            <p
-              role="status"
-              className="hidden rounded-md border border-dashed px-3 py-2 text-sm group-has-data-unsaved/people:block"
-            >
-              There are unsaved changes. Press Save on each changed row.
-            </p>
-          }
+          before={<UnsavedNotice />}
         >
           {people.map(({ email, name, level }) => (
             <TableRow key={email}>
@@ -35,7 +33,13 @@ export async function People() {
               </TableCell>
               <TableCell className="text-muted-foreground">{email}</TableCell>
               <TableCell>
-                <PersonForm key={level} email={email} level={level} />
+                <LevelForm
+                  key={level}
+                  action={changePerson}
+                  field="email"
+                  who={email}
+                  level={level}
+                />
               </TableCell>
             </TableRow>
           ))}

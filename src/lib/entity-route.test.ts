@@ -38,6 +38,8 @@ const post = (body: string, headers = { "Content-Type": "application/json" }) =>
   });
 const valid = JSON.stringify({ name: "Acme" });
 
+const listing = new Request("http://localhost/api/suppliers");
+
 beforeEach(async () => {
   vi.mocked(takeRateLimit).mockClear();
   await asOwner("truncate suppliers, rate_limits");
@@ -59,7 +61,7 @@ describe("an entity's API", () => {
       paymentTerms: "Net 30",
       notes: null,
     });
-    const listed = await getRecords(suppliersEntity);
+    const listed = await getRecords(suppliersEntity, listing);
     expect(listed.status).toBe(200);
     expect(listed.headers.get("cache-control")).toBe("no-store");
     expect(await listed.json()).toEqual({ records: [record] });
@@ -71,7 +73,7 @@ describe("an entity's API", () => {
   ])("refuses someone %s, and saves nothing", async (_, user, status) => {
     vi.mocked(currentUser).mockResolvedValue(user);
     for (const response of [
-      await getRecords(suppliersEntity),
+      await getRecords(suppliersEntity, listing),
       await postRecord(suppliersEntity, post(valid)),
     ]) {
       expect(response.status).toBe(status);
@@ -81,7 +83,7 @@ describe("an entity's API", () => {
 
   it("is read by viewers and added to by agents when its access is user", async () => {
     vi.mocked(currentUser).mockResolvedValue({ ...admin, level: "viewer" });
-    expect((await getRecords(forAll)).status).toBe(200);
+    expect((await getRecords(forAll, listing)).status).toBe(200);
     expect((await postRecord(forAll, post(valid))).status).toBe(403);
     vi.mocked(currentUser).mockResolvedValue({ ...admin, level: "agent" });
     expect((await postRecord(forAll, post(valid))).status).toBe(201);

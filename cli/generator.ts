@@ -194,8 +194,8 @@ function filesOf(entity: Entity): Record<string, string> {
       ${from}
       import { getRecords, postRecord } from "@/lib/entity-route";
 
-      export async function GET() {
-        return getRecords(${constant});
+      export async function GET(request: Request) {
+        return getRecords(${constant}, request);
       }
 
       export async function POST(request: Request) {

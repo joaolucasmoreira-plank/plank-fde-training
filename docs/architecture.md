@@ -22,7 +22,7 @@ flowchart LR
   end
 
   Engine["Workflow engine and queue<br/>Inngest: document-approval,<br/>reminders, sync-tickets,<br/>reconcile-tickets, watch"]
-  DB[("Postgres + pgvector<br/>Neon: 22 tables")]
+  DB[("Postgres + pgvector<br/>Neon: 24 tables")]
   MCP["MCP servers<br/>database, posthog"]
 
   subgraph Models["Models"]
@@ -159,10 +159,29 @@ Only the people on a list in our database can sign in, and each has a level:
 - **When it applies:** on the person's next request, even if they're signed in, since each request reads the list.
 - **What someone sees below the level a page needs:** the not-found page, and no link to it. An API route answers 403, and 401 to someone signed out.
 - **The last admin:** can't be removed or given a lower level, even when 2 admins do it to each other at once.
-- **Someone removed:** keeps what they made, what WorkBot remembers about them and their roles, which count again if they're added back.
+- **Someone removed:** keeps what they made, what WorkBot remembers about them and their roles, which count again if they're added back. The [services' keys](#services) they issued end for good.
 - **Each customer:** has a list of its own, as with [every table](data-layer.md#each-customers-rows).
 
 `src/lib/people.ts` keeps the list and `requireUser` and `apiUser` check it. `src/lib/access.test.tsx` tries every page, action and route at each level, and fails when a new one isn't in it. [D33](../brain/architecture/decisions.md#d33-the-people-who-may-sign-in-are-a-list-in-our-database) says why.
+
+### Services
+
+A service is another program that calls the API. It has a name, a level from the table above, and keys. An admin adds one at `/admin/users`, or with `pnpm users`, and copies its key, which is shown once:
+
+```
+curl https://<your WorkBot>/api/requests -H "Authorization: Bearer wb_…"
+```
+
+- **What a key opens:** the API routes its service's level allows, the admin ones included for an admin. It never opens a page, and an admin service isn't an admin: it gets no messages, holds no role, and doesn't count as the last one.
+- **How long it lasts:** 7 days, unless the admin picks 30 days, another number up to 365, or never.
+- **When its issuer leaves:** the keys an admin issued end when they're removed or get a lower level, since they saw them. Give each service a key from another admin first. Keys issued with `pnpm users` stay, since they name nobody: revoke those by hand.
+- **To change a key without a stop:** issue a second one, move the program to it, then revoke the first. Revoking counts from the next request.
+- **For whom:** a service can send `X-WorkBot-User: ana@example.com`. Traces then show `service:Intake service - ana@example.com`. It's the service's word, so it changes neither the level nor the rate limits, which are counted per service.
+- **What it's answered:** 401 when the key is wrong, revoked or expired, 403 when the level is too low, 400 when the header isn't an email, and 503 when the database can't say. A request with a key is judged by it alone, even from a signed-in browser.
+- **The chat:** keeps no memory for a service, which may speak for many people.
+- **Each customer:** has its own services, so one customer's key means nothing to another.
+
+`src/lib/services.ts` keeps them, with only the hash of each key. [D34](../brain/architecture/decisions.md#d34-services-have-a-level-and-keys-of-their-own) says why.
 
 ### Roles
 
@@ -363,7 +382,7 @@ flowchart TB
   subgraph Vercel["Vercel"]
     subgraph App["WorkBot app (Next.js App Router)"]
       Proxy["proxy: session-cookie redirect"]
-      Auth["lib/auth.ts<br/>Neon Auth · people.ts: the list · levels.ts<br/>requireUser · api-user.ts: apiUser"]
+      Auth["lib/auth.ts<br/>Neon Auth · people.ts: the list · levels.ts<br/>requireUser · api-user.ts: apiUser · services.ts: keys"]
       RateLimit["lib/rate-limit.ts"]
 
       subgraph Pages["Pages (Server Components)"]
@@ -443,7 +462,7 @@ flowchart TB
   end
 
   subgraph External["External services"]
-    Neon[("Neon Postgres + pgvector<br/>requests · notes · memories · memory_resets<br/>chunks · reports · recordings · documents · rate_limits<br/>inbox · notifications · traces · prompts · shared_tickets · contacts · syncs · ticket_log · page_copies · page_reads · filings · roles · people<br/>generated: vendors · locations")]
+    Neon[("Neon Postgres + pgvector<br/>requests · notes · memories · memory_resets<br/>chunks · reports · recordings · documents · rate_limits<br/>inbox · notifications · traces · prompts · shared_tickets · contacts · syncs · ticket_log · page_copies · page_reads · filings · roles · people · services · service_keys<br/>generated: vendors · locations")]
     Anthropic["Anthropic API"]
     Gemini["Gemini API"]
     Cohere["Cohere cohere-transcribe-2.0"]

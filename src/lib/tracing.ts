@@ -15,7 +15,7 @@ import { findModel, requestCost } from "./models.ts";
 
 /** Who a call is charged to, what it does, and the version of its prompt. */
 export type TraceContext = {
-  /** An account's email, or `api`, `workflow` or `terminal`. */
+  /** An account's email, a service's `service:` and name, or a program's name, such as `workflow` or `terminal`. */
   person: string;
   name: string;
   /** Such as `workbot/intake@1`. Bump the number when the prompt changes. */

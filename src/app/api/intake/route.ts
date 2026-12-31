@@ -48,9 +48,9 @@ function databaseDown(error: unknown): Response {
 
 export async function POST(request: Request) {
   // Each message costs a model call and files a request.
-  const signedIn = await apiUser("agent");
+  const signedIn = await apiUser(request, "agent");
   if (!signedIn.ok) return signedIn.response;
-  const { user } = signedIn;
+  const { caller } = signedIn;
   if (!canRun("triage")) return unavailable("The model isn't available");
 
   const json = await readJson(request, MAX_BODY_BYTES);
@@ -63,7 +63,7 @@ export async function POST(request: Request) {
   // shared with the request form and POST /api/requests.
   let limit;
   try {
-    limit = await takeRateLimit(requestCreationLimit, user.email);
+    limit = await takeRateLimit(requestCreationLimit, caller.id);
   } catch (error) {
     return databaseDown(error);
   }
@@ -79,7 +79,7 @@ export async function POST(request: Request) {
 
   let result;
   try {
-    result = await withTrace({ person: "api", keepAlive: after }, () =>
+    result = await withTrace({ person: caller.person, keepAlive: after }, () =>
       intake(parsed.data.message, modelFor("triage"), request.signal),
     );
   } catch (error) {

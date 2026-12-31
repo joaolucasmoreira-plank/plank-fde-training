@@ -43,9 +43,9 @@ function databaseDown(error: unknown): Response {
 
 export async function POST(request: Request) {
   // Each interface costs money and shows the company's requests.
-  const signedIn = await apiUser("agent");
+  const signedIn = await apiUser(request, "agent");
   if (!signedIn.ok) return signedIn.response;
-  const { user } = signedIn;
+  const { caller } = signedIn;
 
   if (!canRun("generate")) {
     return Response.json(
@@ -66,7 +66,7 @@ export async function POST(request: Request) {
   // interface costs money, so without a count there's none.
   let limit;
   try {
-    limit = await takeRateLimit(generateLimit, user.email);
+    limit = await takeRateLimit(generateLimit, caller.id);
   } catch (error) {
     return databaseDown(error);
   }
@@ -89,7 +89,7 @@ export async function POST(request: Request) {
     return databaseDown(error);
   }
 
-  return withTrace({ person: user.email, keepAlive: after }, () =>
+  return withTrace({ person: caller.person, keepAlive: after }, () =>
     streamInterface({
       prompt: parsed.data.prompt,
       currentSpec: parsed.data.currentSpec,

@@ -106,9 +106,9 @@ function sourceName(address: string): string {
 
 export async function POST(request: Request) {
   // Each document costs two model calls and files a request.
-  const signedIn = await apiUser("agent");
+  const signedIn = await apiUser(request, "agent");
   if (!signedIn.ok) return signedIn.response;
-  const { user } = signedIn;
+  const { caller } = signedIn;
   if (!canRun("triage", "extract"))
     return unavailable("The model isn't available");
 
@@ -119,7 +119,7 @@ export async function POST(request: Request) {
   // POST /api/requests and POST /api/intake.
   let limit;
   try {
-    limit = await takeRateLimit(requestCreationLimit, user.email);
+    limit = await takeRateLimit(requestCreationLimit, caller.id);
   } catch (error) {
     if (!databaseUnavailable(error)) throw error;
     console.error(
@@ -140,7 +140,7 @@ export async function POST(request: Request) {
 
   let filed;
   try {
-    filed = await withTrace({ person: "api" }, () =>
+    filed = await withTrace({ person: caller.person }, () =>
       ingest(
         document.source,
         document.name,

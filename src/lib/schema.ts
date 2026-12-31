@@ -42,6 +42,7 @@ const naturalKeys = [
   ["page_copies_pkey", "page_copies", "primary key", "person, url_hash"],
   ["roles_pkey", "roles", "primary key", "email, role"],
   ["people_pkey", "people", "primary key", "email"],
+  ["services_name_key_key", "services", "unique", "name_key"],
 ] as const;
 
 export const schema: readonly string[] = [
@@ -410,14 +411,57 @@ export const schema: readonly string[] = [
     level text not null check (level in (${oneOf(levels)})),
     added_at timestamptz not null default now()
   )`,
+  // The programs that may call the API, and their keys (src/lib/services.ts).
+  // Only a key's hash is kept.
+  `create table if not exists services (
+    id uuid primary key default gen_random_uuid(),
+    name text not null,
+    name_key text not null generated always as (lower(name)) stored unique,
+    level text not null check (level in (${oneOf(levels)})),
+    added_at timestamptz not null default now()
+  )`,
+  `create table if not exists service_keys (
+    id uuid primary key default gen_random_uuid(),
+    service uuid not null references services on delete cascade,
+    hash text not null,
+    last4 text not null,
+    issued_by text not null,
+    issued_at timestamptz not null default now(),
+    expires_at timestamptz,
+    last_used_at timestamptz,
+    revoked_at timestamptz
+  )`,
+  `create index if not exists service_keys_hash_idx on service_keys (hash)`,
+  // Someone who is removed, or stops being an admin, may have copied the keys
+  // they issued, so those end with it. A trigger, since it sees the keys that
+  // were being issued as the change waited for its turn.
+  `create or replace function revoke_issued_keys() returns trigger
+  language plpgsql as $function$
+  begin
+    if tg_op = 'UPDATE' and new.level = 'admin' then return null; end if;
+    update service_keys set revoked_at = now()
+    where tenant = old.tenant and issued_by = old.email and revoked_at is null;
+    return null;
+  end
+  $function$`,
+  `do $do$ begin
+    if not exists (
+      select from pg_trigger
+      where tgrelid = 'people'::regclass and tgname = 'people_revoke_keys'
+    ) then
+      create trigger people_revoke_keys after update or delete on people
+        for each row when (old.level = 'admin')
+        execute function revoke_issued_keys();
+    end if;
+  end $do$`,
   // What people tell WorkBot about themselves, the pages they had it read, the
-  // roles they hold and the list of people itself stay out of the database MCP
+  // roles they hold, the list of people itself and the services' keys stay out of the database MCP
   // server's reach (mcp/database-role.sql), even though the role's default
   // privileges let it read every new table.
   `do $$
   begin
     if exists (select from pg_roles where rolname = 'workbot_readonly') then
-      revoke all on memories, memory_resets, page_copies, roles, people from workbot_readonly;
+      revoke all on memories, memory_resets, page_copies, roles, people, service_keys from workbot_readonly;
     end if;
   end
   $$`,
