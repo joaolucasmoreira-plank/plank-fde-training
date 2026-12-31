@@ -50,7 +50,7 @@ function FormError({ message }: { message?: string }) {
 
 /** Adds someone to the list, as a viewer unless another level is chosen. */
 export function AddPersonForm() {
-  const [{ error, values }, action] = useActionState(submitPerson, {});
+  const [{ error, values, added }, action] = useActionState(submitPerson, {});
   return (
     <form action={action} className="flex flex-col gap-3" noValidate>
       <div className="flex flex-col gap-4 sm:flex-row sm:items-end">
@@ -77,7 +77,11 @@ export function AddPersonForm() {
         </div>
         <div className="flex flex-col gap-2">
           <Label htmlFor="level">Level</Label>
-          <LevelSelect id="level" level={values?.level || "viewer"} />
+          <LevelSelect
+            key={added} // Back to viewer, so the next person isn't an admin too.
+            id="level"
+            level={values?.level || "viewer"}
+          />
         </div>
         <PendingButton busy="Adding…">
           <UserPlus aria-hidden />

@@ -25,7 +25,7 @@ const form = (fields: Record<string, string>) => {
 };
 
 it("adds someone, changes their level and removes them", async () => {
-  expect(await submitPerson({}, form(bo))).toEqual({});
+  expect(await submitPerson({}, form(bo))).toEqual({ added: 1 });
   expect(await personOf(bo.email)).toEqual(bo);
 
   const { email } = bo;
@@ -40,14 +40,16 @@ it("adds someone, changes their level and removes them", async () => {
 
 it("says what's wrong, and keeps what was typed", async () => {
   const wrong = { name: "", email: "bo", level: "viewer" };
-  expect(await submitPerson({}, form(wrong))).toEqual({
+  expect(await submitPerson({ added: 1 }, form(wrong))).toEqual({
     error: "Write a valid email. Write a name.",
     values: wrong,
+    added: 1,
   });
   const twice = { ...bo, email: ada };
   expect(await submitPerson({}, form(twice))).toEqual({
     error: `${ada} is already on the list.`,
     values: twice,
+    added: 0,
   });
   expect(await listPeople()).toHaveLength(1);
   expect(refresh).not.toHaveBeenCalled();

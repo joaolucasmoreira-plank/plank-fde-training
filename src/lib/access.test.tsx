@@ -2,12 +2,15 @@ import { prerender } from "react-dom/static";
 import type { ReactElement } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { entities } from "@/lib/entities";
+import { levelsOf, pagePath } from "@/lib/entity";
 import { atLeast, type Level, levels } from "@/lib/levels";
 import { createRequest } from "@/lib/requests/store";
 import { asOwner, setPeople } from "@/lib/test-database";
 
 // Every page, API route and Server Action against each level, with the real
-// check and the real list. A new one fails here until it's in a table below.
+// check and the real list. A new one fails here until it's in a table below,
+// except a generated entity's, whose levels come from its description.
 
 const signedIn = vi.hoisted(() => ({ email: null as string | null }));
 vi.mock("@neon/auth/server", () => ({
@@ -94,14 +97,12 @@ const pages: Record<string, Level | "open"> = {
   "admin/assistant": "admin",
   "admin/evals": "admin",
   "admin/inbox": "admin",
-  "admin/locations": "admin",
   "admin/overview": "admin",
   "admin/prompts": "admin",
   "admin/settings": "admin",
   "admin/tickets": "admin",
   "admin/traces": "admin",
   "admin/users": "admin",
-  "admin/vendors": "admin",
   chat: "agent",
   dashboards: "agent",
   knowledge: "viewer",
@@ -115,6 +116,9 @@ const pages: Record<string, Level | "open"> = {
   settings: "viewer",
   "sign-in": "open",
   voice: "agent",
+  ...Object.fromEntries(
+    entities.map((one) => [pagePath(one).slice(1), levelsOf(one).read]),
+  ),
 };
 
 const pageFile = (page: string) => `../app/${page && `${page}/`}page.tsx`;
@@ -186,8 +190,6 @@ describe("pages", () => {
 
 /** The level each method of a route needs. */
 const routes: Record<string, Record<string, Level> | "open"> = {
-  "admin/locations": { GET: "admin", POST: "admin" },
-  "admin/vendors": { GET: "admin", POST: "admin" },
   chat: { POST: "agent" },
   documents: { POST: "agent" },
   generate: { POST: "agent" },
@@ -198,6 +200,12 @@ const routes: Record<string, Record<string, Level> | "open"> = {
   requests: { GET: "viewer", POST: "agent" },
   transcribe: { POST: "agent" },
   voice: { POST: "agent" },
+  ...Object.fromEntries(
+    entities.map((one) => {
+      const { read, add } = levelsOf(one);
+      return [pagePath(one).slice(1), { GET: read, POST: add }];
+    }),
+  ),
 };
 
 const routeFile = (route: string) => `../app/api/${route}/route.ts`;
@@ -254,6 +262,17 @@ const form = (fields: Record<string, string> = {}) => {
   return data;
 };
 
+type Case = [name: string, needed: Level, ...args: unknown[]];
+
+/** The one action every entity shares, at the level each one needs. */
+const addsRecord = entities.map((one): Case => [
+  "submitRecord",
+  levelsOf(one).add,
+  one.plural,
+  {},
+  form(),
+]);
+
 /** The level each action needs, and arguments that change nothing when it's let in. */
 const actions: Record<string, [Level, ...unknown[]] | "open"> = {
   signIn: "open",
@@ -268,7 +287,6 @@ const actions: Record<string, [Level, ...unknown[]] | "open"> = {
   askAboutRecording: ["agent", none, {}, form()],
   forgetMemory: ["viewer", none],
   forgetEverything: ["viewer"],
-  submitRecord: ["admin", "vendors", {}, form()],
   submitPerson: ["admin", {}, form()],
   changePerson: [
     "admin",
@@ -293,7 +311,7 @@ describe("Server Actions", () => {
     ) as Record<string, (...args: unknown[]) => Promise<unknown>>;
 
   it("are all here", async () => {
-    expect(Object.keys(actions).sort()).toEqual(
+    expect([...Object.keys(actions), "submitRecord"].sort()).toEqual(
       Object.entries(await all())
         .filter(([, value]) => typeof value === "function")
         .map(([name]) => name)
@@ -301,11 +319,12 @@ describe("Server Actions", () => {
     );
   });
 
-  it.each(
-    Object.entries(actions).flatMap(([name, action]) =>
-      action === "open" ? [] : [[name, ...action] as const],
+  it.each([
+    ...Object.entries(actions).flatMap(([name, action]) =>
+      action === "open" ? [] : [[name, ...action] as Case],
     ),
-  )("%s needs %s", async (name, needed, ...args) => {
+    ...addsRecord,
+  ])("%s needs %s", async (name, needed, ...args) => {
     const action = (await all())[name];
     const refusal = async (level: Level | null) => {
       as(level);

@@ -23,6 +23,8 @@ const page = "/admin/users";
 export type PeopleFormState = {
   error?: string;
   values?: { name: string; email: string; level: string };
+  /** How many people this form has added, so it starts over after each. */
+  added?: number;
 };
 
 /** Runs a change, then shows it, or gives back why the list refuses it. */
@@ -41,7 +43,7 @@ const messages = (error: z.ZodError) =>
   error.issues.map(({ message }) => message).join(" ");
 
 export async function submitPerson(
-  _previous: PeopleFormState,
+  { added = 0 }: PeopleFormState,
   formData: FormData,
 ): Promise<PeopleFormState> {
   await requireUser(page, "admin");
@@ -51,9 +53,11 @@ export async function submitPerson(
     level: String(formData.get("level") ?? ""),
   };
   const parsed = NewPerson.safeParse(values);
-  if (!parsed.success) return { error: messages(parsed.error), values };
-  const state = await apply(() => addPerson(parsed.data));
-  return state.error ? { ...state, values } : state;
+  if (!parsed.success) {
+    return { error: messages(parsed.error), values, added };
+  }
+  const { error } = await apply(() => addPerson(parsed.data));
+  return error ? { error, values, added } : { added: added + 1 };
 }
 
 const Change = z.discriminatedUnion("change", [

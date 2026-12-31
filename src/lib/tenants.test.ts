@@ -163,7 +163,7 @@ describe("two customers on one database", () => {
     vi.stubEnv("ADMIN_EMAILS", "ana.lima@example.com");
     vi.stubEnv(
       "AUTH_ALLOWED_EMAILS",
-      "ana.lima@example.com,bo@example.com,@acme.example",
+      "ana.lima@example.com,bo@example.com,a..b@example.com,@acme.example",
     );
     await openAs(fieldstone);
     const people = await import("./people");

@@ -3,6 +3,8 @@ import "server-only";
 import { mkdir } from "node:fs/promises";
 import path from "node:path";
 
+import { z } from "zod";
+
 import { config } from "./config.ts";
 import { copyContacts } from "./document-contacts.ts";
 import { schema } from "./schema.ts";
@@ -108,6 +110,16 @@ async function copyPeople(run: Run): Promise<void> {
   const { adminEmails, allowedEmails } = config;
   // With an admin, the list never empties again, so this runs once.
   if (adminEmails.length === 0) return;
+  // The settings take addresses that the list, as sign-in, refuses.
+  const isEmail = (email: string) =>
+    z.email().max(254).safeParse(email).success;
+  const people = allowedEmails.filter((email) => !email.startsWith("@"));
+  const refused = [...adminEmails, ...people].filter((one) => !isEmail(one));
+  if (refused.length > 0) {
+    console.error(
+      `Left out of the list of people, as invalid emails: ${refused.length}`,
+    );
+  }
   await run(
     `insert into people (email, name, level)
      select email, initcap(translate(split_part(email, '@', 1), '._-', '   ')),
@@ -115,7 +127,7 @@ async function copyPeople(run: Run): Promise<void> {
      from unnest($1::text[] || $2::text[]) as email
      where not exists (select from people)
      on conflict (tenant, email) do nothing`,
-    [adminEmails, allowedEmails.filter((email) => !email.startsWith("@"))],
+    [adminEmails.filter(isEmail), people.filter(isEmail)],
   );
 }
 
