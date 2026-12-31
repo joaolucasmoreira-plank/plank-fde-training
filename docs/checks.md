@@ -1,6 +1,6 @@
 # The checks
 
-`pnpm check` runs everything a change must pass, on a laptop and in CI. It runs its 10 tasks in parallel, and a task that already passed with the same inputs is restored from a cache instead of run again. [Turborepo](https://turborepo.dev) does both, from the list in [`turbo.json`](../turbo.json).
+`pnpm check` runs what a change must pass before a commit, on a laptop and in CI. The [end-to-end tests](#the-end-to-end-tests) aren't part of it: CI runs them beside it. It runs its 10 tasks in parallel, and a task that already passed with the same inputs is restored from a cache instead of run again. [Turborepo](https://turborepo.dev) does both, from the list in [`turbo.json`](../turbo.json).
 
 | App                | Tasks                                                                        |
 | ------------------ | ---------------------------------------------------------------------------- |
@@ -34,6 +34,20 @@ The laptop slowed down as the runs went on, so compare within a pair. With other
 Each is 1 run. The app's tests took 170 s of the first and 229 s of the second, so a full run in CI isn't clearly faster than before. What CI gains is on a commit it already checked.
 
 The tests take nearly all of a full run, so running the rest beside them saves only the rest.
+
+## The end-to-end tests
+
+`pnpm test:e2e` takes 3 things from their first step to the running app, in [`e2e/flows.e2e.ts`](../e2e/flows.e2e.ts):
+
+- **A new customer:** its 2 files, then its assistant's name on the home page.
+- **A rule:** proposed by a scripted model and approved, then a ticket that gets its team.
+- **An entity:** its description, `pnpm generate`, then a record saved through its API and shown on its page.
+
+They add all 3 to one temporary copy of the repository, build it once and serve it from an empty database in memory, so a broken build fails them together, and so does an error while adding the rule or the entity. They need no key. The build downloads its fonts from Google, as any first build does, so they need the internet. They remove the copy when they end. Stopped with Ctrl+C, they can leave a `workbot-e2e-` folder in the system's temporary folder.
+
+`pnpm check` doesn't run them, so run them before a pull request that changes how a customer, a rule or an entity works. In CI they have a job of their own, `e2e`, on every pull request, on its own machine so neither job slows the other. They took 20 s on the laptop above.
+
+**How they sign in:** they make a session cookie signed with a secret made for that run, and the app checks it as it checks a real one. Nothing in the app is turned on for them. The email code isn't tested. A new version of `@neon/auth` can change the cookie, and then these tests fail.
 
 ## What runs again
 

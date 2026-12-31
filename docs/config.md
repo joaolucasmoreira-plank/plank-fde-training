@@ -51,6 +51,8 @@ A deployment serves one customer, named by `CUSTOMER` as the app is built.
 
    Its name for the assistant is on the home page, at http://localhost:3000, or another port with `PORT=3055` before `pnpm start`, which ignores `CUSTOMER`, since the build carries it.
 
+   Build with the Neon Auth settings when you want to sign in. Without them, pages such as Requests are built as signed out, and always send you to sign in, even if you add the settings later.
+
    A wrong file fails the build. Look for "is wrong" in the output, which says the file and the problem, several times over: `content/customers/<id>.json is wrong. filing.invoice: There is no team "finance".` Warnings about "Dynamic filesystem access" are harmless.
 
 4. Run `pnpm check` and merge. The check builds the customer in `CUSTOMER`, Fieldstone Supply when it's unset, so for a new one it finds only a typo in the rules or the wrong formatting. A wrong setting, team or role shows in step 3. It also replaces your build with that one, so repeat step 3 before you start the app again.
