@@ -176,7 +176,7 @@ describe("pages", () => {
     "/%s shows a viewer nothing that needs a higher level",
     async (page) => {
       const higher =
-        /href="\/(chat|voice|dashboards|admin|requests\/new|requests\/[^"]*\/edit)|>(Investigate|Attach a recording|Delete|Start|Mark)/;
+        /href="\/(chat|voice|dashboards|admin|requests\/new|requests\/[^"]*\/edit)|>(Connections|Investigate|Attach a recording|Delete|Start|Mark)/;
       as("viewer");
       expect((await open(page)).markup).not.toMatch(higher);
       if (["", "requests", "requests/[id]"].includes(page)) {
@@ -334,6 +334,9 @@ const actions: Record<string, [Level, ...unknown[]] | "open"> = {
   ],
   makeKey: ["admin", {}, form()],
   changeService: ["admin", {}, form({ change: "revoke", key: none })],
+  connectGitHub: ["admin", {}, form()],
+  disconnectGitHub: ["admin"],
+  revokeGitHub: ["admin", form({ email: "nobody@example.com" })],
   changeRole: ["admin", form()],
   saveSplit: ["admin", {}, form()],
   addPromptVersion: ["admin", {}, form()],

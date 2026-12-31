@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Suspense } from "react";
 
 import { customer } from "@/lib/customer";
+import { Connections } from "@/components/connections";
 import { MemoryList } from "@/components/memory-list";
 
 export const metadata: Metadata = {
@@ -29,6 +30,11 @@ export default function SettingsPage() {
           <MemoryList />
         </Suspense>
       </section>
+
+      {/* Only admins have this section, so nobody waits for it. */}
+      <Suspense>
+        <Connections />
+      </Suspense>
     </main>
   );
 }

@@ -6,8 +6,11 @@ import {
   LevelForm,
   UnsavedNotice,
 } from "@/components/people-forms";
+import { PendingButton } from "@/components/pending-button";
 import { TableCell, TableRow } from "@/components/ui/table";
 import { requireUser } from "@/lib/auth";
+import { revokeGitHub } from "@/lib/github-token-actions";
+import { connectedTokens } from "@/lib/github-tokens";
 import { listPeople } from "@/lib/people";
 import { changePerson } from "@/lib/people-actions";
 
@@ -15,7 +18,11 @@ import { changePerson } from "@/lib/people-actions";
 export async function People() {
   await requireUser("/admin/users", "admin");
   await connection();
-  const people = await listPeople();
+  const [people, connected] = await Promise.all([
+    listPeople(),
+    connectedTokens(),
+  ]);
+  const last4 = new Map(connected.map((one) => [one.email, one.last4]));
   return (
     <>
       <AddPersonForm />
@@ -23,7 +30,7 @@ export async function People() {
         <AdminSection
           id="people"
           title="Everyone who can sign in"
-          columns={["Name", "Email", "Level"]}
+          columns={["Name", "Email", "Level", "GitHub token"]}
           before={<UnsavedNotice />}
         >
           {people.map(({ email, name, level }) => (
@@ -40,6 +47,26 @@ export async function People() {
                   who={email}
                   level={level}
                 />
+              </TableCell>
+              <TableCell>
+                {last4.has(email) ? (
+                  <form
+                    action={revokeGitHub}
+                    className="flex items-center gap-2"
+                  >
+                    <input type="hidden" name="email" value={email} />
+                    <span className="font-mono">…{last4.get(email)}</span>
+                    <PendingButton
+                      variant="ghost"
+                      busy="Revoking…"
+                      aria-label={`Revoke the GitHub token of ${email}`}
+                    >
+                      Revoke
+                    </PendingButton>
+                  </form>
+                ) : (
+                  <span className="text-muted-foreground">None</span>
+                )}
               </TableCell>
             </TableRow>
           ))}

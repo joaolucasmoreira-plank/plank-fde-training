@@ -4,9 +4,11 @@
 // pipeline's agents and see the cost.
 //
 //   pnpm chat [--provider anthropic|qwen] [--model <id>] [--effort low|medium|high]
-//             [--temperature <0-2>] [--max-tokens <n>]
+//             [--temperature <0-2>] [--max-tokens <n>] [--as <email>]
 //
 // qwen runs on this machine through Ollama: AGENTS.md says how to set it up.
+//
+// --as names the admin whose GitHub token files and comments.
 //
 // The chat script loads .env.local, when it exists, with Node's
 // --env-file-if-exists, and runs with the react-server condition so
@@ -15,6 +17,8 @@
 import { createInterface } from "node:readline";
 import { styleText } from "node:util";
 
+import { reasonOf } from "../src/lib/db.ts";
+import { adminEmails } from "../src/lib/people.ts";
 import { anthropic, qwen } from "../src/lib/providers.ts";
 import { Session } from "../src/lib/session.ts";
 import { ticketTools } from "../src/lib/ticket-tools.ts";
@@ -48,6 +52,16 @@ try {
   console.error(error.message);
   process.exit(1);
 }
+if (flags.as) {
+  const admins = await adminEmails().catch((error: unknown) => {
+    console.error(reasonOf(error));
+    process.exit(1);
+  });
+  if (!admins.includes(flags.as)) {
+    console.error(`--as must be an admin on the list. ${flags.as} isn't one.`);
+    process.exit(1);
+  }
+}
 
 // Who every model call here is charged to.
 const terminal = { person: "terminal" };
@@ -60,7 +74,11 @@ const session = new Session({
   effort: flags.effort,
   temperature: flags.temperature,
   maxTokens: flags.maxTokens,
-  tools: [...readingTools({ reader }), saveNoteTool, ...ticketTools(confirm)],
+  tools: [
+    ...readingTools({ reader }),
+    saveNoteTool,
+    ...ticketTools(confirm, flags.as),
+  ],
   // Whoever runs this has the database's password.
   level: "admin",
 });

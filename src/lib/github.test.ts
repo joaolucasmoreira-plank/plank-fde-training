@@ -48,6 +48,17 @@ it("asks GitHub's server for the issue tools that read, and hides the token when
   expect(String(error)).not.toContain("github_pat_test");
 });
 
+it("connects with the token it's given in place of the app's", async () => {
+  fetch.mockImplementation(
+    async () => new Response("unauthorized", { status: 401 }),
+  );
+
+  await withGitHub(async () => {}, { token: "github_pat_ana" }).catch(() => {});
+
+  const headers = new Headers(fetch.mock.calls[0][1]?.headers);
+  expect(headers.get("authorization")).toBe("Bearer github_pat_ana");
+});
+
 it("asks for only the 4 tools a write uses, when it may write", async () => {
   fetch.mockImplementation(
     async () => new Response("unauthorized", { status: 401 }),

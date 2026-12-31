@@ -42,6 +42,7 @@ const naturalKeys = [
   ["page_copies_pkey", "page_copies", "primary key", "person, url_hash"],
   ["roles_pkey", "roles", "primary key", "email, role"],
   ["people_pkey", "people", "primary key", "email"],
+  ["github_tokens_pkey", "github_tokens", "primary key", "email"],
   ["services_name_key_key", "services", "unique", "name_key"],
 ] as const;
 
@@ -432,8 +433,17 @@ export const schema: readonly string[] = [
     revoked_at timestamptz
   )`,
   `create index if not exists service_keys_hash_idx on service_keys (hash)`,
+  // The GitHub token an admin connected (src/lib/github-tokens.ts), sealed with
+  // a key that is never in the database: `key_id` is that key's fingerprint.
+  `create table if not exists github_tokens (
+    email text primary key,
+    sealed text not null,
+    key_id text not null,
+    last4 text not null,
+    connected_at timestamptz not null default now()
+  )`,
   // Someone who is removed, or stops being an admin, may have copied the keys
-  // they issued, so those end with it. A trigger, since it sees the keys that
+  // they issued, so those end with it, and their GitHub token is deleted. A trigger, since it sees the keys that
   // were being issued as the change waited for its turn.
   `create or replace function revoke_issued_keys() returns trigger
   language plpgsql as $function$
@@ -441,6 +451,7 @@ export const schema: readonly string[] = [
     if tg_op = 'UPDATE' and new.level = 'admin' then return null; end if;
     update service_keys set revoked_at = now()
     where tenant = old.tenant and issued_by = old.email and revoked_at is null;
+    delete from github_tokens where tenant = old.tenant and email = old.email;
     return null;
   end
   $function$`,
@@ -455,13 +466,14 @@ export const schema: readonly string[] = [
     end if;
   end $do$`,
   // What people tell WorkBot about themselves, the pages they had it read, the
-  // roles they hold, the list of people itself and the services' keys stay out of the database MCP
-  // server's reach (mcp/database-role.sql), even though the role's default
+  // roles they hold, the list of people itself, the services' keys and the
+  // GitHub tokens stay out of the database MCP server's reach
+  // (mcp/database-role.sql), even though the role's default
   // privileges let it read every new table.
   `do $$
   begin
     if exists (select from pg_roles where rolname = 'workbot_readonly') then
-      revoke all on memories, memory_resets, page_copies, roles, people, service_keys from workbot_readonly;
+      revoke all on memories, memory_resets, page_copies, roles, people, service_keys, github_tokens from workbot_readonly;
     end if;
   end
   $$`,

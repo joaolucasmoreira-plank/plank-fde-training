@@ -30,18 +30,21 @@ export function signedByGitHub(
 
 /**
  * Runs `fn` on a connection that has only GitHub's issue tools that read, or,
- * with `write`, the 4 that src/lib/ticket-tools.ts writes with. Throws without
- * a token.
+ * with `write`, the 4 that src/lib/ticket-tools.ts writes with. It connects with
+ * `token`, or the app's when none is given, and throws without either.
  */
 export async function withGitHub<T>(
   fn: (connection: Connection) => Promise<T>,
-  { write = false } = {},
+  {
+    write = false,
+    token = config.githubMcpToken,
+  }: { write?: boolean; token?: string } = {},
 ): Promise<T> {
-  if (config.githubMcpToken === undefined) {
+  if (token === undefined) {
     throw new Error("GitHub is off. Set GITHUB_MCP_TOKEN to connect to it.");
   }
   const headers = {
-    Authorization: `Bearer ${config.githubMcpToken}`,
+    Authorization: `Bearer ${token}`,
     ...(write
       ? {
           "X-MCP-Tools": "issue_write,add_issue_comment,list_issues,issue_read",

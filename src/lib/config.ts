@@ -1,5 +1,7 @@
 import "server-only";
 
+import { createSecretKey, type KeyObject } from "node:crypto";
+
 // A relative path with its extension: cli/chat.ts runs this file in Node.
 
 // The only module that reads process.env. Everything else imports `config`.
@@ -139,6 +141,40 @@ function readGitHubMcpToken(): string | undefined {
   return value;
 }
 
+// SECRETS_KEY seals the secrets people save, such as their GitHub tokens
+// (src/lib/secrets.ts), and SECRETS_KEYS_PREVIOUS, comma-separated, holds the
+// earlier keys that still open them. Unset, nobody can save one. Each is 32
+// random bytes in base64, and becomes a KeyObject, which prints without its bytes.
+function readSecretsKeys(name: string, value = ""): KeyObject[] {
+  return value
+    .split(",")
+    .map((part) => part.trim())
+    .filter(Boolean)
+    .map((part) => {
+      const bytes = Buffer.from(part, "base64");
+      if (bytes.length !== 32 || bytes.toString("base64") !== part) {
+        // Never echo the value: it's a secret.
+        throw new Error(
+          `Invalid ${name}. Expected 32 random bytes in base64, as openssl rand -base64 32 prints.`,
+        );
+      }
+      return createSecretKey(bytes);
+    });
+}
+
+function readSecretsKey(): KeyObject | undefined {
+  const [key, another] = readSecretsKeys(
+    "SECRETS_KEY",
+    process.env.SECRETS_KEY,
+  );
+  if (another) {
+    throw new Error(
+      "Invalid SECRETS_KEY. Expected one key. Earlier ones go in SECRETS_KEYS_PREVIOUS.",
+    );
+  }
+  return key;
+}
+
 // GITHUB_WEBHOOK_SECRET signs what GitHub sends to /api/github-webhook. Unset,
 // the route answers 503 and the tickets wait for the hourly pull. A short one
 // could be guessed, and whoever has it can write tickets.
@@ -269,6 +305,11 @@ export const config = {
   cohereApiKey: readCohereApiKey(),
   githubMcpToken: readGitHubMcpToken(),
   githubWebhookSecret: readGitHubWebhookSecret(),
+  secretsKey: readSecretsKey(),
+  previousSecretsKeys: readSecretsKeys(
+    "SECRETS_KEYS_PREVIOUS",
+    process.env.SECRETS_KEYS_PREVIOUS,
+  ),
   inngest: readInngest(),
   // ROUTES as it is: src/lib/settings.ts, which knows the tasks, checks it.
   routes: process.env.ROUTES ?? "",

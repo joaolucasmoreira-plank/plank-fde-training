@@ -30,6 +30,7 @@ import {
 } from "../src/lib/research.ts";
 import { findModel, googleModels } from "../src/lib/models.ts";
 import { modelFor } from "../src/lib/routing.ts";
+import { Email } from "../src/lib/people.ts";
 import type { Reply, ReplyOptions } from "../src/lib/reply.ts";
 import type { TraceEntry } from "../src/lib/reply-hooks.ts";
 import { Session, type Cost } from "../src/lib/session.ts";
@@ -45,9 +46,11 @@ export type Flags = {
   effort?: Effort;
   temperature?: number;
   maxTokens?: number;
+  /** The admin whose GitHub token files and comments. */
+  as?: string;
 };
 
-export const usage = `Usage: pnpm chat [--provider <name>] [--model <id>] [--effort low|medium|high] [--temperature <0-2>] [--max-tokens <n>]`;
+export const usage = `Usage: pnpm chat [--provider <name>] [--model <id>] [--effort low|medium|high] [--temperature <0-2>] [--max-tokens <n>] [--as <email>]`;
 
 /** A flag value the chat can't start with. Its message says what's allowed. */
 export class FlagError extends Error {}
@@ -66,6 +69,7 @@ export function parseFlags(args: string[], providers: Providers): Flags {
         effort: { type: "string" },
         temperature: { type: "string" },
         "max-tokens": { type: "string" },
+        as: { type: "string" },
       },
     }));
   } catch (error) {
@@ -128,12 +132,18 @@ export function parseFlags(args: string[], providers: Providers): Flags {
     }
   }
 
+  const as = values.as === undefined ? undefined : Email.safeParse(values.as);
+  if (as && !as.success) {
+    throw new FlagError(`--as must be an email. Got "${values.as}".`);
+  }
+
   return {
     provider,
     model: values.model,
     effort: values.effort as Effort | undefined,
     temperature,
     maxTokens,
+    as: as?.data,
   };
 }
 

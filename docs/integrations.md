@@ -191,23 +191,38 @@ It needs a deployment GitHub can reach, so production, not a preview or a laptop
 
 ## Who a ticket is filed as
 
-Every ticket and comment is written as **the token's account, not the person who asked**. GitHub's own history can't tell two people apart. GitHub also [doesn't recommend personal tokens for production automation](https://github.com/github/github-mcp-server/blob/main/docs/policies-and-governance.md), so this suits the training project, not a real customer.
+GitHub shows the account of the token that wrote. An admin can connect their own, so the tickets and comments they have WorkBot write are filed **as them**. Without one, they're filed as **the app's token's account**, and GitHub can't tell who asked. The hourly pull and the nightly check always use the app's.
 
-To file as each person, we would:
+**To connect one:**
 
-1. register an OAuth app or a GitHub App;
-2. give the MCP client an `OAuthClientProvider` in place of the token, which runs the sign-in;
-3. keep and refresh a token for each person;
-4. ask each person for a GitHub account with access to the repository.
+1. On GitHub, [make a fine-grained token](https://github.com/settings/personal-access-tokens/new) for only the ticketing repository, with the Issues permission set to Read and write. The GitHub account must have access to that repository. Someone who is only an outside collaborator of an organization can't make one that reaches it: [GitHub gives them classic tokens](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens), which WorkBot refuses, since they can't be limited to one repository.
+2. Paste it at `/settings`, under Connections, or run `pnpm users connect <email>`, which asks for it. WorkBot reads the repository's tickets with it, and saves it only if that works. It can't check that the token may write without writing, so one that only reads fails at its first ticket.
+
+**Where it's used:** today only in `pnpm chat --as <email>`, from the database that chat reads. A token connected on production isn't in a laptop's database.
+
+**When it stops working,** because it expired, was ended on GitHub or can't be opened, the write fails and says to connect it again. WorkBot never uses the app's token in its place. With no token connected, it does use the app's, and without either it sends nothing and says so.
+
+**To end it:** Disconnect at `/settings`, Revoke at `/admin/users`, or `pnpm users disconnect <email>`. Removing someone, or lowering their level from admin, deletes it too. This deletes WorkBot's copy: end the token itself on GitHub.
+
+GitHub [doesn't recommend personal tokens for production automation](https://github.com/github/github-mcp-server/blob/main/docs/policies-and-governance.md), so for a real customer we would register a GitHub App and have each person sign in through it.
+
+### The key that seals the tokens
+
+`SECRETS_KEY` encrypts each token before it's saved, with AES-256-GCM, bound to its customer and person, so a changed or copied row doesn't open. The key is only in the environment, never in the database. Without it nobody can connect a token, and the rest works as before.
+
+- **To make one:** `openssl rand -base64 32`. Add it to `.env.local`, and on Vercel for Production and Preview, each with a key of its own, so a preview, whose database starts as a copy of production's, can't open production's tokens. Deploy again.
+- **To change it:** put the old key in `SECRETS_KEYS_PREVIOUS` and the new one in `SECRETS_KEY`, everywhere that uses the database, and deploy. The old one still opens the saved tokens. Then run `pnpm users reseal` with both keys and that database's `DATABASE_URL`, once for each `CUSTOMER` in it. When it says every token moved, remove `SECRETS_KEYS_PREVIOUS`.
+- **If it's lost:** the saved tokens can't be opened. Set a new one, and each admin connects theirs again.
+- **What it doesn't stop:** someone with both the key and the database can open every token, and so can whoever runs the app or the terminal with them.
 
 ## Where the settings go
 
 - **The repository's name** varies by customer, so it is `ticketRepository` in [`content/customers/fieldstone-supply.json`](../content/customers/fieldstone-supply.json). A customer without one has no ticketing system.
-- **The token** is a secret, and that file reaches the browser. So the token goes in the environment, read by [`src/lib/config.ts`](../src/lib/config.ts).
+- **The app's token** is a secret, and that file reaches the browser. So the token goes in the environment, read by [`src/lib/config.ts`](../src/lib/config.ts).
 
 ## Turning it off, or removing it
 
-- **Off:** unset `GITHUB_MCP_TOKEN` and `GITHUB_WEBHOOK_SECRET`, deploy again, and delete the webhook on GitHub. `/admin/tickets` still lists the requests, and says that no ticketing system is connected. `sync-tickets` still maps the requests and contacts, and applies the rules, every hour, and `reconcile-tickets` does nothing. A terminal without the token keeps `find_ticket` and `find_contact`, which don't need GitHub, and can't file or comment. The rows already copied stay in the database, and `find_ticket` still finds them, saying that they may be out of date. With the token back, the sync continues from the last change.
+- **Off:** unset `GITHUB_MCP_TOKEN` and `GITHUB_WEBHOOK_SECRET`, deploy again, and delete the webhook on GitHub. `/admin/tickets` still lists the requests, and says that no ticketing system is connected. `sync-tickets` still maps the requests and contacts, and applies the rules, every hour, and `reconcile-tickets` does nothing. A terminal without the token keeps `find_ticket` and `find_contact`, which don't need GitHub, and files and comments only with a token [its person connected](#who-a-ticket-is-filed-as). The rows already copied stay in the database, and `find_ticket` still finds them, saying that they may be out of date. With the token back, the sync continues from the last change.
 - **Only the webhook off:** delete it in the repository's settings on GitHub, or unset `GITHUB_WEBHOOK_SECRET` and deploy again, and the route answers 503. The hourly pull and the nightly check go on.
 - **Rolled back to a version from before Day 28:** first approve or reject the documents waiting in the inbox, since that version fails to file one read by this one. `/admin/tickets` is empty until the next sync.
 - **Removed:** revert the code and the schema. The schema never drops a table, so `shared_tickets`, `contacts`, `syncs`, `ticket_log` and `filings` stay in production until someone drops them by hand, and so does the trigger on `requests`. Without `filings`, WorkBot forgets which keys it used. The tickets themselves stay in GitHub.
@@ -216,7 +231,7 @@ To file as each person, we would:
 
 - **A CRM through Composio:** the customer has named none, and we've no Composio account.
 - **Reminders in a calendar:** we opened no calendar account.
-- **Each person signing in as themselves:** it needs an app registered with GitHub, a token kept for each person, and a GitHub account for each. [Who a ticket is filed as](#who-a-ticket-is-filed-as) has the steps.
+- **Each person signing in to GitHub from WorkBot:** it needs an app registered with GitHub. For now [an admin pastes a token](#who-a-ticket-is-filed-as).
 
 ## What the docs didn't settle
 

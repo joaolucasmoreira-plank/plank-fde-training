@@ -2,6 +2,7 @@ import "server-only";
 
 import { z } from "zod";
 
+import { config } from "./config.ts";
 import { findContacts } from "./contacts.ts";
 import {
   type Filing,
@@ -10,8 +11,12 @@ import {
   type Write,
   writeOnce,
 } from "./filings.ts";
+import { reconnect, refusesToken, tokenOf } from "./github-tokens.ts";
 import { withGitHub } from "./github.ts";
+import { customer } from "./customer.ts";
+import { reasonOf } from "./db.ts";
 import type { Connection } from "./mcp.ts";
+import { personOf } from "./people.ts";
 import {
   findTickets,
   issuePages,
@@ -139,11 +144,24 @@ export const findTicket = tool({
   },
 });
 
-/** The 2 tools that write to the ticketing system, or none without one connected. */
-export function ticketTools(confirm: Confirm): Tool[] {
-  const source = ticketSource();
+/**
+ * The 2 tools that write to the ticketing system, or none for a customer
+ * without one. They write with the GitHub token `person` connected, by email,
+ * or with the app's when they connected none or nobody is named.
+ */
+export function ticketTools(confirm: Confirm, person?: string): Tool[] {
+  const source = customer.ticketRepository;
   if (!source) return [];
   const [owner, repo] = source.split("/");
+
+  /** The token to write with now, and whether it's the person's own. */
+  async function currentToken() {
+    if (person && (await personOf(person))?.level !== "admin") {
+      throw new Error(`Nothing was sent: ${person} is no longer an admin.`);
+    }
+    const own = person && (await tokenOf(person));
+    return { own, token: own || config.githubMcpToken };
+  }
 
   /** Runs one write, from the preview to what the model is told. */
   async function run(
@@ -167,8 +185,16 @@ export function ticketTools(confirm: Confirm): Tool[] {
 
     const earlier = await filingOf(write);
     if (earlier) return before(earlier);
+    const { own, token } = await currentToken();
+    if (!token) {
+      return "Nothing was sent: there is no GitHub token to write with. An admin can connect theirs at /settings, or with pnpm users connect <email>, then start the chat with pnpm chat --as <email>.";
+    }
     if (!(await confirm(preview))) {
       return `The person didn't say yes, so nothing was sent, and the key ${write.key} is still free. Don't try again unless they ask.`;
+    }
+    // They may have taken a while to answer.
+    if ((await currentToken()).token !== token) {
+      return `Nothing was sent: the GitHub token to write with changed meanwhile. The key ${write.key} is still free, so try again.`;
     }
     const { filing, isNew } = await withGitHub(
       async ({ call }) => {
@@ -178,8 +204,15 @@ export function ticketTools(confirm: Confirm): Tool[] {
           send: () => steps.send(call),
         });
       },
-      { write: true },
-    );
+      { write: true, token },
+    ).catch((error: unknown) => {
+      if (!person || !own || !refusesToken(error)) throw error;
+      // Never the app's token instead: the ticket would be filed as another.
+      throw new Error(
+        `${reasonOf(error)}\nThis used the GitHub token ${person} connected. If it expired, or can no longer write to ${source}, make a new one. ${reconnect(person)}`,
+        { cause: error },
+      );
+    });
     if (!isNew) return before(filing);
     return `Done: ${did} ticket #${filing.ticket}, ${filing.link}`;
   }

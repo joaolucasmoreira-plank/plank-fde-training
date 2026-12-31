@@ -27,6 +27,7 @@ const tables = [
   "documents",
   "filings",
   "inbox",
+  "github_tokens",
   "memories",
   "memory_resets",
   "notes",
@@ -280,6 +281,7 @@ describe("the database MCP server", () => {
         (await database.query<Record<string, unknown>>(text, params as never[]))
           .rows;
     const readable = [
+      "It can read public.github_tokens.",
       "It can read public.memories.",
       "It can read public.memory_resets.",
       "It can read public.page_copies.",
@@ -297,6 +299,7 @@ describe("the database MCP server", () => {
         create table roles (email text, role text);
         create table people (email text, level text);
         create table service_keys (hash text);
+        create table github_tokens (sealed text);
         create table notes (id serial primary key);
         create role reader;
         grant usage on schema public to reader;
@@ -317,7 +320,7 @@ describe("the database MCP server", () => {
     it("names a table the role can select", async () => {
       await db.exec("grant select on memories to reader; set role reader");
 
-      expect(await privateAccess(as(db))).toEqual([readable[0]]);
+      expect(await privateAccess(as(db))).toEqual([readable[1]]);
     });
 
     it("counts a grant on only some columns", async () => {
@@ -325,37 +328,43 @@ describe("the database MCP server", () => {
         "grant select (fact) on memories to reader; set role reader",
       );
 
-      expect(await privateAccess(as(db))).toEqual([readable[0]]);
+      expect(await privateAccess(as(db))).toEqual([readable[1]]);
     });
 
     it("counts a grant to public", async () => {
       await db.exec("grant select on memory_resets to public; set role reader");
 
-      expect(await privateAccess(as(db))).toEqual([readable[1]]);
+      expect(await privateAccess(as(db))).toEqual([readable[2]]);
     });
 
     it("names the web pages people had WorkBot read", async () => {
       await db.exec("grant select on page_copies to reader; set role reader");
 
-      expect(await privateAccess(as(db))).toEqual([readable[2]]);
+      expect(await privateAccess(as(db))).toEqual([readable[3]]);
     });
 
     it("names who holds each role", async () => {
       await db.exec("grant select on roles to reader; set role reader");
 
-      expect(await privateAccess(as(db))).toEqual([readable[4]]);
+      expect(await privateAccess(as(db))).toEqual([readable[5]]);
     });
 
     it("names who may sign in", async () => {
       await db.exec("grant select on people to reader; set role reader");
 
-      expect(await privateAccess(as(db))).toEqual([readable[3]]);
+      expect(await privateAccess(as(db))).toEqual([readable[4]]);
     });
 
     it("names the services' keys", async () => {
       await db.exec("grant select on service_keys to reader; set role reader");
 
-      expect(await privateAccess(as(db))).toEqual([readable[5]]);
+      expect(await privateAccess(as(db))).toEqual([readable[6]]);
+    });
+
+    it("names people's GitHub tokens", async () => {
+      await db.exec("grant select on github_tokens to reader; set role reader");
+
+      expect(await privateAccess(as(db))).toEqual([readable[0]]);
     });
 
     it("counts pg_read_all_data", async () => {
@@ -372,12 +381,12 @@ describe("the database MCP server", () => {
         set role reader;
       `);
 
-      expect(await privateAccess(as(db))).toEqual([readable[0]]);
+      expect(await privateAccess(as(db))).toEqual([readable[1]]);
     });
 
     it("accepts a database without the tables", async () => {
       await db.exec(
-        "drop table memories, memory_resets, page_copies, roles, people, service_keys",
+        "drop table memories, memory_resets, page_copies, roles, people, service_keys, github_tokens",
       );
       await db.exec("set role reader");
 
