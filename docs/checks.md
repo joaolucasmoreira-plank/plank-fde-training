@@ -24,11 +24,14 @@ Measured on 2026-12-30, on a laptop with 10 cores, in 2 pairs of runs, one right
 
 The laptop slowed down as the runs went on, so compare within a pair. With other heavy work running beside it, the gain disappears: 2 more pairs took 105 s against 110 s, and 111 s against 103 s.
 
-| In CI, on GitHub's machines       | The `pnpm check` step                |
-| --------------------------------- | ------------------------------------ |
-| Before: the last 5 runs on `main` | 161, 201, 212, 244 and 252 s         |
-| Now, with an empty cache          | 171 s, in 1 run                      |
-| Now, the same commit again        | Under 1 s, and 2 s to load the cache |
+| In CI, on GitHub's machines              | The `pnpm check` step                |
+| ---------------------------------------- | ------------------------------------ |
+| Before: the last 5 runs on `main`        | 161, 201, 212, 244 and 252 s         |
+| Now, with an empty cache                 | 171 s                                |
+| Now, with only the site's tasks restored | 230 s                                |
+| Now, the same commit again               | Under 1 s, and 2 s to load the cache |
+
+Each is 1 run. The app's tests took 170 s of the first and 229 s of the second, so a full run in CI isn't clearly faster than before. What CI gains is on a commit it already checked.
 
 The tests take nearly all of a full run, so running the rest beside them saves only the rest.
 
