@@ -31,6 +31,7 @@ on:
       - src/lib/eval.ts
       - src/lib/eval-suite.ts
       - src/lib/eval-documents.ts
+      - src/lib/eval-security.ts
       - src/lib/intake.ts
       - src/lib/extract.ts
       - src/lib/document-model.ts
@@ -51,6 +52,7 @@ on:
       - src/lib/front-matter.ts
       - src/lib/embeddings.ts
       - src/lib/web.ts
+      - src/lib/page-cache.ts
       - src/lib/tracing.ts
       - src/lib/scoreboard.ts
       - src/lib/requests/options.ts
@@ -131,7 +133,7 @@ jobs:
           persist-credentials: false
 
       # Adds the earlier nights to this checkout's scoreboard, so the eval
-      # compares with the last one. Stops here when this commit has all 3 tasks.
+      # compares with the last one. Stops here when this commit has all 4 tasks.
       - name: Read the earlier nights
         id: earlier
         run: |
@@ -147,8 +149,8 @@ jobs:
             *) exit 1 ;;
           esac
           tasks=$(jq -s '[.[] | select(.commit as $commit | env.GITHUB_SHA | startswith($commit)) | .task] | unique | length' "$nights")
-          if [ "$tasks" -eq 3 ]; then
-            echo "The 3 tasks are already recorded for $GITHUB_SHA."
+          if [ "$tasks" -eq 4 ]; then
+            echo "The 4 tasks are already recorded for $GITHUB_SHA."
             exit 0
           fi
           cat "$nights" >> content/eval/scoreboard.jsonl

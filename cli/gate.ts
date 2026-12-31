@@ -96,7 +96,11 @@ export function report(results: Result[], recorded: Run[]): string {
     ...warned.flatMap((line) => [`Warning: ${line}`, ""]),
     ...(failed.length === 0
       ? ["**PASS**"]
-      : ["**FAIL**", "", ...failed.map((line) => `- ${line}`)]),
+      : [
+          "**FAIL**",
+          "", // As code, since a reason can quote a model: no link or @name works.
+          ...failed.map((line) => `- \`${line.replaceAll("`", "'")}\``),
+        ]),
     "",
   ].join("\n");
 }

@@ -8,7 +8,7 @@ import { APICallError, RetryError, wrapLanguageModel } from "ai";
 import type { Case } from "../src/lib/eval-suite.ts";
 import { stats } from "../src/lib/eval.ts";
 import { providerNames, type ProviderName } from "../src/lib/routing.ts";
-import { evalTasks, type EvalTask } from "../src/lib/scoreboard.ts";
+import { answerTasks, type AnswerTask } from "../src/lib/scoreboard.ts";
 import { allRoutes, type Route } from "../src/lib/settings.ts";
 import { spend, withTrace } from "../src/lib/tracing.ts";
 
@@ -16,7 +16,7 @@ import { spend, withTrace } from "../src/lib/tracing.ts";
 export const person = "routes";
 
 /** The names each task's calls are traced under. */
-export const traceNames: Record<EvalTask, string[]> = {
+export const traceNames: Record<AnswerTask, string[]> = {
   chat: ["eval"],
   extract: ["classify", "extract"],
   triage: ["intake"],
@@ -24,10 +24,10 @@ export const traceNames: Record<EvalTask, string[]> = {
 
 const maxRuns = 10;
 
-const usage = `Usage: pnpm routes [--task ${evalTasks.join("|")}] [--provider ${providerNames.join("|")}] [--runs 1-${maxRuns}]`;
+const usage = `Usage: pnpm routes [--task ${answerTasks.join("|")}] [--provider ${providerNames.join("|")}] [--runs 1-${maxRuns}]`;
 
 export type RoutesArgs = {
-  tasks: EvalTask[];
+  tasks: AnswerTask[];
   routes: Route[];
   runs: number;
 };
@@ -67,7 +67,7 @@ export function parseRoutesArgs(argv: string[]): RoutesArgs {
     }
     const providers = pick("provider", values.provider, providerNames);
     return {
-      tasks: pick("task", values.task, evalTasks),
+      tasks: pick("task", values.task, answerTasks),
       routes: allRoutes.filter((route) =>
         providers.includes(providerOf(route)),
       ),
@@ -139,7 +139,7 @@ export function metered(model: Model, gapMs = 0) {
   return { model: wrapped, ready, calls: () => calls };
 }
 
-export type Row = { task: EvalTask; route: Route } & (
+export type Row = { task: AnswerTask; route: Route } & (
   | { reason: Reason }
   | {
       mean: number;
@@ -151,7 +151,7 @@ export type Row = { task: EvalTask; route: Route } & (
 );
 
 export type MeasureOptions = {
-  task: EvalTask;
+  task: AnswerTask;
   route: Route;
   meter: ReturnType<typeof metered>;
   /** Every case to score, each run's copy included. */

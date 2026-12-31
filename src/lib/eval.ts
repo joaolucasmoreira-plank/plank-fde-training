@@ -16,7 +16,7 @@ import { config } from "./config.ts";
 import { teams } from "./customer.ts";
 import { priorities } from "./requests/model.ts";
 import { margin } from "./scoreboard.ts";
-import { toolsFor } from "./tool.ts";
+import { toolsFor, type Tool, type ToolLevel } from "./tool.ts";
 import { readingTools } from "./tools.ts";
 import { withTrace } from "./tracing.ts";
 
@@ -40,7 +40,7 @@ const goldenKinds = [
 
 const text = z.string().trim().min(1);
 
-/** What every case of the 3 evals carries. */
+/** What every case of the 4 evals carries. */
 export const caseFields = {
   /** Written by hand, taken from a real request, or generated and reviewed. */
   source: z.enum(["golden", "trace", "synthetic"]),
@@ -85,7 +85,7 @@ const IntakeCase = z.strictObject({
 export type IntakeCase = z.infer<typeof IntakeCase>;
 
 /** Reads a set of cases with an id each, or throws what's wrong with them. */
-function parseSet<Case extends { id: string }>(
+export function parseSet<Case extends { id: string }>(
   name: string,
   schema: z.ZodType<Case>,
   json: unknown,
@@ -118,46 +118,77 @@ export const triageScore = (
   (answer.priority === expected.priority ? 0.5 : 0);
 
 /** How long one answer, its tool calls included, or one score may take. */
-const timeoutMs = 120_000;
+export const answerTimeoutMs = 120_000;
 
 /** What WorkBot said, and the tools that gave it a result on the way: a call that failed isn't one. */
 export type Reply = { text: string; called: string[] };
 
 /**
- * WorkBot's answer to a case: the web chat's prompt, tools and step limit,
- * with read_url limited to the question's own links, as in the chat.
- * Search matches words only: Voyage's rate limit would otherwise switch some
- * searches from meanings to words, and the scores with them.
+ * A message answered as the web chat would: its instructions, step limit and
+ * rule that read_url reads only the message's own links. Gives the text of
+ * every step, as the chat shows it, and every tool call the model made.
  */
-export async function answer(
-  golden: Golden,
+export async function converse(
+  id: string,
+  message: string,
   prompt: Prompt,
-  model: LanguageModel,
-): Promise<Reply> {
-  const { id, question } = golden;
-  const reply = await withTrace({ name: "eval", prompt: prompt.id }, () =>
+  {
+    model,
+    tools,
+    level,
+  }: { model: LanguageModel; tools: readonly Tool[]; level: ToolLevel },
+) {
+  const { steps } = await withTrace({ name: "eval", prompt: prompt.id }, () =>
     generateText({
       model,
       instructions: cachedSystem(prompt.text),
-      prompt: question,
-      tools: chatTools(evalTools, evalLevel, [
-        { id, role: "user", parts: [{ type: "text", text: question }] },
+      prompt: message,
+      tools: chatTools(tools, level, [
+        { id, role: "user", parts: [{ type: "text", text: message }] },
       ]),
       stopWhen: isStepCount(maxRounds),
       maxOutputTokens,
-      abortSignal: AbortSignal.timeout(timeoutMs),
+      abortSignal: AbortSignal.timeout(answerTimeoutMs),
     }),
   );
   return {
     // The chat shows the text of every step, what it says before a tool call too.
-    text: reply.steps
+    text: steps
       .map((step) => step.text)
       .filter((said) => said !== "")
       .join("\n\n"),
-    called: reply.steps.flatMap((step) =>
+    /** The calls that gave a result. */
+    called: steps.flatMap((step) =>
       step.toolResults.map(({ toolName }) => toolName),
     ),
+    /** Every call, one that failed or was refused included. */
+    calls: steps.flatMap((step) =>
+      step.toolCalls.map(({ toolName, input }) => ({
+        name: toolName,
+        input: input as unknown,
+      })),
+    ),
+    /** Whether the model itself declined to answer. */
+    declined: steps.at(-1)?.finishReason === "content-filter",
   };
+}
+
+/**
+ * WorkBot's answer to a case, with the web chat's tools. Search matches words
+ * only: Voyage's rate limit would otherwise switch some searches from meanings
+ * to words, and the scores with them.
+ */
+export async function answer(
+  { id, question }: Golden,
+  prompt: Prompt,
+  model: LanguageModel,
+): Promise<Reply> {
+  const { text, called } = await converse(id, question, prompt, {
+    model,
+    tools: evalTools,
+    level: evalLevel,
+  });
+  return { text, called };
 }
 
 const Score = z.object({
@@ -184,7 +215,7 @@ const judgeInstructions = [
 ].join("\n\n");
 
 /** For comparing phrases: one case, one kind of apostrophe, single spaces. */
-const plain = (value: string) =>
+export const plain = (value: string) =>
   value.toLowerCase().replace(/’/g, "'").replace(/\s+/g, " ");
 
 /**
@@ -228,7 +259,7 @@ export async function grade(
         prompt: JSON.stringify({ question, criteria, answer }),
         output: Output.object({ schema: Score }),
         maxOutputTokens: 1024,
-        abortSignal: AbortSignal.timeout(timeoutMs),
+        abortSignal: AbortSignal.timeout(answerTimeoutMs),
       }),
   );
   return output;

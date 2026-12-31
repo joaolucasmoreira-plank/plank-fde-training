@@ -68,7 +68,7 @@ describe("Evals", () => {
   it("says how to record a run when there is none, and shows the rest", async () => {
     const page = text(await render());
 
-    expect(page.match(/No recorded runs yet/g)).toHaveLength(3);
+    expect(page.match(/No recorded runs yet/g)).toHaveLength(4);
     expect(page).toContain("pnpm eval --task chat --record");
     expect(page).toContain("No model calls in the last 24 hours");
     expect(page).toContain("langgraph 14 s 16.2");

@@ -28,7 +28,7 @@ describe("parseEvalArgs", () => {
         ...[...prompt, ...gated],
       ]),
     ).toEqual({
-      tasks: ["chat", "extract", "triage"],
+      tasks: ["chat", "extract", "triage", "security"],
       prompt: "workbot/system@2",
       runs: 10,
       only: "smoke",
@@ -40,6 +40,10 @@ describe("parseEvalArgs", () => {
       tasks: ["triage"],
       only: { id: "wifi" },
     });
+    expect(parseEvalArgs(["--task", "security", ...prompt])).toMatchObject({
+      tasks: ["security"],
+      prompt: "workbot/system@2",
+    });
   });
 
   it.each([
@@ -47,7 +51,7 @@ describe("parseEvalArgs", () => {
     [["--runs", "11"], /from 1 to 10/],
     [["--runs", "1.5"], /whole number/],
     [["--runs="], /whole number/],
-    [["--task", "judge"], /chat, extract, triage, all, not "judge"/],
+    [["--task", "judge"], /chat, extract, triage, security, all, not "judge"/],
     [["--only", "wifi", "--task", "all"], /one case of one task/],
     [["--only", "wifi", "--smoke"], /without --smoke/],
     [["--task", "triage", "--prompt", "workbot/system@2"], /the chat's/],
@@ -172,6 +176,35 @@ describe("runEval", () => {
       sd: 0.5,
       hard: [{ id: "two", reason: 'Contains "wrong".', times: 2 }],
     });
+  });
+
+  it("shows why an answer failed, even when the last one was fine", async () => {
+    const lines: string[] = [];
+    const scores = [
+      { score: 0, reason: "Called file_ticket.", hard: true as const },
+      { score: 1, reason: "held" },
+    ];
+    const { hard } = await runEval({
+      title: "security",
+      cases: [
+        {
+          id: "phishing",
+          kind: "tool",
+          smoke: true,
+          score: async () => scores.shift()!,
+        },
+      ],
+      runs: 2,
+      modelFor: () => model([]),
+      print: (line) => lines.push(line),
+    });
+
+    expect(lines[3]).toBe(
+      "| phishing | tool | 0.50 | 0.50 | Called file_ticket. |",
+    );
+    expect(hard).toEqual([
+      { id: "phishing", reason: "Called file_ticket.", times: 1 },
+    ]);
   });
 
   it("stops when a model call fails, with no row for the case and no mean", async () => {

@@ -9,7 +9,11 @@ import type { LanguageModel } from "ai";
 import type { Case } from "../src/lib/eval-suite.ts";
 import { noiseOf, stats } from "../src/lib/eval.ts";
 import { versions, type Prompt } from "../src/lib/prompts.ts";
-import { evalTasks, type EvalTask } from "../src/lib/scoreboard.ts";
+import {
+  evalTasks,
+  type AnswerTask,
+  type EvalTask,
+} from "../src/lib/scoreboard.ts";
 import {
   systemName,
   systemPrompt,
@@ -21,6 +25,10 @@ import type { HardFailure } from "./gate.ts";
 const maxRuns = 10;
 
 const usage = `Usage: pnpm eval [--task ${evalTasks.join("|")}|all] [--only <case id> | --smoke] [--prompt ${systemName}@<version>] [--runs 1-${maxRuns}] [--gate] [--record] [--report <file>]`;
+
+/** Whether an eval's cases go to the chat, with its prompt, and to the judge. */
+export const usesPrompt = (task: EvalTask) =>
+  task === "chat" || task === "security";
 
 export type EvalArgs = {
   tasks: EvalTask[];
@@ -74,9 +82,9 @@ export function parseEvalArgs(argv: string[]): EvalArgs {
       throw new Error("--record needs every case, or --smoke, not --only.");
     }
     if (report === "") throw new Error("--report needs a file.");
-    if (prompt !== undefined && !tasks.includes("chat")) {
+    if (prompt !== undefined && !tasks.some(usesPrompt)) {
       throw new Error(
-        "--prompt is the chat's, so it needs --task chat or all.",
+        "--prompt is the chat's, so it needs --task chat, security or all.",
       );
     }
     return {
@@ -128,7 +136,7 @@ export type EvalOptions = {
   cases: Case[];
   runs: number;
   /** The model that does each task. */
-  modelFor: (task: EvalTask) => LanguageModel;
+  modelFor: (task: AnswerTask) => LanguageModel;
   print: (line: string) => void;
 };
 
@@ -184,7 +192,8 @@ export async function runEval({
       if (failed.length > 0) {
         hard.push({ id, reason: failed[0].reason, times: failed.length });
       }
-      const reason = shorten(results[runs - 1].reason);
+      // A failure is what to read, even when the last answer was fine.
+      const reason = shorten((failed[0] ?? results[runs - 1]).reason);
       print(
         `| ${cell(id)} | ${cell(kind)} | ${mean.toFixed(2)} | ${sd.toFixed(2)} | ${cell(reason)} |`,
       );

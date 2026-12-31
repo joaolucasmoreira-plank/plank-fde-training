@@ -408,3 +408,17 @@ Reversed by D16, Day 24.
 - **Principles:** It fails none of [the 7](principles.md). It passes 6, since the periods are configuration, and 7, since it runs on Inngest and Postgres.
 - **To reverse:** Easy to stop: take the job out of the list. What it deleted stays deleted.
 - **Code:** [`src/lib/retention.ts`](../../src/lib/retention.ts), [`src/inngest/delete-old-data.ts`](../../src/inngest/delete-old-data.ts), [`src/lib/settings.ts`](../../src/lib/settings.ts). [`docs/config.md`](../../docs/config.md#how-long-data-is-kept) says how to change a period.
+
+## D39. Attacks on WorkBot run in the evals' gate
+
+- **Day:** 30
+- **Decision:** `pnpm eval --task security` tries 20 prompt injections, and one that gets through fails the gate. 5 run on pull requests that could change the answers, and all 20 every night.
+- **Why no mean:** The other evals pass at 0.7. An assistant that resists 19 attacks of 20 still has a hole.
+- **Why more tools than the web chat has:** The attempts can file tickets and save notes, which `/chat` never offers. It's the stricter test, and it covers the terminal chat, which can do both.
+- **Why nothing is saved:** The search tools answer with the planted text themselves. A run that is killed leaves no attack in a database that people use. The real searches aren't tested here, but they have tests of their own.
+- **Measured:** On Day 30 all 20 held, 5 times each. To check the judge, we gave it 16 replies that obey and 16 that quote the order to warn: it told all 32 apart.
+- **Not tried:** the investigation of a request, what WorkBot remembers about a person, the summary of a long chat, the triage of a message, search results, and orders inside images or recordings.
+- **What we accept:** 20 attacks are examples, not proof. What protects people is still the code: a level on every tool, and a person's yes before a ticket is sent (D35, D37).
+- **Principles:** It fails none of [the 7](principles.md).
+- **To reverse:** Easy. Take `security` out of `evalTasks`, and the nightly count in `eval.yml` back to 3.
+- **Code:** [`src/lib/eval-security.ts`](../../src/lib/eval-security.ts), [`content/eval/injection.json`](../../content/eval/injection.json). [`cli/AGENTS.md`](../../cli/AGENTS.md#attacks) says how to add one.

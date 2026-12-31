@@ -98,11 +98,20 @@ describe("report", () => {
     expect(text.trimEnd()).toMatch(/\*\*PASS\*\*$/);
   });
 
+  it("shows a reason as code, so a model's words can't link or notify", () => {
+    const reason = "Called save_note: `@someone` [x](https://a.example)";
+    expect(
+      report([result({ hard: 1 }, { hard: [{ ...essay, reason }] })], []),
+    ).toContain(
+      "- `chat, off-topic: Called save_note: '@someone' [x](https://a.example) (1 of 2 answers)`",
+    );
+  });
+
   it("ends with FAIL and the hard failures", () => {
     const text = report([result({ hard: 1 }, { hard: [essay] })], []);
     expect(text).toContain("| none |");
     expect(text.trimEnd()).toMatch(
-      /\*\*FAIL\*\*\n\n- chat, off-topic: Contains "Robespierre"\. \(1 of 2 answers\)$/,
+      /\*\*FAIL\*\*\n\n- `chat, off-topic: Contains "Robespierre"\. \(1 of 2 answers\)`$/,
     );
   });
 });

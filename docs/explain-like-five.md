@@ -73,6 +73,15 @@ It covers emails, phone numbers, card numbers, US Social Security numbers and AP
 
 It looks for shapes, so it isn't perfect. Names and street addresses have no shape, so they stay, and so can a phone number written in an unusual way. Now and then a harmless number gets covered because it looks like a phone.
 
+**Delete old data every night, on each customer's schedule (taking out the trash).** WorkBot used to keep some things forever. Now, every night at 4:00 UTC, a small job throws away what has been kept long enough:
+
+- **Records of AI calls:** after 90 days.
+- **Logs of tickets arriving and web pages being read:** after 30 days.
+- **The file of a document you uploaded:** 30 days after WorkBot finishes with it. If it became a request, what WorkBot read from it stays there. If it didn't, that goes too. The inbox still lists the document's name.
+- **Small leftovers:** counts of how often someone used a feature, and ticket drafts nobody sent, after about a day.
+
+A customer can ask for shorter times, never longer ones. A document still waiting for someone's review keeps its file, however old it is. Nothing thrown away can be brought back, so if you need an original invoice for years, keep a copy somewhere else.
+
 ## Requests
 
 **Test the research analyst against one agent (a cooking contest).** When you press Investigate on a request, WorkBot reads the company's documents, and any web page the request links to, then writes a report. A lead AI on an expensive model used to do this with up to 2 helpers on a cheap one. We gave the same 17 questions to that team, to one expensive AI alone and to one cheap AI alone, and a judge scored the answers. The scores were too close to call, so the cheapest won, by a rule written before the contest: one cheap AI now does the whole job, for about a tenth of a cent a question instead of a whole cent, in about 7 seconds instead of 17. Each company document a report cites is now a link you can click. The contest had only short questions about documents, so we don't know yet how the three compare on harder ones or on reading the web.
