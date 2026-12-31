@@ -259,9 +259,13 @@ afterAll(async () => {
 }, 60_000);
 
 it("serves a new customer from its files", async () => {
-  const home = await (await fetch(url)).text();
+  const response = await fetch(url, { redirect: "manual" });
+  expect(response.status).toBe(200);
+  const home = await response.text();
 
-  expect(home).toContain("PageTurner");
+  // The home page's own words: the header has the name on every page. React
+  // puts a comment between the name and the rest.
+  expect(home).toMatch(/PageTurner(<!-- -->)? is an enterprise workflow/);
   expect(home).not.toMatch(/WorkBot|Fieldstone|DeskBot|Harbor Dental/);
 });
 
