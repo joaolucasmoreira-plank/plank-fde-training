@@ -498,7 +498,7 @@ export const schema: readonly string[] = [
       select from pg_constraint
       where conrelid = 'requests'::regclass
         and conname = '${teamCheck}'::name
-        and pg_get_constraintdef(oid) like all (array[${teams.map((id) => `'%''${id}''%'`).join(", ")}])
+        and split_part(pg_get_constraintdef(oid), '(team = ', 2) like all (array[${teams.map((id) => `'%''${id}''%'`).join(", ")}])
     ) then
       alter table requests
         drop constraint if exists requests_team_check,

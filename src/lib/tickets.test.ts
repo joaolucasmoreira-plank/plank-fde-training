@@ -559,7 +559,9 @@ describe("mapRequests", () => {
       `update shared_tickets set original = '{}', title = 'Old' where title = 'Stale'`,
     );
     const fine = () =>
-      query("select xmin::text from shared_tickets where title = 'Fine'");
+      query(`select shared_tickets.xmin::text as ticket, requests.xmin::text as request
+        from shared_tickets join requests on 'workbot#' || requests.id = shared_tickets.id
+        where requests.title = 'Fine'`);
     const [untouched] = await fine();
 
     await mapRequests();

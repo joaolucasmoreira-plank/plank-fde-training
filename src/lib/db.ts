@@ -37,7 +37,7 @@ type Database = { owner: Connection; stepDown: () => Promise<Connection> };
 
 // The customer whose rows a connection reads and writes: the policy on every
 // table (src/lib/schema.ts) compares it with the row's.
-const tenant = { "app.tenant": config.customer };
+const tenant = `-c app.tenant=${config.customer}`;
 
 async function connect(url: string | undefined): Promise<Database> {
   if (url?.startsWith("postgres://") || url?.startsWith("postgresql://")) {
@@ -51,13 +51,15 @@ async function connect(url: string | undefined): Promise<Database> {
         close: () => sql.end(),
       };
     };
-    const owner = open({ max: 1, connection: tenant });
+    // Settings go in `options`: Neon drops any other that it doesn't know,
+    // without an error.
+    const owner = open({ max: 1, connection: { options: tenant } });
     return {
       owner,
       stepDown: async () => {
         await owner.close();
         return open({
-          connection: { ...tenant, role: "workbot_app" },
+          connection: { options: `${tenant} -c role=workbot_app` },
           // Neon's direct address takes about 100 connections in all, so each
           // server takes few, and gives them back when idle.
           max: 5,
@@ -107,6 +109,16 @@ async function open(): Promise<Run> {
     );
     for (const statement of schema) await owner.run(statement, []);
     current = await stepDown();
+    // As the owner, or for no customer, the policies might not apply.
+    const [as] = await current.run(
+      "select current_user as role, current_setting('app.tenant', true) as tenant",
+      [],
+    );
+    if (as.role !== "workbot_app" || as.tenant !== config.customer) {
+      throw new Error(
+        `The database connected as ${as.role} for ${as.tenant || "no customer"}, not as workbot_app for ${config.customer}`,
+      );
+    }
     await copyContacts(current.run);
   } catch (error) {
     // The next query opens a new connection, so don't leave this one open.

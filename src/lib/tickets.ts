@@ -375,7 +375,7 @@ export async function mapRequests(): Promise<void> {
     `update requests set title = title where not exists (
        select from shared_tickets
        where shared_tickets.id = 'workbot#' || requests.id
-         and original = to_jsonb(requests)
+         and original = to_jsonb(requests) - 'tenant'
      )`,
   );
 }

@@ -41,7 +41,7 @@ The rules work differently: the product's run first, then the customer's, and no
 
 A deployment serves one customer, named by `CUSTOMER` as the app is built.
 
-1. Copy `content/customers/harbor-dental.json` to `content/customers/<id>.json` and change what it says. The `<id>` is lowercase words joined by hyphens, such as `harbor-dental`.
+1. Copy `content/customers/harbor-dental.json` to `content/customers/<id>.json` and change what it says. The `<id>` is lowercase words joined by hyphens, such as `harbor-dental`, of at most 43 characters.
 2. Write its rules in `content/customers/<id>.rules`, as in [Add a rule](#add-a-rule). For none, leave the file empty, but it has to exist.
 3. Build it, which checks both files, and try it on an empty database that goes away when it stops:
 

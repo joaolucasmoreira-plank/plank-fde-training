@@ -83,6 +83,28 @@ describe("two customers on one database", () => {
     },
   );
 
+  it("can take a new team with the same name as its customer", async () => {
+    // A customer called "legal", first without a team of that name, then with.
+    const teams: string[] = [];
+    vi.doMock("./customer", () => ({ teams }));
+    vi.stubEnv("CUSTOMER", "legal");
+    const open = async (...names: string[]) => {
+      vi.resetModules();
+      teams.splice(0, teams.length, ...names);
+      const { schema } = await import("./schema");
+      await db.query("select set_config('app.tenant', 'legal', false)");
+      for (const statement of schema) await db.query(statement);
+    };
+    try {
+      await open("it");
+      await expect(db.query(request("legal"))).rejects.toThrow("team_check");
+      await open("it", "legal");
+      await db.query(request("legal"));
+    } finally {
+      vi.doUnmock("./customer");
+    }
+  });
+
   it("keep separate copies of the same issue, prompt, contact and message", async () => {
     const save = async (customer: string) => {
       await openAs(customer);
