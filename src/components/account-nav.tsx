@@ -35,8 +35,8 @@ export async function AccountNav() {
   }
   const agent = atLeast(user.level, "agent");
   return (
-    <AccountMenu label={`${user.name} · ${user.level}`} title={user.email}>
-      <p className="truncate px-2.5 py-1.5 text-xs text-muted-foreground">
+    <AccountMenu name={user.name} level={user.level} title={user.email}>
+      <p className="px-2.5 py-1.5 text-xs break-words text-muted-foreground">
         {user.email}
       </p>
       {agent && (

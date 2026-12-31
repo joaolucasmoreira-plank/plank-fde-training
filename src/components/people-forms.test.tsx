@@ -3,24 +3,24 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
 
-import { AddPersonForm } from "@/components/people-forms";
-import { submitPerson } from "@/lib/people-actions";
+import { AddPersonForm, PersonForm } from "@/components/people-forms";
+import { changePerson, submitPerson } from "@/lib/people-actions";
 
 vi.mock("@/lib/people-actions", () => ({
   submitPerson: vi.fn(),
   changePerson: vi.fn(),
 }));
 
-it("keeps the level after an error, and goes back to viewer after each person added", async () => {
+/** Renders a form, and gives back what a person would do in it. */
+async function render(form: React.ReactElement) {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const container = document.body.appendChild(document.createElement("div"));
-  await act(async () => createRoot(container).render(<AddPersonForm />));
-
+  await act(async () => createRoot(container).render(form));
   const level = () =>
     container.querySelector<HTMLInputElement>('input[name="level"]')?.value;
   const choose = async (name: string) => {
     await act(async () =>
-      container.querySelector<HTMLElement>("#level")!.click(),
+      container.querySelector<HTMLElement>('[role="combobox"]')!.click(),
     );
     const option = [
       ...document.querySelectorAll<HTMLElement>('[role="option"]'),
@@ -28,14 +28,18 @@ it("keeps the level after an error, and goes back to viewer after each person ad
     await act(async () => option.click());
   };
   // happy-dom's requestSubmit() names the form itself as the submitter.
-  const submit = () =>
+  const submit = (submitter?: HTMLElement) =>
     act(async () => {
+      const event = { bubbles: true, cancelable: true, submitter };
       container
         .querySelector("form")!
-        .dispatchEvent(
-          new SubmitEvent("submit", { bubbles: true, cancelable: true }),
-        );
+        .dispatchEvent(new SubmitEvent("submit", event));
     });
+  return { container, level, choose, submit };
+}
+
+it("keeps the level after an error, and goes back to viewer after each person added", async () => {
+  const { container, level, choose, submit } = await render(<AddPersonForm />);
 
   await choose("admin");
   expect(level()).toBe("admin");
@@ -55,4 +59,31 @@ it("keeps the level after an error, and goes back to viewer after each person ad
     await submit();
     expect(level()).toBe("viewer");
   }
+});
+
+it("marks a level that isn't saved, and spins only the button pressed until it is", async () => {
+  const { container, choose, submit } = await render(
+    <PersonForm email="bo@example.com" level="viewer" />,
+  );
+  const unsaved = () => container.querySelector("[data-unsaved]") !== null;
+  const [save, remove] = container.querySelectorAll<HTMLElement>(
+    'button[type="submit"]',
+  );
+  expect(unsaved()).toBe(false);
+  await choose("agent");
+  expect(unsaved()).toBe(true);
+  await choose("viewer");
+  expect(unsaved()).toBe(false);
+  await choose("agent");
+
+  const { promise, resolve } = Promise.withResolvers<{ error: string }>();
+  vi.mocked(changePerson).mockReturnValueOnce(promise);
+  await submit(save);
+  expect(save.textContent).toBe("Saving…");
+  expect(save.querySelector(".animate-spin")).not.toBeNull();
+  expect(remove.textContent).toBe("Remove");
+
+  await act(async () => resolve({ error: "No" }));
+  expect(save.textContent).toBe("Save");
+  expect(unsaved()).toBe(true);
 });

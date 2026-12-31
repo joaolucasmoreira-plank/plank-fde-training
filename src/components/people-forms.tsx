@@ -1,7 +1,7 @@
 "use client";
 
 import { UserPlus } from "lucide-react";
-import { useActionState } from "react";
+import { useActionState, useState } from "react";
 
 import { PendingButton } from "@/components/pending-button";
 import { Input } from "@/components/ui/input";
@@ -18,11 +18,20 @@ import { changePerson, submitPerson } from "@/lib/people-actions";
 
 function LevelSelect({
   level,
+  onChoose,
   ...trigger
-}: { level: string } & React.ComponentProps<typeof SelectTrigger>) {
+}: {
+  level: string;
+  onChoose?: (level: string) => void;
+} & React.ComponentProps<typeof SelectTrigger>) {
   return (
     // Keyed so a saved or submitted level becomes the default.
-    <Select key={level} name="level" defaultValue={level}>
+    <Select
+      key={level}
+      name="level"
+      defaultValue={level}
+      onValueChange={(chosen) => chosen && onChoose?.(chosen)}
+    >
       <SelectTrigger className="w-28" {...trigger}>
         <SelectValue />
       </SelectTrigger>
@@ -93,18 +102,35 @@ export function AddPersonForm() {
   );
 }
 
-/** Someone's level, with a button that saves another one and one that removes them. */
+/**
+ * Someone's level, with a button that saves another one and one that removes
+ * them. A level chosen but not saved marks the form as unsaved, which shows
+ * the notice above the table (src/components/people.tsx). Key it by the saved
+ * level, so it starts over once that changes.
+ */
 export function PersonForm({ email, level }: { email: string; level: string }) {
-  const [{ error }, action] = useActionState(changePerson, {});
+  const [{ error }, action, saving] = useActionState(changePerson, {});
+  const [chosen, setChosen] = useState(level);
+  const unsaved = chosen !== level;
   return (
-    <form action={action} className="flex flex-col gap-1">
+    <form
+      action={action}
+      data-unsaved={unsaved || undefined}
+      className="flex flex-col gap-1"
+    >
       <input type="hidden" name="email" value={email} />
       <div className="flex items-center gap-2">
-        <LevelSelect level={level} aria-label={`Level of ${email}`} />
+        <LevelSelect
+          level={level}
+          onChoose={setChosen}
+          disabled={saving}
+          aria-label={`Level of ${email}`}
+        />
         <PendingButton
           name="change"
           value="level"
-          variant="outline"
+          variant={unsaved ? "default" : "outline"}
+          busy="Saving…"
           aria-label={`Save the level of ${email}`}
         >
           Save
@@ -113,6 +139,7 @@ export function PersonForm({ email, level }: { email: string; level: string }) {
           name="change"
           value="remove"
           variant="ghost"
+          busy="Removing…"
           aria-label={`Remove ${email}`}
         >
           Remove

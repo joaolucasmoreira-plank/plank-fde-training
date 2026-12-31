@@ -104,10 +104,10 @@ describe("AccountNav", () => {
   });
 
   it("shows the name and the level, and only what a viewer can open", async () => {
-    expect(await account(ada)).toContain(">Ada · admin<");
+    expect(await account(ada)).toMatch(/>Ada<\/span><span>· (<!-- -->)?admin</);
     const markup = await account({ ...ana, level: "viewer" });
 
-    expect(markup).toContain(">Ana · viewer<");
+    expect(markup).toMatch(/>Ana<\/span><span>· (<!-- -->)?viewer</);
     expect([...markup.matchAll(/href="([^"]*)"/g)].map(([, to]) => to)).toEqual(
       ["/requests", "/policies", "/knowledge", "/settings"],
     );

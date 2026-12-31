@@ -14,23 +14,33 @@ export async function People() {
   return (
     <>
       <AddPersonForm />
-      <AdminSection
-        id="people"
-        title="Everyone who can sign in"
-        columns={["Name", "Email", "Level"]}
-      >
-        {people.map(({ email, name, level }) => (
-          <TableRow key={email}>
-            <TableCell className="max-w-60 min-w-28 font-medium break-words whitespace-normal">
-              {name}
-            </TableCell>
-            <TableCell className="text-muted-foreground">{email}</TableCell>
-            <TableCell>
-              <PersonForm email={email} level={level} />
-            </TableCell>
-          </TableRow>
-        ))}
-      </AdminSection>
+      <div className="group/people">
+        <AdminSection
+          id="people"
+          title="Everyone who can sign in"
+          columns={["Name", "Email", "Level"]}
+          before={
+            <p
+              role="status"
+              className="hidden rounded-md border border-dashed px-3 py-2 text-sm group-has-data-unsaved/people:block"
+            >
+              There are unsaved changes. Press Save on each changed row.
+            </p>
+          }
+        >
+          {people.map(({ email, name, level }) => (
+            <TableRow key={email}>
+              <TableCell className="max-w-60 min-w-28 font-medium break-words whitespace-normal">
+                {name}
+              </TableCell>
+              <TableCell className="text-muted-foreground">{email}</TableCell>
+              <TableCell>
+                <PersonForm key={level} email={email} level={level} />
+              </TableCell>
+            </TableRow>
+          ))}
+        </AdminSection>
+      </div>
     </>
   );
 }

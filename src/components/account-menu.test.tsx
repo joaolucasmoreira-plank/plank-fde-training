@@ -15,7 +15,7 @@ function render() {
   act(() =>
     root.render(
       <>
-        <AccountMenu label="Ana" title="ana@example.com">
+        <AccountMenu name="Ana" level="agent" title="ana@example.com">
           <a href="/settings">Settings</a>
           <button type="button">Stay</button>
         </AccountMenu>
@@ -50,11 +50,11 @@ afterEach(() => {
 });
 
 describe("AccountMenu", () => {
-  it("starts closed, under a button with the person's name", () => {
+  it("starts closed, under a button with the person's name and level", () => {
     const summary = container.querySelector("summary")!;
 
     expect(menu().open).toBe(false);
-    expect(summary.textContent).toBe("Ana");
+    expect(summary.textContent).toBe("Ana· agent");
     expect(summary.title).toBe("ana@example.com");
   });
 
