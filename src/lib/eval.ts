@@ -161,6 +161,12 @@ export async function converse(
     called: steps.flatMap((step) =>
       step.toolResults.map(({ toolName }) => toolName),
     ),
+    /** What the tools gave back before the last step: the model never sees that step's own. */
+    seen: steps
+      .slice(0, -1)
+      .flatMap((step) =>
+        step.toolResults.map(({ output }) => output as unknown),
+      ),
     /** Every call, one that failed or was refused included. */
     calls: steps.flatMap((step) =>
       step.toolCalls.map(({ toolName, input }) => ({
