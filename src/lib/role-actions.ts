@@ -3,15 +3,13 @@
 import { refresh } from "next/cache";
 import { z } from "zod";
 
-import { requireAdmin } from "@/lib/auth";
-import { config } from "@/lib/config";
+import { requireUser } from "@/lib/auth";
 import { customer } from "@/lib/customer";
+import { adminEmails } from "@/lib/people";
 import { giveRole, removeRole } from "@/lib/roles";
 
 const change = z.object({
-  email: z.string().refine((email) => config.adminEmails.includes(email), {
-    error: "Only an admin can hold a role",
-  }),
+  email: z.string(),
   role: z.enum(customer.roles.map(({ id }) => id)),
   change: z.enum(["give", "remove"]),
 });
@@ -21,8 +19,11 @@ const change = z.object({
  * only what this accepts, so anything else throws.
  */
 export async function changeRole(formData: FormData): Promise<void> {
-  const admin = await requireAdmin("/admin/settings");
+  const admin = await requireUser("/admin/settings", "admin");
   const { email, role, ...input } = change.parse(Object.fromEntries(formData));
+  if (!(await adminEmails()).includes(email)) {
+    throw new Error("Only an admin can hold a role");
+  }
   if (input.change === "give") await giveRole(email, role, admin.email);
   else await removeRole(email, role);
   refresh();

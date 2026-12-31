@@ -15,6 +15,7 @@ import { reviewReasons, withReasons } from "@/lib/rules";
 import { fileOf, getItem, updateItem } from "@/lib/inbox";
 import { notify } from "@/lib/notify";
 import { getRequest } from "@/lib/requests/store";
+import { adminEmails } from "@/lib/people";
 import { heldRoles, reviewersOf } from "@/lib/roles";
 import { withTrace } from "@/lib/tracing";
 
@@ -133,10 +134,15 @@ export const documentApproval = inngest.createFunction(
     let data: Record<string, unknown> = read.data;
     if (read.review.length > 0) {
       await step.run("ask-for-review", async () => {
-        const { emails } = reviewersOf({ kind, data }, await heldRoles());
+        const admins = await adminEmails();
+        const { emails } = reviewersOf(
+          { kind, data },
+          await heldRoles(admins),
+          admins,
+        );
         if (emails.length === 0) {
           throw new NonRetriableError(
-            "Nobody can review it: ADMIN_EMAILS names no one.",
+            "Nobody can review it: there is no admin.",
           );
         }
         const item = await updateItem(itemId, { status: "awaiting_review" });

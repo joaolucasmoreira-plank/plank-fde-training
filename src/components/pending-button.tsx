@@ -8,7 +8,8 @@ import { Button } from "@/components/ui/button";
 /**
  * A submit button that is disabled while its form's action runs. Given a
  * `busy` label, it shows that with a spinner meanwhile, in place of its
- * children.
+ * children. In a form with several, only the one pressed does: give each a
+ * `name` and `value`.
  */
 export function PendingButton({
   busy,
@@ -17,10 +18,12 @@ export function PendingButton({
 }: Omit<React.ComponentProps<typeof Button>, "type" | "disabled"> & {
   busy?: React.ReactNode;
 }) {
-  const { pending } = useFormStatus();
+  const { pending, data } = useFormStatus();
+  const pressed =
+    pending && (!props.name || data.get(props.name) === props.value);
   return (
     <Button {...props} type="submit" disabled={pending}>
-      {pending && busy !== undefined ? (
+      {pressed && busy !== undefined ? (
         <>
           <Loader2 aria-hidden className="animate-spin" />
           {busy}

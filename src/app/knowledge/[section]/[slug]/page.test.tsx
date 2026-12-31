@@ -7,7 +7,7 @@ const currentUser = vi.hoisted(() =>
   vi.fn<() => Promise<User | null>>(async () => ({
     email: "ana@example.com",
     name: "Ana",
-    admin: false,
+    level: "agent",
   })),
 );
 vi.mock("@/lib/auth", () => ({ currentUser, requireUser: vi.fn() }));

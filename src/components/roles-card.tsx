@@ -6,9 +6,9 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { requireAdmin } from "@/lib/auth";
-import { config } from "@/lib/config";
+import { requireUser } from "@/lib/auth";
 import { customer } from "@/lib/customer";
+import { adminEmails } from "@/lib/people";
 import { changeRole } from "@/lib/role-actions";
 import { heldRoles } from "@/lib/roles";
 
@@ -23,8 +23,9 @@ const capitalized = (text: string) => text[0].toUpperCase() + text.slice(1);
 
 /** Every admin with the roles they hold, and a button to give or remove each. Admins only. */
 export async function RolesCard() {
-  await requireAdmin("/admin/settings");
-  const held = await heldRoles();
+  await requireUser("/admin/settings", "admin");
+  const admins = await adminEmails();
+  const held = await heldRoles(admins);
   return (
     <Card>
       <CardHeader>
@@ -36,7 +37,7 @@ export async function RolesCard() {
       </CardHeader>
       <CardContent>
         <ul className="divide-y">
-          {config.adminEmails.flatMap((email) =>
+          {admins.flatMap((email) =>
             customer.roles.map(({ id, name }) => {
               const given = held.find(
                 (one) => one.email === email && one.role === id,

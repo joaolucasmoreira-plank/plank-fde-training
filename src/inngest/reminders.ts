@@ -3,6 +3,7 @@ import { cron } from "inngest";
 import { getItem, waitingSince } from "@/lib/inbox";
 import { notify } from "@/lib/notify";
 import { getRequest, openSince } from "@/lib/requests/store";
+import { adminEmails } from "@/lib/people";
 import { heldRoles, reviewersOf } from "@/lib/roles";
 
 import { inngest } from "./client";
@@ -41,7 +42,12 @@ export const reminders = inngest.createFunction(
         // A decision may have come since find-waiting saved its list.
         const current = await getItem(item.id);
         if (current?.status !== "awaiting_review") return false;
-        const { emails } = reviewersOf(current, await heldRoles());
+        const admins = await adminEmails();
+        const { emails } = reviewersOf(
+          current,
+          await heldRoles(admins),
+          admins,
+        );
         for (const reviewer of emails) {
           await notify(
             reviewer,

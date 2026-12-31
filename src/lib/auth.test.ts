@@ -1,12 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { changeLevel, removePerson } from "@/lib/people";
+import { asOwner, setPeople } from "@/lib/test-database";
+
 const settings = vi.hoisted(() => ({
   neonAuth: {
     baseUrl: "https://auth.example/neondb/auth",
     cookieSecret: "s".repeat(32),
   } as { baseUrl: string; cookieSecret: string } | undefined,
-  allowedEmails: ["ana@example.com", "@plank.example", "ada@example.com"],
-  adminEmails: ["ada@example.com"],
 }));
 
 vi.mock("@/lib/config", async (importOriginal) => {
@@ -53,46 +54,20 @@ vi.mock("next/navigation", () => ({ redirect, notFound }));
 
 // React's cache() only remembers inside a request; outside one, each call
 // runs, which is what these tests want.
-const { currentUser, emailListed, requireAdmin, requireUser } =
-  await import("./auth");
+const { currentUser, requireUser } = await import("./auth");
 
 function session(email: string, emailVerified = true) {
   return { data: { user: { email, emailVerified, name: "Ana" } }, error: null };
 }
 
-beforeEach(() => {
+beforeEach(async () => {
+  await setPeople({ "ana@example.com": "agent", "ada@example.com": "admin" });
   settings.neonAuth = {
     baseUrl: "https://auth.example/neondb/auth",
     cookieSecret: "s".repeat(32),
   };
   getSession.mockReset();
   jar.session = true;
-});
-
-describe("emailListed", () => {
-  const list = ["ana@example.com", "@plank.example"];
-
-  it.each(["ana@example.com", "Ana@Example.COM", "bo@plank.example"])(
-    "lists %s",
-    (email) => {
-      expect(emailListed(email, list)).toBe(true);
-    },
-  );
-
-  it.each([
-    "bo@example.com",
-    "ana@example.com.evil.example",
-    "bo@sub.plank.example",
-    "bo@evilplank.example",
-    "@plank.example",
-    "plank.example",
-  ])("doesn't list %s", (email) => {
-    expect(emailListed(email, list)).toBe(false);
-  });
-
-  it("lists no one when the list is empty", () => {
-    expect(emailListed("ana@example.com", [])).toBe(false);
-  });
 });
 
 describe("currentUser", () => {
@@ -102,20 +77,33 @@ describe("currentUser", () => {
     expect(await currentUser()).toEqual({
       email: "ana@example.com",
       name: "Ana",
-      admin: false,
+      level: "agent",
     });
   });
 
-  it("knows an admin from ADMIN_EMAILS", async () => {
-    getSession.mockResolvedValue(session("ada@example.com"));
+  it("follows the list from one request to the next", async () => {
+    getSession.mockResolvedValue(session("ana@example.com"));
 
-    expect(await currentUser()).toMatchObject({ admin: true });
+    await changeLevel("ana@example.com", "viewer");
+    expect(await currentUser()).toMatchObject({ level: "viewer" });
+    await removePerson("ana@example.com");
+    expect(await currentUser()).toBeNull();
   });
 
-  it("lets in anyone on an allowed domain", async () => {
-    getSession.mockResolvedValue(session("bo@plank.example"));
-
-    expect(await currentUser()).toMatchObject({ email: "bo@plank.example" });
+  it("is null, and logs why, when the database fails", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    getSession.mockResolvedValue(session("ana@example.com"));
+    await asOwner("alter table people rename to gone");
+    try {
+      expect(await currentUser()).toBeNull();
+    } finally {
+      await asOwner("alter table gone rename to people");
+    }
+    expect(log).toHaveBeenCalledWith(
+      "Couldn't read the list of people:",
+      expect.stringContaining("people"),
+    );
+    log.mockRestore();
   });
 
   it("is null without a session", async () => {
@@ -124,7 +112,7 @@ describe("currentUser", () => {
     expect(await currentUser()).toBeNull();
   });
 
-  it("is null for an email that isn't allowed, even with a session", async () => {
+  it("is null for an email that isn't on the list, even with a session", async () => {
     getSession.mockResolvedValue(session("eve@evil.example"));
 
     expect(await currentUser()).toBeNull();
@@ -178,34 +166,25 @@ describe("currentUser", () => {
   });
 });
 
-describe("requireUser and requireAdmin", () => {
-  it("send a signed-out visit to sign in, and back", async () => {
+describe("requireUser", () => {
+  it("sends a signed-out visit to sign in, and back", async () => {
     getSession.mockResolvedValue({ data: null, error: null });
 
-    await expect(requireUser("/requests/new")).rejects.toThrow(
+    await expect(requireUser("/requests/new", "agent")).rejects.toThrow(
       "NEXT_REDIRECT /sign-in?next=%2Frequests%2Fnew",
     );
-    await expect(requireAdmin("/admin/settings")).rejects.toThrow(
-      "NEXT_REDIRECT /sign-in?next=%2Fadmin%2Fsettings",
-    );
   });
 
-  it("give the admin area's not-found page to anyone but an admin", async () => {
+  it("gives the not-found page to someone whose level is too low", async () => {
     getSession.mockResolvedValue(session("ana@example.com"));
 
-    await expect(requireUser("/requests")).resolves.toMatchObject({
-      email: "ana@example.com",
-    });
-    await expect(requireAdmin("/admin/overview")).rejects.toThrow(
+    for (const level of ["viewer", "agent"] as const) {
+      await expect(requireUser("/requests", level)).resolves.toMatchObject({
+        email: "ana@example.com",
+      });
+    }
+    await expect(requireUser("/admin/overview", "admin")).rejects.toThrow(
       "NEXT_HTTP_ERROR_FALLBACK;404",
     );
-  });
-
-  it("let an admin in", async () => {
-    getSession.mockResolvedValue(session("ada@example.com"));
-
-    await expect(requireAdmin("/admin/overview")).resolves.toMatchObject({
-      admin: true,
-    });
   });
 });

@@ -1,4 +1,4 @@
-import { currentUser } from "@/lib/auth";
+import { apiUser } from "@/lib/api-user";
 import { databaseUnavailable, reasonOf } from "@/lib/db";
 import { invalid, readForm } from "@/lib/json-body";
 import { takeRateLimit, transcriptionLimit } from "@/lib/rate-limit";
@@ -16,7 +16,6 @@ import {
   type BadAnswerTranscribeResponse,
   type PostTranscribeResponse,
   type TooManyTranscribeResponse,
-  type UnauthorizedTranscribeResponse,
   type UnavailableTranscribeResponse,
 } from "./types";
 
@@ -37,13 +36,9 @@ function unavailable(error: UnavailableTranscribeResponse["error"]): Response {
 
 export async function POST(request: Request) {
   // Each clip costs a call to Cohere.
-  const user = await currentUser();
-  if (!user) {
-    return Response.json(
-      { error: "Sign in first" } satisfies UnauthorizedTranscribeResponse,
-      { status: 401, headers: noStore },
-    );
-  }
+  const signedIn = await apiUser("agent");
+  if (!signedIn.ok) return signedIn.response;
+  const { user } = signedIn;
   if (!transcriptionAvailable()) {
     return unavailable("The transcriber isn't available");
   }

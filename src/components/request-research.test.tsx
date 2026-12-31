@@ -38,7 +38,7 @@ const report: Report = {
 describe("RequestResearch", () => {
   it("says there is no report yet before the first investigation", () => {
     const markup = renderToStaticMarkup(
-      <RequestResearch request={request} report={undefined} />,
+      <RequestResearch canChange request={request} report={undefined} />,
     );
 
     expect(markup).toMatch(/<h2[^>]*>Research<\/h2>/);
@@ -48,7 +48,7 @@ describe("RequestResearch", () => {
 
   it("shows the latest report with its date, number of findings and cost", () => {
     const markup = renderToStaticMarkup(
-      <RequestResearch request={request} report={report} />,
+      <RequestResearch canChange request={request} report={report} />,
     );
 
     expect(markup).toContain(
@@ -67,6 +67,7 @@ describe("RequestResearch", () => {
   it("links only to pages the findings cite", () => {
     const markup = renderToStaticMarkup(
       <RequestResearch
+        canChange
         request={request}
         report={{
           ...report,
@@ -84,10 +85,11 @@ describe("RequestResearch", () => {
 
   it("says when the report predates an edit of the request", () => {
     const current = renderToStaticMarkup(
-      <RequestResearch request={request} report={report} />,
+      <RequestResearch canChange request={request} report={report} />,
     );
     const edited = renderToStaticMarkup(
       <RequestResearch
+        canChange
         request={{ ...request, details: "Box arrived crushed and wet." }}
         report={report}
       />,
@@ -102,6 +104,7 @@ describe("RequestResearch", () => {
   it("counts a single finding as one", () => {
     const markup = renderToStaticMarkup(
       <RequestResearch
+        canChange
         request={request}
         report={{ ...report, findings: report.findings.slice(0, 1) }}
       />,
@@ -114,7 +117,7 @@ describe("RequestResearch", () => {
     bind.mockClear();
 
     renderToStaticMarkup(
-      <RequestResearch request={request} report={undefined} />,
+      <RequestResearch canChange request={request} report={undefined} />,
     );
 
     expect(bind).toHaveBeenCalledWith(null, requestId);

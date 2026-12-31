@@ -23,8 +23,17 @@ const filedOn = new Intl.DateTimeFormat("en-GB", {
 const quietLink =
   "inline-flex w-fit items-center gap-1.5 rounded-md px-1 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none";
 
-/** One request in full: its badges, title, filing date and details. */
-export function RequestDetail({ request }: { request: WorkRequest }) {
+/**
+ * One request in full: its badges, title, filing date and details, with the
+ * buttons that change it for those who may.
+ */
+export function RequestDetail({
+  request,
+  canChange,
+}: {
+  request: WorkRequest;
+  canChange: boolean;
+}) {
   return (
     <article className="flex flex-col gap-6">
       <div className="flex items-center justify-between gap-4">
@@ -32,13 +41,15 @@ export function RequestDetail({ request }: { request: WorkRequest }) {
           <ArrowLeft aria-hidden className="size-4" />
           Requests
         </Link>
-        <div className="flex items-center gap-6">
-          <Link href={`/requests/${request.id}/edit`} className={quietLink}>
-            <Pencil aria-hidden className="size-4 text-foreground" />
-            Edit
-          </Link>
-          <DeleteRequest id={request.id} title={request.title} />
-        </div>
+        {canChange && (
+          <div className="flex items-center gap-6">
+            <Link href={`/requests/${request.id}/edit`} className={quietLink}>
+              <Pencil aria-hidden className="size-4 text-foreground" />
+              Edit
+            </Link>
+            <DeleteRequest id={request.id} title={request.title} />
+          </div>
+        )}
       </div>
 
       <header className="flex flex-col gap-3">
@@ -60,7 +71,9 @@ export function RequestDetail({ request }: { request: WorkRequest }) {
 
       <p className="break-words whitespace-pre-line">{request.details}</p>
 
-      <RequestStatusActions id={request.id} status={request.status} />
+      {canChange && (
+        <RequestStatusActions id={request.id} status={request.status} />
+      )}
     </article>
   );
 }

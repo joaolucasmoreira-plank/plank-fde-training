@@ -10,9 +10,10 @@ import {
   documentReviewed,
   remindersRequested,
 } from "@/inngest/events";
-import { requireAdmin } from "@/lib/auth";
+import { requireUser } from "@/lib/auth";
 import { mediaTypes, type MediaType } from "@/lib/extract";
 import { discard, getItem, receive, type InboxItem } from "@/lib/inbox";
+import { adminEmails } from "@/lib/people";
 import { heldRoles, reviewersOf } from "@/lib/roles";
 import { maxInboxFiles, maxUploadBytes, type UploadState } from "@/lib/upload";
 
@@ -32,7 +33,7 @@ export async function uploadDocuments(
   _previous: UploadState,
   formData: FormData,
 ): Promise<UploadState> {
-  const { email } = await requireAdmin(page);
+  const { email } = await requireUser(page, "admin");
 
   const files = formData.getAll("documents");
   if (
@@ -113,7 +114,7 @@ export async function reviewDocument(
   _previous: UploadState,
   formData: FormData,
 ): Promise<UploadState> {
-  const { email } = await requireAdmin(page);
+  const { email } = await requireUser(page, "admin");
 
   const parsed = decision.safeParse({
     id: formData.get("id"),
@@ -125,7 +126,8 @@ export async function reviewDocument(
   if (item?.status !== "awaiting_review") {
     return { error: "This document isn't waiting for a review." };
   }
-  const { emails, role } = reviewersOf(item, await heldRoles());
+  const admins = await adminEmails();
+  const { emails, role } = reviewersOf(item, await heldRoles(admins), admins);
   if (!emails.includes(email)) {
     return { error: `Only the ${role} can decide on this document.` };
   }
@@ -150,7 +152,7 @@ export async function reviewDocument(
 
 /** Runs the morning reminders now. */
 export async function runReminders(): Promise<UploadState> {
-  await requireAdmin(page);
+  await requireUser(page, "admin");
   try {
     await inngest.send(remindersRequested.create({}));
   } catch (error) {

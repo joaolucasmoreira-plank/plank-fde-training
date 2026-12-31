@@ -3,7 +3,7 @@ import { connection } from "next/server";
 import { AdminCards, AdminSection } from "@/components/admin-section";
 import { Badge } from "@/components/ui/badge";
 import { TableCell, TableRow } from "@/components/ui/table";
-import { requireAdmin } from "@/lib/auth";
+import { requireUser } from "@/lib/auth";
 import { traceSummary, type TraceSummary } from "@/lib/tracing";
 
 type Call = TraceSummary["latest"][number];
@@ -29,7 +29,7 @@ const tokens = (value: number | null) =>
  * Admins only: anyone else goes to sign in, or gets the not-found page.
  */
 export async function Traces() {
-  await requireAdmin("/admin/traces");
+  await requireUser("/admin/traces", "admin");
   await connection();
   const summary = await traceSummary(24);
 

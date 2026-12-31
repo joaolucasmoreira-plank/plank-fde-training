@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+import type { Level } from "./levels.ts";
+
 // What an entity is: a kind of record described by a file in content/entities.
 // `pnpm generate` reads those files and writes the code that uses this module.
 // docs/config.md says how to add one. The generator runs this file in Node.
@@ -85,7 +87,7 @@ export const Entity = z.strictObject({
   ),
   /** The page's title and its link, such as Vendors. */
   label,
-  /** Who can add and see records: admins, or anyone signed in. */
+  /** Who the records are for: admins only, or everyone who may sign in (`levelsOf`). */
   access: z.enum(["admin", "user"]),
   fields: z
     .array(Field)
@@ -113,6 +115,12 @@ export type Entity = z.infer<typeof Entity>;
 export function pagePath({ access, plural }: Entity): string {
   return access === "admin" ? `/admin/${plural}` : `/${plural}`;
 }
+
+/** The levels that reading an entity's records and adding one need. */
+export const levelsOf = ({ access }: Entity): { read: Level; add: Level } =>
+  access === "admin"
+    ? { read: "admin", add: "admin" }
+    : { read: "viewer", add: "agent" };
 
 /** The name of an entity's table. */
 export const tableOf = ({ plural }: Entity) => plural.replaceAll("-", "_");

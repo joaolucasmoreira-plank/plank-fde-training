@@ -13,7 +13,7 @@ export const metadata: Metadata = {
 
 /** The call, once the person is signed in: each turn costs a model call. */
 async function SignedInVoiceLine() {
-  await requireUser("/voice");
+  await requireUser("/voice", "agent");
   return <VoiceLine canHear={transcriptionAvailable()} />;
 }
 

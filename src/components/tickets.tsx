@@ -6,7 +6,7 @@ import { SyncButton } from "@/components/sync-button";
 import { Badge } from "@/components/ui/badge";
 import { TableCell, TableRow } from "@/components/ui/table";
 import { UtcTime } from "@/components/utc-time";
-import { requireAdmin } from "@/lib/auth";
+import { requireUser } from "@/lib/auth";
 import { listContacts } from "@/lib/contacts";
 import { pageReads } from "@/lib/page-cache";
 import { reconcileNow, syncNow } from "@/lib/ticket-actions";
@@ -45,7 +45,7 @@ function duration(seconds: number): string {
  * or gets the not-found page.
  */
 export async function Tickets() {
-  await requireAdmin("/admin/tickets");
+  await requireUser("/admin/tickets", "admin");
   await connection();
   const source = ticketSource();
   const [tickets, contacts, pulledAt, copy, pages] = await Promise.all([

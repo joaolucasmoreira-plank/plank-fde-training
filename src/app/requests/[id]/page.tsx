@@ -11,6 +11,7 @@ import { RequestResearch } from "@/components/request-research";
 import { requestProperties, Track } from "@/lib/analytics";
 import { currentUser, requireUser } from "@/lib/auth";
 import { listDocuments } from "@/lib/documents";
+import { atLeast } from "@/lib/levels";
 import { listRecordings } from "@/lib/recordings";
 import { latestReport } from "@/lib/reports";
 import { getRequest } from "@/lib/requests/store";
@@ -50,7 +51,10 @@ async function RequestContent({
   params: PageProps<"/requests/[id]">["params"];
 }) {
   const { id } = await params;
-  await requireUser(`/requests/${encodeURIComponent(id)}`);
+  const { level } = await requireUser(
+    `/requests/${encodeURIComponent(id)}`,
+    "viewer",
+  );
   await connection();
   const [request, documents, report, recordings] = await Promise.all([
     getRequestOnce(id),
@@ -59,12 +63,21 @@ async function RequestContent({
     listRecordings(id),
   ]);
   if (!request) notFound();
+  const canChange = atLeast(level, "agent");
   return (
     <>
-      <RequestDetail request={request} />
+      <RequestDetail request={request} canChange={canChange} />
       <RequestDocuments documents={documents} />
-      <RequestResearch request={request} report={report} />
-      <RequestRecordings requestId={request.id} recordings={recordings} />
+      <RequestResearch
+        request={request}
+        report={report}
+        canChange={canChange}
+      />
+      <RequestRecordings
+        requestId={request.id}
+        recordings={recordings}
+        canChange={canChange}
+      />
       <Track event="request_viewed" properties={requestProperties(request)} />
     </>
   );

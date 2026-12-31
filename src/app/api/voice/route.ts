@@ -1,7 +1,7 @@
 import { after } from "next/server";
 
 import { requestProperties, track } from "@/lib/analytics";
-import { currentUser } from "@/lib/auth";
+import { apiUser } from "@/lib/api-user";
 import { databaseUnavailable, reasonOf } from "@/lib/db";
 import { invalid, readJson } from "@/lib/json-body";
 import {
@@ -18,7 +18,6 @@ import {
   type BadAnswerVoiceResponse,
   type PostVoiceResponse,
   type TooManyVoiceResponse,
-  type UnauthorizedVoiceResponse,
   type UnavailableVoiceResponse,
 } from "./types";
 
@@ -60,13 +59,9 @@ function databaseDown(error: unknown): Response {
 
 export async function POST(request: Request) {
   // Each turn costs a model call, and the last one files a request.
-  const user = await currentUser();
-  if (!user) {
-    return Response.json(
-      { error: "Sign in first" } satisfies UnauthorizedVoiceResponse,
-      { status: 401, headers: noStore },
-    );
-  }
+  const signedIn = await apiUser("agent");
+  if (!signedIn.ok) return signedIn.response;
+  const { user } = signedIn;
   if (!canRun("triage")) return unavailable("The model isn't available");
 
   const json = await readJson(request, MAX_BODY_BYTES);

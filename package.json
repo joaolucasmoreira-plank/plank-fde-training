@@ -29,6 +29,7 @@
     "eval:calibrate": "node --env-file-if-exists=.env.local --conditions=react-server --disable-warning=MODULE_TYPELESS_PACKAGE_JSON cli/calibrate.ts",
     "routes": "node --env-file-if-exists=.env.local --conditions=react-server --disable-warning=MODULE_TYPELESS_PACKAGE_JSON cli/routes.ts",
     "frameworks": "node --env-file-if-exists=.env.local --conditions=react-server --disable-warning=MODULE_TYPELESS_PACKAGE_JSON cli/frameworks.ts",
+    "users": "node --env-file-if-exists=.env.local --conditions=react-server --disable-warning=MODULE_TYPELESS_PACKAGE_JSON cli/users.ts",
     "knowledge:index": "node --env-file-if-exists=.env.local --conditions=react-server --disable-warning=MODULE_TYPELESS_PACKAGE_JSON cli/knowledge-index.ts",
     "sync:commands": "node scripts/sync-commands.mjs",
     "check": "TURBO_TELEMETRY_DISABLED=1 turbo run generate:check lint format:check typecheck test build --output-logs=new-only"

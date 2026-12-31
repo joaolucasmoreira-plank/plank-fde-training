@@ -51,12 +51,12 @@ A deployment serves one customer, named by `CUSTOMER` as the app is built.
 
    Its name for the assistant is on the home page, at http://localhost:3000, or another port with `PORT=3055` before `pnpm start`, which ignores `CUSTOMER`, since the build carries it.
 
-   Build with the Neon Auth settings when you want to sign in. Without them, pages such as Requests are built as signed out, and always send you to sign in, even if you add the settings later.
+   To sign in, build with the Neon Auth settings and start it on a database you can fill, not `memory://`: run `CUSTOMER=<id> pnpm users add <email> admin "<name>"` on it first. Without those settings, pages such as Requests are built as signed out, and always send you to sign in, even if you add the settings later.
 
    A wrong file fails the build. Look for "is wrong" in the output, which says the file and the problem, several times over: `content/customers/<id>.json is wrong. filing.invoice: There is no team "finance".` Warnings about "Dynamic filesystem access" are harmless.
 
 4. Run `pnpm check` and merge. The check builds the customer in `CUSTOMER`, Fieldstone Supply when it's unset, so for a new one it finds only a typo in the rules or the wrong formatting. A wrong setting, team or role shows in step 3. It also replaces your build with that one, so repeat step 3 before you start the app again.
-5. To put it online, give it a deployment of its own, set up as [the README](../README.md#set-it-up-once) says, with `CUSTOMER=<id>`. Give it its own database, sign-in lists (`AUTH_ALLOWED_EMAILS` and `ADMIN_EMAILS`), Neon Auth, and Inngest account or environment, with its own keys. If 2 customers do share a database, [each reads only its own rows](data-layer.md#each-customers-rows). Nothing keeps them apart in the rest, so one's sign-ins or jobs would reach the other.
+5. To put it online, give it a deployment of its own, set up as [the README](../README.md#set-it-up-once) says, with `CUSTOMER=<id>`. Give it its own database, Neon Auth, and Inngest account or environment, with its own keys. If 2 customers do share a database, [each reads only its own rows](data-layer.md#each-customers-rows). Each has its own list of who may sign in. Nothing keeps them apart in the rest, so one's jobs would reach the other.
 
 What its file holds. Everything is required, unless it says otherwise:
 
@@ -142,13 +142,13 @@ The table is made the next time the database opens. [Entities](entities.md) says
 }
 ```
 
-| Setting  | What it is                                                                                                                            |
-| -------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| `name`   | One record, in lowercase words joined by hyphens. The file has the same name, and the button says "Add location"                      |
-| `plural` | Several. It names the table and the addresses                                                                                         |
-| `label`  | The page's title and its link                                                                                                         |
-| `access` | `admin`: at `/admin/<plural>` and `/api/admin/<plural>`, for admins. `user`: at `/<plural>` and `/api/<plural>`, for anyone signed in |
-| `fields` | In the order of the form and the table, at least one of them required                                                                 |
+| Setting  | What it is                                                                                                                                             |
+| -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `name`   | One record, in lowercase words joined by hyphens. The file has the same name, and the button says "Add location"                                       |
+| `plural` | Several. It names the table and the addresses                                                                                                          |
+| `label`  | The page's title and its link                                                                                                                          |
+| `access` | `admin`: at `/admin/<plural>` and `/api/admin/<plural>`, for admins. `user`: at `/<plural>` and `/api/<plural>`, where viewers read and agents add too |
+| `fields` | In the order of the form and the table, at least one of them required                                                                                  |
 
 Every field has a `name` in camelCase, a `label` and a `type`, and can be `required`:
 

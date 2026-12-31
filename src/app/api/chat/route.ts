@@ -1,7 +1,7 @@
 import { after } from "next/server";
 
 import { chatTools, checkMessages, streamReply } from "@/lib/chat";
-import { currentUser } from "@/lib/auth";
+import { apiUser } from "@/lib/api-user";
 import { config } from "@/lib/config";
 import { compact, contextNote } from "@/lib/context";
 import { databaseUnavailable, reasonOf } from "@/lib/db";
@@ -16,7 +16,6 @@ import { customerTools } from "@/lib/tools";
 import {
   PostChatRequest,
   type TooManyChatResponse,
-  type UnauthorizedChatResponse,
   type UnavailableChatResponse,
 } from "./types";
 import { withTrace } from "@/lib/tracing";
@@ -38,13 +37,9 @@ export const maxDuration = 60;
 
 export async function POST(request: Request) {
   // Each reply costs money, so only signed-in people get one.
-  const user = await currentUser();
-  if (!user) {
-    return Response.json(
-      { error: "Sign in first" } satisfies UnauthorizedChatResponse,
-      { status: 401, headers: { "Cache-Control": "no-store" } },
-    );
-  }
+  const signedIn = await apiUser("agent");
+  if (!signedIn.ok) return signedIn.response;
+  const { user } = signedIn;
 
   if (!canRun("chat")) {
     return Response.json(

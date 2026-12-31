@@ -8,17 +8,19 @@ import { useEffect, useRef } from "react";
 import { buttonVariants } from "@/components/ui/button";
 
 /**
- * The header's menu: a button with the person's name that opens their links
- * below it. It's a <details>, so it opens and its links work without
+ * The header's menu: a button with the person's name and level that opens
+ * their links below it. A long name is cut, never the level. It's a <details>, so it opens and its links work without
  * JavaScript; with it, the menu also closes on a pick, a click outside,
  * Escape, and a move to another page.
  */
 export function AccountMenu({
-  label,
+  name,
+  level,
   title,
   children,
 }: {
-  label: string;
+  name: string;
+  level: string;
   title: string;
   children: React.ReactNode;
 }) {
@@ -71,7 +73,8 @@ export function AccountMenu({
           "cursor-pointer list-none gap-1 px-2 sm:px-2.5 [&::-webkit-details-marker]:hidden",
         )}
       >
-        <span className="max-w-40 truncate">{label}</span>
+        <span className="max-w-28 truncate sm:max-w-40">{name}</span>
+        <span>· {level}</span>
         <ChevronDown
           aria-hidden
           className="size-4 transition-transform group-open:rotate-180"

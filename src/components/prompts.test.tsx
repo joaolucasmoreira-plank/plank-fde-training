@@ -11,14 +11,14 @@ import { systemName, systemPrompt } from "@/lib/system-prompt";
 vi.mock("next/server", () => ({ connection: vi.fn(async () => {}) }));
 vi.mock("next/cache", () => ({ refresh: vi.fn() }));
 
-const requireAdmin = vi.hoisted(() =>
-  vi.fn<(path: string) => Promise<User>>(async () => ({
+const requireUser = vi.hoisted(() =>
+  vi.fn<(path: string, needed: string) => Promise<User>>(async () => ({
     email: "ada@example.com",
     name: "Ada",
-    admin: true,
+    level: "admin",
   })),
 );
-vi.mock("@/lib/auth", () => ({ requireAdmin }));
+vi.mock("@/lib/auth", () => ({ requireUser }));
 
 const render = async () => renderToStaticMarkup(await Prompts());
 
@@ -28,12 +28,12 @@ beforeEach(async () => {
 
 describe("Prompts", () => {
   it("checks the visitor is an admin before it reads or saves anything", async () => {
-    requireAdmin.mockRejectedValueOnce(
+    requireUser.mockRejectedValueOnce(
       new Error("NEXT_HTTP_ERROR_FALLBACK;404"),
     );
 
     await expect(render()).rejects.toThrow("404");
-    expect(requireAdmin).toHaveBeenLastCalledWith("/admin/prompts");
+    expect(requireUser).toHaveBeenLastCalledWith("/admin/prompts", "admin");
     expect(await query("select * from prompts")).toEqual([]);
   });
 

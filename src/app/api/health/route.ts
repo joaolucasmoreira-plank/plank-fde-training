@@ -12,11 +12,10 @@ export async function GET() {
   await connection();
 
   const headers = { "Cache-Control": "no-store" };
-  // Which commit runs tells an attacker which known bugs it has, so only a
-  // signed-in person sees it.
-  const commit = (await currentUser()) ? { commit: config.commit } : {};
-
   if (await databaseReachable()) {
+    // Which commit runs tells an attacker which known bugs it has, so only a
+    // signed-in person sees it. Asked only now, since it reads the database.
+    const commit = (await currentUser()) ? { commit: config.commit } : {};
     return Response.json(
       {
         status: "ok",
@@ -30,7 +29,6 @@ export async function GET() {
   return Response.json(
     {
       status: "error",
-      ...commit,
       database: "unreachable",
     } satisfies UnavailableHealthResponse,
     { status: 503, headers },

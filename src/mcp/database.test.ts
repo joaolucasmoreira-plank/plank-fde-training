@@ -33,6 +33,7 @@ const tables = [
   "notifications",
   "page_copies",
   "page_reads",
+  "people",
   "prompts",
   "rate_limits",
   "recordings",
@@ -280,6 +281,7 @@ describe("the database MCP server", () => {
       "It can read public.memories.",
       "It can read public.memory_resets.",
       "It can read public.page_copies.",
+      "It can read public.people.",
       "It can read public.roles.",
     ];
 
@@ -290,6 +292,7 @@ describe("the database MCP server", () => {
         create table memory_resets (id serial primary key);
         create table page_copies (id serial primary key);
         create table roles (email text, role text);
+        create table people (email text, level text);
         create table notes (id serial primary key);
         create role reader;
         grant usage on schema public to reader;
@@ -336,6 +339,12 @@ describe("the database MCP server", () => {
     it("names who holds each role", async () => {
       await db.exec("grant select on roles to reader; set role reader");
 
+      expect(await privateAccess(as(db))).toEqual([readable[4]]);
+    });
+
+    it("names who may sign in", async () => {
+      await db.exec("grant select on people to reader; set role reader");
+
       expect(await privateAccess(as(db))).toEqual([readable[3]]);
     });
 
@@ -357,7 +366,9 @@ describe("the database MCP server", () => {
     });
 
     it("accepts a database without the tables", async () => {
-      await db.exec("drop table memories, memory_resets, page_copies, roles");
+      await db.exec(
+        "drop table memories, memory_resets, page_copies, roles, people",
+      );
       await db.exec("set role reader");
 
       expect(await privateAccess(as(db))).toEqual([]);

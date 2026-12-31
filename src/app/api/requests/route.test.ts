@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
-import { currentUser } from "@/lib/auth";
+import { currentUser, type User } from "@/lib/auth";
 import { asOwner } from "@/lib/test-database";
 import { takeRateLimit } from "@/lib/rate-limit";
 import { createRequest, listRequests } from "@/lib/requests/store";
@@ -19,7 +19,11 @@ import {
 
 // Signed in unless a test says otherwise; src/lib/auth.test.ts tests the check.
 vi.mock("@/lib/auth", () => ({ currentUser: vi.fn() }));
-const ana = { email: "ana@example.com", name: "Ana", admin: false };
+const ana: User = {
+  email: "ana@example.com",
+  name: "Ana",
+  level: "agent",
+};
 
 vi.mock("next/server", async (importOriginal) => ({
   ...(await importOriginal<typeof import("next/server")>()),

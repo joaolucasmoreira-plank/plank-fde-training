@@ -5,10 +5,10 @@ import { describe, expect, it, vi } from "vitest";
 import VoicePage from "./page";
 
 const requireUser = vi.hoisted(() =>
-  vi.fn<(path: string) => Promise<User>>(async () => ({
+  vi.fn<(path: string, needed: string) => Promise<User>>(async () => ({
     email: "ana@example.com",
     name: "Ana",
-    admin: false,
+    level: "agent",
   })),
 );
 vi.mock("@/lib/auth", () => ({ requireUser }));
@@ -26,7 +26,7 @@ describe("/voice", () => {
   it("shows the voice line to a signed-in person", async () => {
     const markup = await render();
 
-    expect(requireUser).toHaveBeenLastCalledWith("/voice");
+    expect(requireUser).toHaveBeenLastCalledWith("/voice", "agent");
     expect(markup).toContain("Voice line</h1>");
     expect(markup).toContain("Interrupt cuts it off.");
     expect(markup).toContain("data-voice-line");

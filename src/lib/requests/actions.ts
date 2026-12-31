@@ -173,7 +173,7 @@ export async function submitRequest(
   _previous: SubmitRequestState,
   formData: FormData,
 ): Promise<SubmitRequestState> {
-  const user = await requireUser("/requests/new");
+  const user = await requireUser("/requests/new", "agent");
   const form = readForm(formData);
   if (!form.ok) return form.state;
 
@@ -195,7 +195,7 @@ export async function editRequest(
 ): Promise<SubmitRequestState> {
   // The bound id still comes from the browser, so check it.
   if (!z.uuid().safeParse(id).success) throw new Error("Invalid request id.");
-  await requireUser(`/requests/${id}/edit`);
+  await requireUser(`/requests/${id}/edit`, "agent");
 
   const form = readForm(formData);
   if (!form.ok) return form.state;
@@ -221,7 +221,7 @@ export async function changeStatus(id: string, status: Status): Promise<void> {
   // Bound arguments still come from the browser, so check them.
   const parsed = statusChangeSchema.safeParse({ id, status });
   if (!parsed.success) throw new Error("Invalid status change.");
-  await requireUser(`/requests/${parsed.data.id}`);
+  await requireUser(`/requests/${parsed.data.id}`, "agent");
 
   // A request that no longer exists re-renders as the not-found page.
   const request = await updateRequestStatus(parsed.data.id, parsed.data.status);
@@ -239,7 +239,7 @@ export async function changeStatus(id: string, status: Status): Promise<void> {
 export async function deleteRequest(id: string): Promise<void> {
   // The bound id still comes from the browser, so check it.
   if (!z.uuid().safeParse(id).success) throw new Error("Invalid request id.");
-  await requireUser(`/requests/${id}`);
+  await requireUser(`/requests/${id}`, "agent");
 
   const request = await removeRequest(id);
   if (request) {
@@ -265,7 +265,7 @@ export async function investigateRequest(
 ): Promise<InvestigateState> {
   // The bound id still comes from the browser, so check it.
   if (!z.uuid().safeParse(id).success) throw new Error("Invalid request id.");
-  const user = await requireUser(`/requests/${id}`);
+  const user = await requireUser(`/requests/${id}`, "agent");
 
   try {
     const limit = await takeRateLimit(investigationLimit, user.email);
@@ -340,7 +340,7 @@ export async function attachRecording(
 ): Promise<AttachRecordingState> {
   // The bound id still comes from the browser, so check it.
   if (!z.uuid().safeParse(id).success) throw new Error("Invalid request id.");
-  const user = await requireUser(`/requests/${id}`);
+  const user = await requireUser(`/requests/${id}`, "agent");
 
   const file = formData.get("recording");
   if (!(file instanceof File) || file.size === 0) {
@@ -482,7 +482,7 @@ export async function submitDocument(
   _previous: SubmitDocumentState,
   formData: FormData,
 ): Promise<SubmitDocumentState> {
-  const user = await requireUser("/requests/new");
+  const user = await requireUser("/requests/new", "agent");
 
   const file = formData.get("document");
   if (!(file instanceof File) || file.size === 0) {
@@ -556,7 +556,7 @@ export async function askAboutRecording(
   if (!z.uuid().safeParse(recordingId).success) {
     throw new Error("Invalid recording id.");
   }
-  const user = await requireUser("/requests");
+  const user = await requireUser("/requests", "agent");
 
   const question = questionSchema.safeParse(formData.get("question"));
   if (!question.success) {

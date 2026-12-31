@@ -1,7 +1,7 @@
 import { MockLanguageModelV4 } from "ai/test";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { currentUser } from "@/lib/auth";
+import { currentUser, type User } from "@/lib/auth";
 import { canRun } from "@/lib/routing";
 import type { Task } from "@/lib/settings";
 import { query } from "@/lib/db";
@@ -26,7 +26,11 @@ import {
 
 // Signed in unless a test says otherwise; src/lib/auth.test.ts tests the check.
 vi.mock("@/lib/auth", () => ({ currentUser: vi.fn() }));
-const ana = { email: "ana@example.com", name: "Ana", admin: false };
+const ana: User = {
+  email: "ana@example.com",
+  name: "Ana",
+  level: "agent",
+};
 
 // The small model is a fake a test sets.
 const small = vi.hoisted(() => ({

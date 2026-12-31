@@ -11,8 +11,8 @@ vi.mock("@/lib/ticket-actions", () => ({
   reconcileNow: vi.fn(),
 }));
 
-const requireAdmin = vi.hoisted(() => vi.fn(async () => {}));
-vi.mock("@/lib/auth", () => ({ requireAdmin }));
+const requireUser = vi.hoisted(() => vi.fn(async () => {}));
+vi.mock("@/lib/auth", () => ({ requireUser }));
 
 const ticketSource = vi.hoisted(() =>
   vi.fn<() => string | undefined>(() => "acme/tickets"),
@@ -39,12 +39,12 @@ afterEach(() => {
 
 describe("Tickets", () => {
   it("checks the visitor is an admin first", async () => {
-    requireAdmin.mockRejectedValueOnce(
+    requireUser.mockRejectedValueOnce(
       new Error("NEXT_HTTP_ERROR_FALLBACK;404"),
     );
 
     await expect(render()).rejects.toThrow("NEXT_HTTP_ERROR_FALLBACK;404");
-    expect(requireAdmin).toHaveBeenLastCalledWith("/admin/tickets");
+    expect(requireUser).toHaveBeenLastCalledWith("/admin/tickets", "admin");
   });
 
   it("says so when no ticketing system is connected, and still syncs", async () => {

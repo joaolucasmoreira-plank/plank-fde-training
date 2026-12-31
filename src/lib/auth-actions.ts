@@ -5,8 +5,9 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 
 import { customer } from "@/lib/customer";
-import { emailAllowed, emailCodes, neonAuth } from "@/lib/auth";
+import { emailCodes, neonAuth } from "@/lib/auth";
 import { safeNext } from "@/lib/auth-paths";
+import { personOf } from "@/lib/people";
 import {
   pruneSignInCounts,
   signInCheckEmailLimit,
@@ -35,25 +36,27 @@ const brokenMessage = "Sign-in isn't working right now. Try again in a minute.";
  * is allowed, and deletes the counts that have ended. Without an IP address,
  * as on a machine with no proxy, only the email is limited. The first entry of
  * x-forwarded-for is the client's: Vercel sets it and doesn't take it from the
- * client. The counts are the same whether or not the email is allowed.
+ * client. The counts are the same whether or not the email is on the list of
+ * people, which is read last.
  *
- * Accepted: someone who knows an allowed address can use up its limit, and its
+ * Accepted: someone who knows a listed address can use up its limit, and its
  * owner then waits up to 10 minutes.
  */
 async function withinLimits(
   byEmail: RateLimit,
   byIp: RateLimit,
   email: string,
-): Promise<"ok" | "over" | "broken"> {
+): Promise<"ok" | "unlisted" | "over" | "broken"> {
   try {
     await pruneSignInCounts();
     const ip = (await headers()).get("x-forwarded-for")?.split(",")[0].trim();
     if (ip && !(await takeRateLimit(byIp, ip)).allowed) return "over";
-    return (await takeRateLimit(byEmail, email)).allowed ? "ok" : "over";
+    if (!(await takeRateLimit(byEmail, email)).allowed) return "over";
+    return (await personOf(email)) ? "ok" : "unlisted";
   } catch (error) {
     // Only the error's name: a message could carry the email or the address.
     console.error(
-      "Sign-in counts couldn't be read:",
+      "Sign-in couldn't read the database:",
       error instanceof Error ? error.name : "unknown error",
     );
     return "broken";
@@ -62,7 +65,7 @@ async function withinLimits(
 
 /**
  * Signs in in two steps, without a password. First, with an email, sends a
- * 6-digit code to it, but only if AUTH_ALLOWED_EMAILS lists it; the answer is
+ * 6-digit code to it, but only if it's on the list of people; the answer is
  * the same either way, so the form doesn't say who may sign in. Then, with
  * the email and the code, signs in and opens `next`. With `change` set, goes
  * back to the first step, keeping the email, to use another one.
@@ -94,7 +97,7 @@ export async function signIn(
     );
     if (limits === "over") return { ...stay, error: tooMany };
     if (limits === "broken") return { ...stay, error: brokenMessage };
-    if (emailAllowed(email)) {
+    if (limits === "ok") {
       // Logged, but answered like a sent code: a different answer here would
       // tell anyone probing the form that this email is on the list.
       try {
@@ -125,7 +128,6 @@ export async function signIn(
     email,
     error: "That code didn't work. Check it, or send a new one.",
   } as const;
-  // Counted before the allowlist is looked at, so the answer is the same.
   const limits = await withinLimits(
     signInCheckEmailLimit,
     signInCheckIpLimit,
@@ -133,8 +135,8 @@ export async function signIn(
   );
   if (limits === "over") return { step: "code", email, error: tooMany };
   if (limits === "broken") return { step: "code", email, error: brokenMessage };
-  // No code went out to an email that isn't allowed, so none can work.
-  if (!emailAllowed(email)) return wrongCode;
+  // No code went out to an email that isn't listed, so none can work.
+  if (limits === "unlisted") return wrongCode;
 
   const broken = { step: "code", email, error: brokenMessage } as const;
   let failure: { message?: string; status?: number } | null;

@@ -15,8 +15,9 @@ export const adminSections = [
   { href: "/admin/prompts", label: "Prompts" },
   { href: "/admin/evals", label: "Evals" },
   { href: "/admin/tickets", label: "Tickets" },
-  { href: "/admin/settings", label: "Settings" },
   { href: "/admin/assistant", label: "Assistant" },
+  { href: "/admin/users", label: "Users" },
+  { href: "/admin/settings", label: "Settings" },
   ...entityLinks.admin,
 ];
 

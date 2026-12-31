@@ -77,10 +77,10 @@ vi.mock("@/lib/analytics", async (importOriginal) => ({
 
 // Signed in unless a test says otherwise; src/lib/auth.test.ts tests the check.
 const requireUser = vi.hoisted(() =>
-  vi.fn<(path: string) => Promise<User>>(async () => ({
+  vi.fn<(path: string, needed: string) => Promise<User>>(async () => ({
     email: "ana@example.com",
     name: "Ana",
-    admin: false,
+    level: "agent",
   })),
 );
 vi.mock("@/lib/auth", () => ({ requireUser }));
@@ -207,9 +207,9 @@ describe("signed out", () => {
       status: "open",
     });
     expect(requireUser.mock.calls).toEqual([
-      [`/requests/${request.id}`],
-      [`/requests/${request.id}/edit`],
-      [`/requests/${request.id}`],
+      [`/requests/${request.id}`, "agent"],
+      [`/requests/${request.id}/edit`, "agent"],
+      [`/requests/${request.id}`, "agent"],
     ]);
   });
 });

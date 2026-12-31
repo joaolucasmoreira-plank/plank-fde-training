@@ -4,7 +4,7 @@ import { reconcileNow, syncNow } from "./ticket-actions";
 
 const mocks = vi.hoisted(() => ({
   refresh: vi.fn(),
-  requireAdmin: vi.fn(async () => {}),
+  requireUser: vi.fn(async () => {}),
   syncTickets: vi.fn(),
   mapRequests: vi.fn(),
   mapContacts: vi.fn(),
@@ -12,7 +12,7 @@ const mocks = vi.hoisted(() => ({
   reconcile: vi.fn(),
 }));
 vi.mock("next/cache", () => ({ refresh: mocks.refresh }));
-vi.mock("@/lib/auth", () => ({ requireAdmin: mocks.requireAdmin }));
+vi.mock("@/lib/auth", () => ({ requireUser: mocks.requireUser }));
 vi.mock("@/lib/tickets", () => mocks);
 
 beforeEach(() => vi.clearAllMocks());
@@ -53,12 +53,12 @@ describe.each([
   });
 
   it("does nothing for someone who isn't an admin", async () => {
-    mocks.requireAdmin.mockRejectedValueOnce(
+    mocks.requireUser.mockRejectedValueOnce(
       new Error("NEXT_HTTP_ERROR_FALLBACK;404"),
     );
 
     await expect(action()).rejects.toThrow("NEXT_HTTP_ERROR_FALLBACK;404");
-    expect(mocks.requireAdmin).toHaveBeenCalledWith("/admin/tickets");
+    expect(mocks.requireUser).toHaveBeenCalledWith("/admin/tickets", "admin");
     expect(work).not.toHaveBeenCalled();
   });
 

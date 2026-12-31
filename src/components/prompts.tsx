@@ -1,7 +1,7 @@
 import { connection } from "next/server";
 
 import { NewVersionForm, SplitForm } from "@/components/prompt-forms";
-import { requireAdmin } from "@/lib/auth";
+import { requireUser } from "@/lib/auth";
 import { versions } from "@/lib/prompts";
 import { systemName, systemPrompt } from "@/lib/system-prompt";
 
@@ -11,7 +11,7 @@ import { systemName, systemPrompt } from "@/lib/system-prompt";
  * the not-found page.
  */
 export async function Prompts() {
-  await requireAdmin("/admin/prompts");
+  await requireUser("/admin/prompts", "admin");
   await connection();
   const all = await versions(systemName, systemPrompt);
 

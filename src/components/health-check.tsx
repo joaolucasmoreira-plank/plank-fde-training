@@ -126,7 +126,7 @@ function HealthResult({ health }: { health: Health }) {
           <Badge variant="destructive">Unreachable</Badge>
         )}
       </dd>
-      {health.commit && (
+      {health.status === "ok" && health.commit && (
         <>
           <dt className="text-muted-foreground">Commit</dt>
           <dd className="font-mono">{health.commit}</dd>

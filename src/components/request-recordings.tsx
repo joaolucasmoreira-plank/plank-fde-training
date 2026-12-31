@@ -19,23 +19,26 @@ export const readAt = new Intl.DateTimeFormat("en-GB", {
 });
 
 /** "1 on this request", "3 on this request", or none yet. */
-function recordingCount(count: number): string {
-  return count === 0
+function recordingCount(count: number, canChange: boolean): string {
+  if (count > 0) return `${count} on this request`;
+  return canChange
     ? `None yet. Attach a screen recording of up to 4 MB and ${customer.assistant} reads it into a timeline.`
-    : `${count} on this request`;
+    : "None yet.";
 }
 
 /**
  * A request's Recordings section: each recording attached to it, with its
- * length, when WorkBot read it, its timeline and a box for questions about
- * it, and a button that attaches another.
+ * length, when WorkBot read it, its timeline and, for those who may, a box for questions
+ * about it and a button that attaches another.
  */
 export function RequestRecordings({
   requestId,
   recordings,
+  canChange,
 }: {
   requestId: string;
   recordings: RecordingSummary[];
+  canChange: boolean;
 }) {
   return (
     <section
@@ -48,17 +51,19 @@ export function RequestRecordings({
             Recordings
           </h2>
           <p className="text-sm text-muted-foreground">
-            {recordingCount(recordings.length)}
+            {recordingCount(recordings.length, canChange)}
           </p>
         </div>
-        <FileUpload
-          action={attachRecording.bind(null, requestId)}
-          name="recording"
-          accept="video/*"
-          label="Attach a recording"
-          pending="Reading the recording…"
-          icon={<Video aria-hidden />}
-        />
+        {canChange && (
+          <FileUpload
+            action={attachRecording.bind(null, requestId)}
+            name="recording"
+            accept="video/*"
+            label="Attach a recording"
+            pending="Reading the recording…"
+            icon={<Video aria-hidden />}
+          />
+        )}
       </div>
 
       {recordings.map((recording) => {
@@ -92,9 +97,11 @@ export function RequestRecordings({
                 {customer.assistant} read the first {clock(upTo)}.
               </p>
             )}
-            <RecordingQuestion
-              action={askAboutRecording.bind(null, recording.id)}
-            />
+            {canChange && (
+              <RecordingQuestion
+                action={askAboutRecording.bind(null, recording.id)}
+              />
+            )}
           </article>
         );
       })}

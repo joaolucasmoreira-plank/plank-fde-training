@@ -2,7 +2,7 @@ import { connection } from "next/server";
 
 import { AdminCards, AdminSection } from "@/components/admin-section";
 import { TableCell, TableRow } from "@/components/ui/table";
-import { requireAdmin } from "@/lib/auth";
+import { requireUser } from "@/lib/auth";
 import {
   evalTasks,
   margin,
@@ -35,7 +35,7 @@ const score = ({ mean, sd, cases, runs }: Run) =>
  * else goes to sign in, or gets the not-found page.
  */
 export async function Evals() {
-  await requireAdmin("/admin/evals");
+  await requireUser("/admin/evals", "admin");
   await connection();
   const [recorded, nightly, health, frameworks, fleet] = await Promise.all([
     readScoreboard(),

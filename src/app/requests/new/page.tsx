@@ -20,7 +20,7 @@ export const maxDuration = 120;
 
 /** The document upload and the form, once the visitor is signed in. */
 async function NewRequestForm() {
-  await requireUser("/requests/new");
+  await requireUser("/requests/new", "agent");
   return (
     <>
       <section

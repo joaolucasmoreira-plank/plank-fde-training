@@ -28,9 +28,22 @@ const recording: RecordingSummary = {
 };
 
 describe("RequestRecordings", () => {
+  it("shows a recording without its question box to someone who can't change the request", () => {
+    const markup = renderToStaticMarkup(
+      <RequestRecordings
+        canChange={false}
+        requestId={requestId}
+        recordings={[recording]}
+      />,
+    );
+
+    expect(markup).toContain("refund-walkthrough.mp4</h3>");
+    expect(markup).not.toMatch(/<(form|button|input|textarea)/);
+  });
+
   it("says there are none yet and offers to attach one", () => {
     const markup = renderToStaticMarkup(
-      <RequestRecordings requestId={requestId} recordings={[]} />,
+      <RequestRecordings canChange requestId={requestId} recordings={[]} />,
     );
 
     expect(markup).toMatch(/<h2[^>]*>Recordings<\/h2>/);
@@ -43,6 +56,7 @@ describe("RequestRecordings", () => {
   it("shows each recording's name, length, when it was read, timeline and question box", () => {
     const markup = renderToStaticMarkup(
       <RequestRecordings
+        canChange
         requestId={requestId}
         recordings={[
           recording,
@@ -67,6 +81,7 @@ describe("RequestRecordings", () => {
   it("says where reading stopped when the recording gave the most frames", () => {
     const markup = renderToStaticMarkup(
       <RequestRecordings
+        canChange
         requestId={requestId}
         recordings={[{ ...recording, seconds: 250, frames: 90, readUpTo: 180 }]}
       />,
@@ -77,7 +92,11 @@ describe("RequestRecordings", () => {
 
   it("counts a single recording", () => {
     const markup = renderToStaticMarkup(
-      <RequestRecordings requestId={requestId} recordings={[recording]} />,
+      <RequestRecordings
+        canChange
+        requestId={requestId}
+        recordings={[recording]}
+      />,
     );
 
     expect(markup).toContain("1 on this request");

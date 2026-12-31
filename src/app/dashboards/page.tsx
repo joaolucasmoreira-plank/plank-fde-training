@@ -12,7 +12,7 @@ export const metadata: Metadata = {
 
 /** The generator, once the person is signed in. */
 async function SignedInGenerator() {
-  await requireUser("/dashboards");
+  await requireUser("/dashboards", "agent");
   return <Generator assistant={customer.assistant} />;
 }
 

@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { currentUser } from "@/lib/auth";
+import { currentUser, type User } from "@/lib/auth";
 import { query } from "@/lib/db";
 import { asOwner } from "@/lib/test-database";
 import { suppliersEntity } from "@/lib/fixtures/entity";
@@ -23,7 +23,11 @@ vi.mock("@/lib/rate-limit", async (importOriginal) => {
   return { ...actual, takeRateLimit: vi.fn(actual.takeRateLimit) };
 });
 
-const admin = { email: "ana@example.com", name: "Ana", admin: true };
+const admin: User = {
+  email: "ana@example.com",
+  name: "Ana",
+  level: "admin",
+};
 const forAll: Entity = { ...suppliersEntity, access: "user" };
 
 const post = (body: string, headers = { "Content-Type": "application/json" }) =>
@@ -62,22 +66,24 @@ describe("an entity's API", () => {
   });
 
   it.each([
-    ["signed out", null],
-    ["not an admin", { ...admin, admin: false }],
-  ])("answers 401 to someone %s, and saves nothing", async (_, user) => {
+    ["signed out", null, 401],
+    ["not an admin", { ...admin, level: "agent" as const }, 403],
+  ])("refuses someone %s, and saves nothing", async (_, user, status) => {
     vi.mocked(currentUser).mockResolvedValue(user);
     for (const response of [
       await getRecords(suppliersEntity),
       await postRecord(suppliersEntity, post(valid)),
     ]) {
-      expect(response.status).toBe(401);
-      expect(await response.json()).toEqual({ error: "Sign in first" });
+      expect(response.status).toBe(status);
     }
     expect(await query("select from suppliers")).toEqual([]);
   });
 
-  it("is open to anyone signed in when its access is user", async () => {
-    vi.mocked(currentUser).mockResolvedValue({ ...admin, admin: false });
+  it("is read by viewers and added to by agents when its access is user", async () => {
+    vi.mocked(currentUser).mockResolvedValue({ ...admin, level: "viewer" });
+    expect((await getRecords(forAll)).status).toBe(200);
+    expect((await postRecord(forAll, post(valid))).status).toBe(403);
+    vi.mocked(currentUser).mockResolvedValue({ ...admin, level: "agent" });
     expect((await postRecord(forAll, post(valid))).status).toBe(201);
     vi.mocked(currentUser).mockResolvedValue(null);
     expect((await postRecord(forAll, post(valid))).status).toBe(401);

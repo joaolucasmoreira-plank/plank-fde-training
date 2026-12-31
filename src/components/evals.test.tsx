@@ -9,16 +9,18 @@ import { recordTrace } from "@/lib/tracing";
 
 vi.mock("next/server", () => ({ connection: vi.fn(async () => {}) }));
 
-const { requireAdmin, readScoreboard, readNightlyRuns } = vi.hoisted(() => ({
-  requireAdmin: vi.fn<(path: string) => Promise<User>>(async () => ({
-    email: "ada@example.com",
-    name: "Ada",
-    admin: true,
-  })),
+const { requireUser, readScoreboard, readNightlyRuns } = vi.hoisted(() => ({
+  requireUser: vi.fn<(path: string, needed: string) => Promise<User>>(
+    async () => ({
+      email: "ada@example.com",
+      name: "Ada",
+      level: "admin",
+    }),
+  ),
   readScoreboard: vi.fn<() => Promise<Run[]>>(async () => []),
   readNightlyRuns: vi.fn<() => Promise<Run[] | null>>(async () => []),
 }));
-vi.mock("@/lib/auth", () => ({ requireAdmin }));
+vi.mock("@/lib/auth", () => ({ requireUser }));
 vi.mock("@/lib/scoreboard", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/scoreboard")>()),
   readScoreboard,
@@ -54,12 +56,12 @@ beforeEach(async () => {
 
 describe("Evals", () => {
   it("checks the visitor is an admin before it reads anything", async () => {
-    requireAdmin.mockRejectedValueOnce(
+    requireUser.mockRejectedValueOnce(
       new Error("NEXT_HTTP_ERROR_FALLBACK;404"),
     );
 
     await expect(render()).rejects.toThrow("NEXT_HTTP_ERROR_FALLBACK;404");
-    expect(requireAdmin).toHaveBeenLastCalledWith("/admin/evals");
+    expect(requireUser).toHaveBeenLastCalledWith("/admin/evals", "admin");
     expect(readScoreboard).not.toHaveBeenCalled();
   });
 

@@ -7,14 +7,14 @@ import { DocumentTitlesContext } from "@/components/document-titles";
 
 import AssistantPage from "./page";
 
-const requireAdmin = vi.hoisted(() =>
-  vi.fn<(path: string) => Promise<User>>(async () => ({
+const requireUser = vi.hoisted(() =>
+  vi.fn<(path: string, needed: string) => Promise<User>>(async () => ({
     email: "ada@example.com",
     name: "Ada",
-    admin: true,
+    level: "admin",
   })),
 );
-vi.mock("@/lib/auth", () => ({ requireAdmin }));
+vi.mock("@/lib/auth", () => ({ requireUser }));
 const createChat = vi.hoisted(() =>
   vi.fn(({ id }: { id: string; onMessages: unknown }) => ({ id })),
 );
@@ -33,7 +33,7 @@ vi.mock("@/components/chat", () => ({
 vi.mock("next/cache", () => ({ io: async () => {} }));
 
 async function render() {
-  // A rejected requireAdmin would log as a render error: keep it quiet.
+  // A rejected requireUser would log as a render error: keep it quiet.
   const { prelude } = await prerender(<AssistantPage />, {
     onError: () => {},
   });
@@ -46,7 +46,7 @@ describe("/admin/assistant", () => {
   it("shows the chat to an admin, in its panel", async () => {
     const markup = await render();
 
-    expect(requireAdmin).toHaveBeenLastCalledWith("/admin/assistant");
+    expect(requireUser).toHaveBeenLastCalledWith("/admin/assistant", "admin");
     expect(markup).toContain(">Assistant</h1>");
     expect(markup).toMatch(
       /<section[^>]*aria-label="Assistant"[^>]*h-\[32rem\]/,
@@ -86,7 +86,7 @@ describe("/admin/assistant", () => {
   });
 
   it("shows nothing to anyone but an admin", async () => {
-    requireAdmin.mockRejectedValueOnce(
+    requireUser.mockRejectedValueOnce(
       new Error("NEXT_HTTP_ERROR_FALLBACK;404"),
     );
 

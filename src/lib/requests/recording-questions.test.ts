@@ -22,10 +22,10 @@ vi.mock("@/lib/analytics", async (importOriginal) => ({
   track: vi.fn(async () => {}),
 }));
 const requireUser = vi.hoisted(() =>
-  vi.fn<(path: string) => Promise<User>>(async () => ({
+  vi.fn<(path: string, needed: string) => Promise<User>>(async () => ({
     email: "ana@example.com",
     name: "Ana",
-    admin: false,
+    level: "agent",
   })),
 );
 vi.mock("@/lib/auth", () => ({ requireUser }));

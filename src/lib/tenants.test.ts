@@ -159,6 +159,42 @@ describe("two customers on one database", () => {
     }
   });
 
+  it("each have a list of people of their own, first copied from the old settings", async () => {
+    vi.stubEnv("ADMIN_EMAILS", "ana.lima@example.com");
+    vi.stubEnv(
+      "AUTH_ALLOWED_EMAILS",
+      "ana.lima@example.com,bo@example.com,a..b@example.com,@acme.example",
+    );
+    await openAs(fieldstone);
+    const people = await import("./people");
+    expect(await people.listPeople()).toEqual([
+      { email: "ana.lima@example.com", name: "Ana Lima", level: "admin" },
+      { email: "bo@example.com", name: "Bo", level: "agent" },
+    ]);
+    await people.removePerson("bo@example.com");
+
+    // The other customer's list is empty, whatever the first one's has. Without
+    // an admin nobody is copied, since such a list could empty and fill again.
+    vi.stubEnv("ADMIN_EMAILS", "");
+    vi.stubEnv("AUTH_ALLOWED_EMAILS", "ana.lima@example.com");
+    await openAs(harbor);
+    const others = await import("./people");
+    expect(await others.personOf("ana.lima@example.com")).toBeNull();
+    await others.addPerson({
+      email: "ana.lima@example.com",
+      name: "Ana",
+      level: "viewer",
+    });
+
+    // A list with someone in it is left alone: a removal lasts.
+    vi.stubEnv("ADMIN_EMAILS", "ana.lima@example.com");
+    vi.stubEnv("AUTH_ALLOWED_EMAILS", "bo@example.com");
+    await openAs(fieldstone);
+    expect(await (await import("./people")).listPeople()).toEqual([
+      { email: "ana.lima@example.com", name: "Ana Lima", level: "admin" },
+    ]);
+  });
+
   it("search only their own copy of the same document", async () => {
     const path = "policies/customer-refunds";
     const paths = async () => {

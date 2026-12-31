@@ -2,7 +2,6 @@ import "server-only";
 
 import { z } from "zod";
 
-import { config } from "@/lib/config";
 import { customer } from "@/lib/customer";
 import { query } from "@/lib/db";
 import { reviewerRole } from "@/lib/rules";
@@ -19,12 +18,14 @@ const HeldRole = z.object({
 });
 export type HeldRole = z.infer<typeof HeldRole>;
 
-/** Every role an admin holds now. */
-export async function heldRoles(): Promise<HeldRole[]> {
+/** Every role that these admins hold. */
+export async function heldRoles(
+  admins: readonly string[],
+): Promise<HeldRole[]> {
   const rows = await query(
     `select email, role, given_by as "givenBy", given_at as "givenAt"
      from roles where email = any($1::text[]) order by given_at`,
-    [config.adminEmails],
+    [admins],
   );
   return rows.map((row) => HeldRole.parse(row));
 }
@@ -56,10 +57,11 @@ export async function removeRole(email: string, role: string): Promise<void> {
 export function reviewersOf(
   document: Parameters<typeof reviewerRole>[0],
   held: readonly HeldRole[],
+  admins: readonly string[],
 ): { emails: readonly string[]; role: string | null } {
   const id = reviewerRole(document);
   const emails = held.filter(({ role }) => role === id).map((r) => r.email);
-  if (emails.length === 0) return { emails: config.adminEmails, role: null };
+  if (emails.length === 0) return { emails: admins, role: null };
   return {
     emails,
     role: customer.roles.find((role) => role.id === id)?.name ?? null,

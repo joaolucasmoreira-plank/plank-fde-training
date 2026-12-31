@@ -4,10 +4,12 @@ import { connection } from "next/server";
 import { Suspense } from "react";
 
 import { customer } from "@/lib/customer";
+import { ForLevel } from "@/components/for-level";
 import { RequestFilters } from "@/components/request-filters";
 import { RequestsTable } from "@/components/requests-table";
 import { buttonVariants } from "@/components/ui/button";
 import { requireUser } from "@/lib/auth";
+import { atLeast } from "@/lib/levels";
 import { filterRequests, parseFilters } from "@/lib/requests/filter";
 import { parseSort, sortRequests } from "@/lib/requests/sort";
 import { listRequests } from "@/lib/requests/store";
@@ -23,7 +25,7 @@ async function RequestsList({
 }: {
   searchParams: PageProps<"/requests">["searchParams"];
 }) {
-  await requireUser("/requests");
+  const { level } = await requireUser("/requests", "viewer");
   await connection();
   const params = await searchParams;
   const sort = parseSort(params);
@@ -35,7 +37,12 @@ async function RequestsList({
   return (
     <div className="flex flex-col gap-6">
       <RequestFilters filters={filters} sort={sort} />
-      <RequestsTable requests={requests} sort={sort} filters={filters} />
+      <RequestsTable
+        requests={requests}
+        sort={sort}
+        filters={filters}
+        canFile={atLeast(level, "agent")}
+      />
     </div>
   );
 }
@@ -45,9 +52,13 @@ export default function RequestsPage({ searchParams }: PageProps<"/requests">) {
     <main className="mx-auto flex w-full max-w-3xl flex-col gap-8 px-6 py-16">
       <div className="flex items-center justify-between gap-4">
         <h1 className="text-2xl font-semibold tracking-tight">Requests</h1>
-        <Link href="/requests/new" className={buttonVariants()}>
-          New request
-        </Link>
+        <Suspense fallback={null}>
+          <ForLevel level="agent">
+            <Link href="/requests/new" className={buttonVariants()}>
+              New request
+            </Link>
+          </ForLevel>
+        </Suspense>
       </div>
 
       <Suspense

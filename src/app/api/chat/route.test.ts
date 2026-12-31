@@ -2,7 +2,7 @@ import { simulateReadableStream } from "ai";
 import { MockLanguageModelV4 } from "ai/test";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { currentUser } from "@/lib/auth";
+import { currentUser, type User } from "@/lib/auth";
 import { query } from "@/lib/db";
 import { asOwner } from "@/lib/test-database";
 import { forgetAll, listMemories, remember } from "@/lib/memory";
@@ -23,7 +23,11 @@ import {
 
 // Signed in unless a test says otherwise; src/lib/auth.test.ts tests the check.
 vi.mock("@/lib/auth", () => ({ currentUser: vi.fn() }));
-const ana = { email: "ana@example.com", name: "Ana", admin: false };
+const ana: User = {
+  email: "ana@example.com",
+  name: "Ana",
+  level: "agent",
+};
 
 const settings = vi.hoisted(() => ({
   anthropicApiKey: "sk-ant-api03-test" as string | undefined,

@@ -16,7 +16,7 @@ describe("askerId", () => {
     vi.mocked(currentUser).mockResolvedValue({
       email: "ana@example.com",
       name: "Ana",
-      admin: false,
+      level: "agent",
     });
     expect(await askerId()).toBe("ana@example.com");
   });

@@ -1,5 +1,5 @@
 import { requestProperties, track } from "@/lib/analytics";
-import { currentUser } from "@/lib/auth";
+import { apiUser } from "@/lib/api-user";
 import { databaseUnavailable, reasonOf } from "@/lib/db";
 import { ingest, UnreadablePageError } from "@/lib/documents";
 import {
@@ -20,7 +20,6 @@ import {
   type BadReadingDocumentsResponse,
   type PostDocumentsResponse,
   type TooManyDocumentsResponse,
-  type UnauthorizedDocumentsResponse,
   type UnavailableDocumentsResponse,
 } from "./types";
 
@@ -107,13 +106,9 @@ function sourceName(address: string): string {
 
 export async function POST(request: Request) {
   // Each document costs two model calls and files a request.
-  const user = await currentUser();
-  if (!user) {
-    return Response.json(
-      { error: "Sign in first" } satisfies UnauthorizedDocumentsResponse,
-      { status: 401, headers: noStore },
-    );
-  }
+  const signedIn = await apiUser("agent");
+  if (!signedIn.ok) return signedIn.response;
+  const { user } = signedIn;
   if (!canRun("triage", "extract"))
     return unavailable("The model isn't available");
 

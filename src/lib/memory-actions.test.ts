@@ -25,10 +25,10 @@ vi.mock("next/cache", () => ({ refresh }));
 // Signed in as Ana unless a test says otherwise; src/lib/auth.test.ts tests
 // the check.
 const requireUser = vi.hoisted(() =>
-  vi.fn<(path: string) => Promise<User>>(async () => ({
+  vi.fn<(path: string, needed: string) => Promise<User>>(async () => ({
     email: "ana@example.com",
     name: "Ana",
-    admin: false,
+    level: "agent",
   })),
 );
 vi.mock("@/lib/auth", () => ({ requireUser }));
@@ -72,7 +72,7 @@ describe("forgetMemory", () => {
   it("forgets that one memory of the signed-in person and refreshes the page", async () => {
     await forgetMemory(await idOf(ana, team.text));
 
-    expect(requireUser).toHaveBeenCalledWith("/settings");
+    expect(requireUser).toHaveBeenCalledWith("/settings", "viewer");
     expect(await listMemories(ana)).toEqual([short]);
     expect(await listMemories(bruno)).toHaveLength(2);
     expect(refresh).toHaveBeenCalledOnce();
@@ -120,7 +120,7 @@ describe("forgetEverything", () => {
   it("forgets everything about the signed-in person, and nobody else", async () => {
     await forgetEverything();
 
-    expect(requireUser).toHaveBeenCalledWith("/settings");
+    expect(requireUser).toHaveBeenCalledWith("/settings", "viewer");
     expect(await listMemories(ana)).toEqual([]);
     expect(memoryNote(await recall(ana))).toBe("");
     expect(await listMemories(bruno)).toHaveLength(2);

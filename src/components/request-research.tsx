@@ -23,16 +23,18 @@ function findingCount(count: number): string {
 
 /**
  * A request's Research section: its latest report, when it was written, how
- * many findings it has and what it cost, and a button that investigates the
- * request again. A report written before the request's title or details were
+ * many findings it has and what it cost, and, for those who may, a button that
+ * investigates the request again. A report written before the request's title or details were
  * edited says so.
  */
 export function RequestResearch({
   request,
   report,
+  canChange,
 }: {
   request: WorkRequest;
   report: Report | undefined;
+  canChange: boolean;
 }) {
   return (
     <section
@@ -54,13 +56,13 @@ export function RequestResearch({
               {report.dollars.toFixed(4)}
             </>
           ) : (
-            `No report yet. Investigate to have ${customer.assistant} look into this request in the knowledge base and on the web.`
+            `No report yet.${canChange ? ` Investigate to have ${customer.assistant} look into this request in the knowledge base and on the web.` : ""}`
           )}
         </p>
         {report && !reportIsCurrent(report, request) && (
           <p className="text-sm text-amber-700 dark:text-amber-400">
             This report was written before the request was last edited.
-            Investigate again to research it as it reads now.
+            {canChange && " Investigate again to research it as it reads now."}
           </p>
         )}
       </div>
@@ -74,7 +76,9 @@ export function RequestResearch({
         />
       )}
 
-      <InvestigateForm action={investigateRequest.bind(null, request.id)} />
+      {canChange && (
+        <InvestigateForm action={investigateRequest.bind(null, request.id)} />
+      )}
     </section>
   );
 }

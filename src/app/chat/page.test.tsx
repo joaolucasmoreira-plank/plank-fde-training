@@ -8,10 +8,10 @@ import { DocumentTitlesContext } from "@/components/document-titles";
 import ChatPage from "./page";
 
 const requireUser = vi.hoisted(() =>
-  vi.fn<(path: string) => Promise<User>>(async () => ({
+  vi.fn<(path: string, needed: string) => Promise<User>>(async () => ({
     email: "ana@example.com",
     name: "Ana",
-    admin: false,
+    level: "agent",
   })),
 );
 vi.mock("@/lib/auth", () => ({ requireUser }));
@@ -38,7 +38,7 @@ describe("/chat", () => {
   it("shows the chat to a signed-in person", async () => {
     const markup = await render();
 
-    expect(requireUser).toHaveBeenLastCalledWith("/chat");
+    expect(requireUser).toHaveBeenLastCalledWith("/chat", "agent");
     expect(markup).toContain("data-chat");
     expect(markup).toContain('aria-label="Conversations"');
     expect(markup).toContain("New chat");

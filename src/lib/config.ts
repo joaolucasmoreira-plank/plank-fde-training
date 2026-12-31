@@ -1,7 +1,6 @@
 import "server-only";
 
 // A relative path with its extension: cli/chat.ts runs this file in Node.
-import { emailListed } from "./email-list.ts";
 
 // The only module that reads process.env. Everything else imports `config`.
 // Vercel sets these variables on every deployment; on your machine they're
@@ -269,20 +268,6 @@ function readEmailList(name: string, domains: boolean): readonly string[] {
   });
 }
 
-/** The admins the allowed list doesn't cover: they'd get notices and couldn't sign in. */
-function checkAdminsAllowed(
-  allowed: readonly string[],
-  admins: readonly string[],
-): readonly string[] {
-  const missing = admins.filter((admin) => !emailListed(admin, allowed));
-  if (missing.length > 0) {
-    throw new Error(
-      `ADMIN_EMAILS names ${missing.join(", ")}, which AUTH_ALLOWED_EMAILS doesn't cover. An admin must be allowed to sign in: add them to AUTH_ALLOWED_EMAILS or remove them from ADMIN_EMAILS.`,
-    );
-  }
-  return admins;
-}
-
 function readCustomer(): string {
   const value = process.env.CUSTOMER || "fieldstone-supply";
   // It becomes a file's name, and the end of a constraint's in
@@ -294,8 +279,6 @@ function readCustomer(): string {
   }
   return value;
 }
-
-const allowedEmails = readEmailList("AUTH_ALLOWED_EMAILS", true);
 
 export const config = {
   // The customer to serve, a file in content/customers. next.config.ts writes
@@ -322,13 +305,10 @@ export const config = {
   chatContextBudget: readChatContextBudget(),
   alertDailyDollars: readAlertDailyDollars(),
   neonAuth: readNeonAuth(),
-  // Who may sign in (AUTH_ALLOWED_EMAILS) and who is an admin (ADMIN_EMAILS).
-  // An admin must be allowed to sign in too.
-  allowedEmails,
-  adminEmails: checkAdminsAllowed(
-    allowedEmails,
-    readEmailList("ADMIN_EMAILS", false),
-  ),
+  // Who could sign in, and who was an admin, before the list of people
+  // (src/lib/people.ts). They only fill an empty list (src/lib/db.ts).
+  allowedEmails: readEmailList("AUTH_ALLOWED_EMAILS", true),
+  adminEmails: readEmailList("ADMIN_EMAILS", false),
 } as const;
 
 export type Config = typeof config;

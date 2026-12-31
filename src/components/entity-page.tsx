@@ -5,9 +5,10 @@ import { AdminSection } from "@/components/admin-section";
 import { EntityForm } from "@/components/entity-form";
 import { TableCell, TableRow } from "@/components/ui/table";
 import { UtcTime } from "@/components/utc-time";
-import { requireAdmin, requireUser } from "@/lib/auth";
-import { type Entity, maxLengthOf, pagePath } from "@/lib/entity";
+import { requireUser } from "@/lib/auth";
+import { type Entity, levelsOf, maxLengthOf, pagePath } from "@/lib/entity";
 import { listRecords } from "@/lib/entity-store";
+import { atLeast } from "@/lib/levels";
 
 /** The page of an entity: a form that adds a record, then the latest ones. */
 export function EntityPage({ entity }: { entity: Entity }) {
@@ -28,25 +29,27 @@ export function EntityPage({ entity }: { entity: Entity }) {
   );
 }
 
-/** The form and the 100 latest records, for those with access. */
+/** The 100 latest records, with the form for those who may add one. */
 export async function EntityRecords({ entity }: { entity: Entity }) {
   // Never prerendered: the list changes with every new record.
   await connection();
-  const require = entity.access === "admin" ? requireAdmin : requireUser;
-  await require(pagePath(entity));
+  const levels = levelsOf(entity);
+  const { level } = await requireUser(pagePath(entity), levels.read);
   const records = await listRecords(entity);
   const { name, plural, fields } = entity;
 
   return (
     <>
-      <EntityForm
-        plural={plural}
-        submitLabel={`Add ${name.replaceAll("-", " ")}`}
-        fields={fields.map((field) => ({
-          ...field,
-          maxLength: maxLengthOf(field),
-        }))}
-      />
+      {atLeast(level, levels.add) && (
+        <EntityForm
+          plural={plural}
+          submitLabel={`Add ${name.replaceAll("-", " ")}`}
+          fields={fields.map((field) => ({
+            ...field,
+            maxLength: maxLengthOf(field),
+          }))}
+        />
+      )}
       <AdminSection
         id="records"
         title="Newest first, up to 100"

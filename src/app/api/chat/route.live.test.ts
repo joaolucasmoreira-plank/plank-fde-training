@@ -13,7 +13,7 @@ vi.mock("@/lib/auth", () => ({
   currentUser: async () => ({
     email: "live@example.com",
     name: "Live",
-    admin: false,
+    level: "agent",
   }),
 }));
 

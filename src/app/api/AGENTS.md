@@ -33,8 +33,8 @@ The routes of the entities in `content/entities`, such as `/api/admin/vendors`, 
 | 200  | A read, or any other success that doesn't create something.                            | The method's response schema.                                              |
 | 201  | A `POST` that created something.                                                       | The method's response schema, holding what was created.                    |
 | 400  | Input failed validation, or the body isn't valid JSON.                                 | `{ error: "Invalid request", issues: [{ path, message }] }`, nothing else. |
-| 401  | No one is signed in, or the person isn't allowed. Checked first, before the body.      | `{ error: "Sign in first" }`, with `Cache-Control: no-store`.              |
-| 403  | A browser sent form data from another site (`Sec-Fetch-Site`).                         | `{ error }`                                                                |
+| 401  | No one is signed in, or the person isn't on the list. Checked first, before the body.  | `{ error: "Sign in first" }`, with `Cache-Control: no-store`.              |
+| 403  | The person's level is too low, or a browser sent form data from another site.          | `{ error }`                                                                |
 | 413  | The body is over the route's size limit. Refused before it is read.                    | `{ error }`                                                                |
 | 415  | A body method was sent without the `Content-Type` it takes.                            | `{ error }`                                                                |
 | 429  | The person went over a rate limit from `@/lib/rate-limit`.                             | `{ error: "Too many requests" }`, with `Retry-After` and `no-store`.       |
@@ -47,7 +47,7 @@ Every 400 has the same shape, so clients handle all of them one way. Body method
 
 Answers that depend on stored data send `Cache-Control: no-store`.
 
-Every route that reads or changes requests, or costs money to answer (`/api/chat`, `/api/documents`, `/api/generate`, `/api/intake`, `/api/transcribe`, `/api/voice`), checks `currentUser()` from `@/lib/auth` first and answers 401 without it; the proxy doesn't run on `/api`, so the route is the only check. `/api/health` stays open, but names the deployed commit only to a signed-in person.
+Every route that reads or changes requests, or costs money to answer (`/api/chat`, `/api/documents`, `/api/generate`, `/api/intake`, `/api/transcribe`, `/api/voice`), calls `apiUser(level)` from `@/lib/api-user` first, and sends the 401 or 403 it answers, which are written only there. Reading takes a `viewer`, and changing something or calling a model an `agent`. The proxy doesn't run on `/api`, so the route is the only check. `/api/health` stays open, but names the deployed commit only to a signed-in person.
 
 A route that creates something or costs money to answer also takes a rate limit from `@/lib/rate-limit` (`takeRateLimit`), per signed-in person and counted in Postgres, after the input is valid and just before the work: `POST /api/requests`, `POST /api/intake` and `POST /api/documents` share `requestCreationLimit` with the intake form, `/api/chat` has `chatReplyLimit`, `/api/voice` takes `chatReplyLimit` for each turn and `requestCreationLimit` just before it files, `/api/transcribe` has `transcriptionLimit`, and `/api/generate` has `generateLimit`. Invalid input doesn't count. When the count can't be read, the route answers 503 rather than skipping the limit.
 

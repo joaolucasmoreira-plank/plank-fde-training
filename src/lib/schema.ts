@@ -4,6 +4,7 @@ import { inboxStatuses } from "./inbox-options.ts";
 import { teams } from "./customer.ts";
 import { entities } from "./entities.ts";
 import { tableStatements } from "./entity.ts";
+import { levels } from "./levels.ts";
 import { priorities, statuses } from "./requests/options.ts";
 
 // The database schema, run in order every time the database opens. Each
@@ -40,6 +41,7 @@ const naturalKeys = [
   ["contacts_pkey", "contacts", "primary key", "id"],
   ["page_copies_pkey", "page_copies", "primary key", "person, url_hash"],
   ["roles_pkey", "roles", "primary key", "email, role"],
+  ["people_pkey", "people", "primary key", "email"],
 ] as const;
 
 export const schema: readonly string[] = [
@@ -401,14 +403,21 @@ export const schema: readonly string[] = [
     given_at timestamptz not null default now(),
     primary key (email, role)
   )`,
-  // What people tell WorkBot about themselves, the pages they had it read and
-  // the roles they hold stay out of the database MCP
+  // Who may sign in, and what they may do (src/lib/people.ts).
+  `create table if not exists people (
+    email text primary key check (email = lower(email)),
+    name text not null,
+    level text not null check (level in (${oneOf(levels)})),
+    added_at timestamptz not null default now()
+  )`,
+  // What people tell WorkBot about themselves, the pages they had it read, the
+  // roles they hold and the list of people itself stay out of the database MCP
   // server's reach (mcp/database-role.sql), even though the role's default
   // privileges let it read every new table.
   `do $$
   begin
     if exists (select from pg_roles where rolname = 'workbot_readonly') then
-      revoke all on memories, memory_resets, page_copies, roles from workbot_readonly;
+      revoke all on memories, memory_resets, page_copies, roles, people from workbot_readonly;
     end if;
   end
   $$`,

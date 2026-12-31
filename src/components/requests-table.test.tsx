@@ -19,6 +19,7 @@ describe("RequestsTable", () => {
   it("shows a row per request, in the order given, with its badges", () => {
     const markup = renderToStaticMarkup(
       <RequestsTable
+        canFile
         requests={[
           request({ title: "Refund for order 4411", team: "finance" }),
           request({
@@ -47,7 +48,7 @@ describe("RequestsTable", () => {
 
   it("links each heading to sort by its column, in its first direction", () => {
     const markup = renderToStaticMarkup(
-      <RequestsTable requests={[request({})]} />,
+      <RequestsTable canFile requests={[request({})]} />,
     );
 
     expect(markup).toContain('href="?sort=title&amp;dir=asc"');
@@ -60,6 +61,7 @@ describe("RequestsTable", () => {
   it("marks the active column and links it to the reverse order", () => {
     const markup = renderToStaticMarkup(
       <RequestsTable
+        canFile
         requests={[request({})]}
         sort={{ key: "priority", dir: "desc" }}
       />,
@@ -74,7 +76,7 @@ describe("RequestsTable", () => {
 
   it("has plain headings when it isn't sortable", () => {
     const markup = renderToStaticMarkup(
-      <RequestsTable requests={[request({})]} sortable={false} />,
+      <RequestsTable canFile requests={[request({})]} sortable={false} />,
     );
 
     for (const heading of ["Request", "Team", "Priority", "Status"]) {
@@ -87,7 +89,7 @@ describe("RequestsTable", () => {
     const first = request({ title: "Refund for order 4411" });
     const second = request({ title: "Guest wifi password rotation" });
     const markup = renderToStaticMarkup(
-      <RequestsTable requests={[first, second]} />,
+      <RequestsTable canFile requests={[first, second]} />,
     );
 
     for (const { id, title } of [first, second]) {
@@ -99,7 +101,10 @@ describe("RequestsTable", () => {
 
   it("escapes what people typed", () => {
     const markup = renderToStaticMarkup(
-      <RequestsTable requests={[request({ title: "<script>x</script>" })]} />,
+      <RequestsTable
+        canFile
+        requests={[request({ title: "<script>x</script>" })]}
+      />,
     );
 
     expect(markup).not.toContain("<script>");
@@ -109,6 +114,7 @@ describe("RequestsTable", () => {
   it("keeps the filters in each sort link", () => {
     const markup = renderToStaticMarkup(
       <RequestsTable
+        canFile
         requests={[request({})]}
         filters={{ team: "operations", status: "open" }}
       />,
@@ -121,7 +127,7 @@ describe("RequestsTable", () => {
 
   it("offers to clear the filters when none match", () => {
     const markup = renderToStaticMarkup(
-      <RequestsTable requests={[]} filters={{ status: "done" }} />,
+      <RequestsTable canFile requests={[]} filters={{ status: "done" }} />,
     );
 
     expect(markup).toContain("No matching requests");
@@ -133,6 +139,7 @@ describe("RequestsTable", () => {
   it("keeps the sort when clearing the filters", () => {
     const markup = renderToStaticMarkup(
       <RequestsTable
+        canFile
         requests={[]}
         filters={{ team: "it", status: "done" }}
         sort={{ key: "title", dir: "asc" }}
@@ -144,8 +151,19 @@ describe("RequestsTable", () => {
     );
   });
 
+  it("doesn't offer a new request to someone who can't file one", () => {
+    const markup = renderToStaticMarkup(
+      <RequestsTable canFile={false} requests={[]} />,
+    );
+
+    expect(markup).toContain("No requests yet");
+    expect(markup).not.toContain("/requests/new");
+  });
+
   it("offers a new request instead of an empty table", () => {
-    const markup = renderToStaticMarkup(<RequestsTable requests={[]} />);
+    const markup = renderToStaticMarkup(
+      <RequestsTable canFile requests={[]} />,
+    );
 
     expect(markup).toContain("No requests yet");
     expect(markup).toMatch(

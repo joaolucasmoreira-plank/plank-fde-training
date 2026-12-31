@@ -1,7 +1,7 @@
 import { after } from "next/server";
 
 import { requestProperties, track } from "@/lib/analytics";
-import { currentUser } from "@/lib/auth";
+import { apiUser } from "@/lib/api-user";
 import { databaseUnavailable, reasonOf } from "@/lib/db";
 import { intake } from "@/lib/intake";
 import { invalid, readJson } from "@/lib/json-body";
@@ -13,7 +13,6 @@ import {
   type BadTriageIntakeResponse,
   type PostIntakeResponse,
   type TooManyIntakeResponse,
-  type UnauthorizedIntakeResponse,
   type UnavailableIntakeResponse,
 } from "./types";
 import { withTrace } from "@/lib/tracing";
@@ -49,13 +48,9 @@ function databaseDown(error: unknown): Response {
 
 export async function POST(request: Request) {
   // Each message costs a model call and files a request.
-  const user = await currentUser();
-  if (!user) {
-    return Response.json(
-      { error: "Sign in first" } satisfies UnauthorizedIntakeResponse,
-      { status: 401, headers: noStore },
-    );
-  }
+  const signedIn = await apiUser("agent");
+  if (!signedIn.ok) return signedIn.response;
+  const { user } = signedIn;
   if (!canRun("triage")) return unavailable("The model isn't available");
 
   const json = await readJson(request, MAX_BODY_BYTES);
