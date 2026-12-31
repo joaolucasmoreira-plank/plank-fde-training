@@ -106,6 +106,11 @@ it("saves nothing for someone who isn't an admin, or without SECRETS_KEY", async
 });
 
 it("deletes the token of someone removed or no longer an admin, and keeps the others", async () => {
+  // As when an older version opens the database and puts its own back.
+  await asOwner(
+    `create or replace function revoke_issued_keys() returns trigger
+     language plpgsql as $$ begin return null; end $$`,
+  );
   await connectToken(ana, token);
   await connectToken(bo, token);
   await changeLevel(ana, "admin");

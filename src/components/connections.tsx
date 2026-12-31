@@ -33,9 +33,9 @@ export async function Connections() {
       <div className="flex flex-col gap-1">
         <h2 className="text-muted-foreground">Connections</h2>
         <p className="text-sm text-muted-foreground">
-          Connect your GitHub token, and the tickets and comments you have{" "}
-          {customer.assistant} write are filed as you. Without it, they’re filed
-          with {customer.assistant}’s own account.
+          Connect your GitHub token to file tickets and comments as you. For
+          now, it’s used only in the terminal chat, when you start it with{" "}
+          <code>pnpm chat --as {email}</code> on the same database as this page.
         </p>
       </div>
       {token && (

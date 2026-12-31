@@ -443,7 +443,7 @@ export const schema: readonly string[] = [
     connected_at timestamptz not null default now()
   )`,
   // Someone who is removed, or stops being an admin, may have copied the keys
-  // they issued, so those end with it, and their GitHub token is deleted. A trigger, since it sees the keys that
+  // they issued, so those end with it. A trigger, since it sees the keys that
   // were being issued as the change waited for its turn.
   `create or replace function revoke_issued_keys() returns trigger
   language plpgsql as $function$
@@ -451,7 +451,6 @@ export const schema: readonly string[] = [
     if tg_op = 'UPDATE' and new.level = 'admin' then return null; end if;
     update service_keys set revoked_at = now()
     where tenant = old.tenant and issued_by = old.email and revoked_at is null;
-    delete from github_tokens where tenant = old.tenant and email = old.email;
     return null;
   end
   $function$`,
@@ -463,6 +462,26 @@ export const schema: readonly string[] = [
       create trigger people_revoke_keys after update or delete on people
         for each row when (old.level = 'admin')
         execute function revoke_issued_keys();
+    end if;
+  end $do$`,
+  // Their GitHub token is deleted too. A function of its own: an older version
+  // that opens this database puts its own `revoke_issued_keys` back.
+  `create or replace function delete_github_token() returns trigger
+  language plpgsql as $function$
+  begin
+    if tg_op = 'UPDATE' and new.level = 'admin' then return null; end if;
+    delete from github_tokens where tenant = old.tenant and email = old.email;
+    return null;
+  end
+  $function$`,
+  `do $do$ begin
+    if not exists (
+      select from pg_trigger
+      where tgrelid = 'people'::regclass and tgname = 'people_delete_github_token'
+    ) then
+      create trigger people_delete_github_token after update or delete on people
+        for each row when (old.level = 'admin')
+        execute function delete_github_token();
     end if;
   end $do$`,
   // What people tell WorkBot about themselves, the pages they had it read, the

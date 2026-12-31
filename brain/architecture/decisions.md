@@ -378,7 +378,7 @@ Reversed by D16, Day 24.
 - **Why:** With one token, GitHub shows every ticket as the same account, so nobody can tell who asked.
 - **Why it never falls back:** When someone's token stops working, the write fails. Filing it as the app would hide who asked, which is what the token is for.
 - **Why the token is bound to its person:** Someone who can write to the table could otherwise copy an admin's row to their own and file as them. Bound to its customer and person, a copied row doesn't open.
-- **Why the database deletes it:** A trigger does it when someone is removed or stops being an admin, so no path that changes the list can forget to.
+- **Why the database deletes it:** A trigger does it when someone is removed or stops being an admin, so no path that changes the list can forget to. It's apart from the one that ends their service keys, which an older version of WorkBot would put back without it.
 - **What we accept:** Whoever has both the key and the database can open every token. The check before saving can't tell whether a token may write. Classic tokens are refused, so an outside collaborator of an organization can't connect one. Moving to a new key is a command someone runs.
 - **Principles:** It fails none of [the 7](principles.md). It passes 2, with a table in Postgres, and 7: Node encrypts, with no new package or service. A vault service would be one more thing that holds our access.
 - **To reverse:** Easy: unset `SECRETS_KEY` and delete the rows, and everything is filed with the app's token again.
