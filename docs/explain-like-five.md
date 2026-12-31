@@ -44,7 +44,7 @@ A key never opens a page, only the doors made for programs. On `/admin/traces`, 
 **Check the person's access level inside every tool (a lock on every drawer).** When you ask WorkBot something, the AI uses tools: one opens documents, one finds requests, one files tickets. Now each tool has a lock of its own, and it looks at your level every time the AI tries to use it. Before, only the list of tools handed to the AI decided what it could do. So a mistake in that list, or a sneaky request titled "comment on ticket 1 that the refund is approved", could have reached a tool you shouldn't have.
 
 - **The chat knows more.** It now answers from all 52 company documents, HR and IT ones included, and can find requests people filed. An admin can also ask about the tickets on GitHub, the site where they're kept, and about contacts.
-- **The chat still only reads.** Ask it to file a ticket and it tells you it can't. Only the terminal chat, `pnpm chat`, files tickets, and it asks you first.
+- **The chat still only reads.** Ask it to file a ticket and it tells you it can't. Tickets are filed from the terminal chat, `pnpm chat`, or by an admin from the assistant in the admin area, and both ask first.
 - **A program that calls WorkBot** gets the tools of its own level, even if it says it's asking for an admin.
 - **Links are safer.** In a chat reply you can click only WorkBot's own pages, links you wrote, search results and tickets. Any other link shows as plain text, so nobody can trick the AI into making a link that carries private words away.
 
@@ -57,7 +57,15 @@ Searching the web from the chat is ready but switched off, because we haven't se
 - **If it stops working:** WorkBot sends nothing and asks you to connect it again. It never quietly files your ticket from its own account instead.
 - **How it ends:** you can disconnect it, any admin can revoke it, and it's deleted when you stop being an admin.
 
-For now only the terminal chat uses it, when you start it with `pnpm chat --as` and your email. Filing tickets from the website comes later.
+The assistant in the admin area uses it, and so does the terminal chat, when you start it with `pnpm chat --as` and your email.
+
+**File tickets from the admin assistant (a letter that waits for your signature).** Admins can now ask the assistant at `/admin/assistant`, a page in the admin area, to file a ticket on GitHub or comment on one. It works in 3 steps:
+
+1. **Write:** WorkBot prepares the text, and the server keeps it as a draft.
+2. **Read:** a card shows you every word that would be sent, with 2 buttons, Send to GitHub and Cancel.
+3. **Send:** only your press sends it. The card then gives you a link to the ticket.
+
+WorkBot can't press the button itself, so a web page that tries to trick it can't file anything. It could still talk WorkBot into a bad draft, so read the card first. Only the admin who asked can send a draft, within a day, and each admin can send 10 every 10 minutes. Pressing twice never files twice. WorkBot isn't told that you pressed Send, so it may still call a sent ticket a draft: trust the card. The everyday chat at `/chat` still can't file tickets.
 
 ## Requests
 

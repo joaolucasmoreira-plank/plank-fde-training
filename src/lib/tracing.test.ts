@@ -6,6 +6,7 @@ import { z } from "zod";
 import * as db from "./db.ts";
 import { asOwner } from "./test-database.ts";
 import { query } from "./db.ts";
+import { cleanSavedErrors } from "./redact.ts";
 import {
   recordTrace,
   spend,
@@ -382,6 +383,80 @@ describe("recordTrace", () => {
     await recordTrace({ ...trace, error: quoting });
 
     expect((await rows())[0].error).toBe("AI_JSONParseError");
+  });
+});
+
+describe("a failed call's error", () => {
+  const trace = { ...chat, model: "claude-haiku-5-5", ms: 10 };
+
+  it("is saved with labels for personal data, and still says what went wrong", async () => {
+    const model = haiku({
+      doGenerate: async () => {
+        throw new Error(
+          "400 messages.0: can't read 'Call Ana on +1 209-555-0147 or ana@example.com'",
+        );
+      },
+    });
+    await expect(
+      generateText({ model, prompt: "Hi", maxRetries: 0 }),
+    ).rejects.toThrow("ana@example.com");
+
+    const error = "400 messages.0: can't read 'Call Ana on [phone] or [email]'";
+    expect(await rows()).toMatchObject([{ error, redacted: true }]);
+    expect((await traceSummary(1)).latest[0].error).toBe(error);
+  });
+
+  it("is cleaned before it's cut", async () => {
+    const text = `${"x".repeat(490)} ana.maria@example.com`;
+    await recordTrace({ ...trace, error: new Error(text) });
+    expect((await rows())[0].error).toBe(`${"x".repeat(490)} [email]`);
+  });
+});
+
+describe("cleaning the errors saved before", () => {
+  const save = (error: string | null) =>
+    query(
+      `insert into traces (person, name, prompt, model, ok, error)
+       values ('ana@example.com', 'chat', 'p@1', 'm', $1::text is null, $1)`,
+      [error],
+    );
+  const errors = async () => (await rows()).map(({ error }) => error);
+
+  it("replaces personal data once, and drops the end of one that was cut", async () => {
+    await save("Refused ana@example.com");
+    await save(`${"x ".repeat(245)}ana@exampl`);
+    // Cut inside an emoji, which Postgres would refuse.
+    await save(`${"y".repeat(459)}😀${"y".repeat(39)}`);
+    await save(null);
+
+    await cleanSavedErrors(query);
+    const cleaned = [
+      "Refused [email]",
+      "x ".repeat(229) + "x",
+      `${"y".repeat(459)}`,
+      null,
+    ];
+    expect(await errors()).toEqual(cleaned);
+
+    const run = vi.fn(query);
+    await cleanSavedErrors(run);
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(await errors()).toEqual(cleaned);
+  });
+
+  it("doesn't throw when it fails, and tries again the next time", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    await save("Refused ana@example.com");
+    await cleanSavedErrors((text, params) =>
+      text.startsWith("update")
+        ? Promise.reject(new Error("down"))
+        : query(text, params),
+    );
+    expect(log).toHaveBeenCalled();
+    expect(await errors()).toEqual(["Refused ana@example.com"]);
+
+    await cleanSavedErrors(query);
+    expect(await errors()).toEqual(["Refused [email]"]);
   });
 });
 

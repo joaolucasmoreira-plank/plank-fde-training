@@ -154,6 +154,10 @@ In Postgres:
 The logs of how late each ticket arrived and how each page read went (`ticket_log`,
 `page_reads`) hold no names, emails or links, and aren't deleted.
 
+A failed call's error in `traces` can quote what was sent. Emails, phone numbers, card and
+US Social Security numbers and API keys in it are replaced with labels, such as `[email]`,
+before it's saved. A name or a street address isn't.
+
 Outside Postgres:
 
 - **Inngest** keeps each run's data for its own retention period, which includes
