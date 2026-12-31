@@ -8,7 +8,7 @@ import { systemPrompt } from "./system-prompt";
 
 import { z } from "zod";
 import { tool, type Tool, type ToolCall } from "./tool";
-import { calculator, readUrl } from "./tools";
+import { calculator, readUrl, saveNoteTool } from "./tools";
 import { startTrace } from "./tracing";
 
 // read_url's real page reading, which the rule under test wraps.
@@ -280,6 +280,16 @@ describe("Session", () => {
       inputTokens: 300,
       outputTokens: 30,
     });
+  });
+
+  it("offers only the tools its level reaches, the public ones without a level", () => {
+    const { provider } = fakeProvider([]);
+    const tools = [calculator, saveNoteTool];
+
+    expect(new Session({ provider, tools }).tools).toEqual([calculator]);
+    expect(new Session({ provider, tools, level: "agent" }).tools).toEqual(
+      tools,
+    );
   });
 
   it("keeps a reply that only called tools, saying which ran", async () => {

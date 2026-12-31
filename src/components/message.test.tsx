@@ -258,6 +258,16 @@ describe("Message", () => {
     expect(markup).not.toContain("evil.example");
   });
 
+  it.each(["https:", "http:", "https://", "//"])(
+    "shows a link to %s, which leads nowhere, as text",
+    (href) => {
+      const markup = render(reply(`Read [this](${href}) first.`));
+
+      expect(markup).toContain("this");
+      expect(markup).not.toContain("<a");
+    },
+  );
+
   describe("in a chat with documents", () => {
     const titles = { "faq/faq-expenses": "Expenses: common questions" };
     const inChat = (message: UIMessage) => (

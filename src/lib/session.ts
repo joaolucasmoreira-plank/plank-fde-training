@@ -13,7 +13,7 @@ import type {
 import { requestCost } from "./models.ts";
 import { systemPrompt, systemVersion } from "./system-prompt.ts";
 import { withTrace } from "./tracing.ts";
-import type { Tool, ToolCall, ToolLevel } from "./tool.ts";
+import { toolsFor, type Tool, type ToolCall, type ToolLevel } from "./tool.ts";
 import { allowLinks, linksIn } from "./links.ts";
 import { limitLinks } from "./tools.ts";
 
@@ -45,7 +45,7 @@ export type SessionOptions = {
   maxTokens?: number;
   effort?: Effort;
   temperature?: number;
-  /** The tools the model may call. None when left out. */
+  /** The tools the model may call, of which it's offered those `level` reaches. None when left out. */
   tools?: readonly Tool[];
   /** The level of whoever is chatting, which each tool checks. Public when left out. */
   level?: ToolLevel;
@@ -86,7 +86,7 @@ export class Session {
     this.maxTokens = options.maxTokens;
     this.effort = options.effort;
     this.temperature = options.temperature;
-    this.tools = options.tools ?? [];
+    this.tools = toolsFor(options.level, options.tools ?? []);
     this.level = options.level;
   }
 
