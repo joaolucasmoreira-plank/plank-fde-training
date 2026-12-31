@@ -2,7 +2,7 @@ import { InngestTestEngine } from "@inngest/test";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { query } from "@/lib/db";
-import { asOwner } from "@/lib/test-database";
+import { asOwner, setPeople } from "@/lib/test-database";
 import { receive, updateItem } from "@/lib/inbox";
 import { listNotifications } from "@/lib/notify";
 import {
@@ -12,25 +12,14 @@ import {
 } from "@/lib/requests/store";
 import { giveRole } from "@/lib/roles";
 
-import { config } from "@/lib/config";
-
 import { reminders } from "./reminders";
 
 // Every step runs for real against the embedded database, on rows backdated
 // with SQL.
 
-vi.mock("@/lib/config", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@/lib/config")>();
-  return {
-    config: {
-      ...actual.config,
-      adminEmails: ["ada@example.com", "grace@example.com"],
-    },
-  };
-});
-
 beforeEach(async () => {
   await asOwner("truncate requests, inbox, notifications, roles cascade");
+  await setPeople({ "ada@example.com": "admin", "grace@example.com": "admin" });
 });
 
 /** An inbox item waiting for a review since `hours` ago. */
@@ -219,16 +208,11 @@ describe("reminders", () => {
   it("counts no reminder when there are no admins, and still checks in", async () => {
     await waiting("old.pdf", 25);
     const stale = await request("Replace the office printer", 8);
-    const admins = config.adminEmails;
-    vi.mocked(config).adminEmails = [];
-    try {
-      const { result, error } = await run();
+    await setPeople({});
+    const { result, error } = await run();
 
-      expect(error).toBeUndefined();
-      expect(result).toEqual({ reminded: 0, checkedIn: 1 });
-    } finally {
-      vi.mocked(config).adminEmails = admins;
-    }
+    expect(error).toBeUndefined();
+    expect(result).toEqual({ reminded: 0, checkedIn: 1 });
     expect(await listNotifications()).toEqual([
       expect.objectContaining({
         recipient: "team:it",

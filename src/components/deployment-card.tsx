@@ -7,7 +7,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { requireAdmin } from "@/lib/auth";
+import { requireUser } from "@/lib/auth";
 import { config, type Environment } from "@/lib/config";
 
 const badgeVariant = {
@@ -21,7 +21,7 @@ const badgeVariant = {
  * runs tells an attacker which known bugs it has.
  */
 export async function DeploymentCard() {
-  await requireAdmin("/admin/settings");
+  await requireUser("/admin/settings", "admin");
   return (
     <Card>
       <CardHeader>

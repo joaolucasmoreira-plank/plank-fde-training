@@ -145,12 +145,31 @@ So a message's memory has two sources: facts from Postgres, and the conversation
 
 A document sent through the new-request page or `POST /api/documents` skips the workflow. It's filed at once, and the request's page puts a **Check** badge on each doubtful field, and on a total over 5,000. The file itself isn't kept.
 
+### Access levels
+
+Only the people on a list in our database can sign in, and each has a level:
+
+| Level      | Can do                                                                                                                                                                         |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **viewer** | Read requests, policies, the knowledge base and the entities open to employees, and manage their own settings. Nothing a viewer does calls a model.                            |
+| **agent**  | Also file, edit and delete requests, from a form, a document or a call, add records, attach recordings and ask about them, run investigations, and use the chat and dashboards |
+| **admin**  | Also open the admin area                                                                                                                                                       |
+
+- **To change it:** an admin adds, changes and removes people at `/admin/users`. `pnpm users` does the same from a terminal, and adds the first admin to an empty database.
+- **When it applies:** on the person's next request, even if they're signed in, since each request reads the list.
+- **What someone sees below the level a page needs:** the not-found page, and no link to it. An API route answers 403, and 401 to someone signed out.
+- **The last admin:** can't be removed or given a lower level, even when 2 admins do it to each other at once.
+- **Someone removed:** keeps what they made, what WorkBot remembers about them and their roles, which count again if they're added back.
+- **Each customer:** has a list of its own, as with [every table](data-layer.md#each-customers-rows).
+
+`src/lib/people.ts` keeps the list and `requireUser` and `apiUser` check it. `src/lib/access.test.tsx` tries every page, action and route at each level, and fails when a new one isn't in it. [D33](../brain/architecture/decisions.md#d33-the-people-who-may-sign-in-are-a-list-in-our-database) says why.
+
 ### Roles
 
 A role says who is responsible for something, such as the finance lead for large invoices. An admin gives or removes it at `/admin/settings`, themselves included, and the page shows who gave each and when.
 
 - **What it does:** only its holders are told about a document whose rule names the role, and only they can decide on it. Other admins see who it waits for. While nobody holds the role, every admin does both.
-- **Who can hold it:** an admin, since reviews happen in the admin inbox. Someone removed from `ADMIN_EMAILS` loses its powers with that deployment. Their row stays, so they get the role back if they're added again.
+- **Who can hold it:** an admin, since reviews happen in the admin inbox. Someone who stops being one loses its powers at once. Their row stays, so they get the role back if they're made an admin again.
 - **When it counts:** it's read at each message, page and decision. A new holder can decide on what already waits, and hears of it in the next daily reminder.
 - **What it isn't:** a barrier between admins. Any admin can take the role, and the page then says so.
 - **To add one:** add its `id` and `name` to `roles` in the customer's file, and name the `id` after `by` in a review rule in its rules, beside it. Both files are checked as the app builds. A role that no rule names does nothing.
@@ -333,7 +352,7 @@ flowchart TB
   subgraph Clients["Clients"]
     Browser["Browser (signed-in employee)"]
     Visitor["Public visitor"]
-    Terminal["Terminal: pnpm chat / scrape / browse / video / extract / eval / eval:generate / routes / rule / generate / knowledge:index"]
+    Terminal["Terminal: pnpm chat / scrape / browse / video / extract / eval / eval:generate / routes / rule / generate / knowledge:index / users"]
     ClaudeCode["Claude Code (.mcp.json)"]
   end
 
@@ -344,7 +363,7 @@ flowchart TB
   subgraph Vercel["Vercel"]
     subgraph App["WorkBot app (Next.js App Router)"]
       Proxy["proxy: session-cookie redirect"]
-      Auth["lib/auth.ts<br/>Neon Auth · AUTH_ALLOWED_EMAILS · ADMIN_EMAILS<br/>requireUser / requireAdmin"]
+      Auth["lib/auth.ts<br/>Neon Auth · people.ts: the list · levels.ts<br/>requireUser · api-user.ts: apiUser"]
       RateLimit["lib/rate-limit.ts"]
 
       subgraph Pages["Pages (Server Components)"]
@@ -352,7 +371,7 @@ flowchart TB
         PChat["/chat"]
         PVoice["/voice"]
         PKnow["/knowledge · /policies (public)"]
-        PAdmin["/admin · overview · inbox · traces · prompts · evals · tickets · assistant · settings<br/>generated: vendors · locations"]
+        PAdmin["/admin · overview · inbox · traces · prompts · evals · tickets · assistant · users · settings<br/>generated: vendors · locations"]
         PDash["/dashboards · /settings"]
       end
 
@@ -424,7 +443,7 @@ flowchart TB
   end
 
   subgraph External["External services"]
-    Neon[("Neon Postgres + pgvector<br/>requests · notes · memories · memory_resets<br/>chunks · reports · recordings · documents · rate_limits<br/>inbox · notifications · traces · prompts · shared_tickets · contacts · syncs · ticket_log · page_copies · page_reads · filings · roles<br/>generated: vendors · locations")]
+    Neon[("Neon Postgres + pgvector<br/>requests · notes · memories · memory_resets<br/>chunks · reports · recordings · documents · rate_limits<br/>inbox · notifications · traces · prompts · shared_tickets · contacts · syncs · ticket_log · page_copies · page_reads · filings · roles · people<br/>generated: vendors · locations")]
     Anthropic["Anthropic API"]
     Gemini["Gemini API"]
     Cohere["Cohere cohere-transcribe-2.0"]

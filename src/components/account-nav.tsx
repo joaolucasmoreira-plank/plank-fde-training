@@ -7,6 +7,7 @@ import { buttonVariants } from "@/components/ui/button";
 import { currentUser } from "@/lib/auth";
 import { signOut } from "@/lib/auth-actions";
 import { entityLinks } from "@/lib/entity-links";
+import { atLeast } from "@/lib/levels";
 
 // Tighter on phones, so the logo and the link fit a 320px screen.
 const navLink = cn(buttonVariants({ variant: "ghost" }), "px-2 sm:px-2.5");
@@ -18,9 +19,10 @@ const menuItem = cn(
 
 /**
  * The header's links, which depend on who's signed in: only Sign in for a
- * visitor; for a signed-in person, a menu under their name with Chat,
- * Requests, Voice, Policies, Knowledge base, Dashboards, the entities open to
- * anyone signed in, Admin for admins, Settings and Sign out.
+ * visitor; for a signed-in person, a menu under their name and level with
+ * Requests, Policies, Knowledge base, the entities open to everyone, Settings
+ * and Sign out, with Chat, Voice and Dashboards for agents and admins, and
+ * Admin for admins.
  */
 export async function AccountNav() {
   const user = await currentUser();
@@ -31,35 +33,42 @@ export async function AccountNav() {
       </Link>
     );
   }
+  const agent = atLeast(user.level, "agent");
   return (
-    <AccountMenu label={user.name || user.email} title={user.email}>
+    <AccountMenu label={`${user.name} · ${user.level}`} title={user.email}>
       <p className="truncate px-2.5 py-1.5 text-xs text-muted-foreground">
         {user.email}
       </p>
-      <Link href="/chat" className={menuItem}>
-        Chat
-      </Link>
+      {agent && (
+        <Link href="/chat" className={menuItem}>
+          Chat
+        </Link>
+      )}
       <Link href="/requests" className={menuItem}>
         Requests
       </Link>
-      <Link href="/voice" className={menuItem}>
-        Voice
-      </Link>
+      {agent && (
+        <Link href="/voice" className={menuItem}>
+          Voice
+        </Link>
+      )}
       <Link href="/policies" className={menuItem}>
         Policies
       </Link>
       <Link href="/knowledge" className={menuItem}>
         Knowledge base
       </Link>
-      <Link href="/dashboards" className={menuItem}>
-        Dashboards
-      </Link>
+      {agent && (
+        <Link href="/dashboards" className={menuItem}>
+          Dashboards
+        </Link>
+      )}
       {entityLinks.user.map(({ href, label }) => (
         <Link key={href} href={href} className={menuItem}>
           {label}
         </Link>
       ))}
-      {user.admin ? (
+      {user.level === "admin" ? (
         <Link href="/admin" className={menuItem}>
           Admin
         </Link>

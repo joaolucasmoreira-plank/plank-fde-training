@@ -4,29 +4,22 @@ import { beforeEach, expect, it, vi } from "vitest";
 import { RolesCard } from "@/components/roles-card";
 import type { User } from "@/lib/auth";
 import { query } from "@/lib/db";
-import { asOwner } from "@/lib/test-database";
+import { asOwner, setPeople } from "@/lib/test-database";
 import { giveRole } from "@/lib/roles";
 
-const requireAdmin = vi.hoisted(() =>
-  vi.fn<(path: string) => Promise<User>>(async () => ({
+const requireUser = vi.hoisted(() =>
+  vi.fn<(path: string, needed: string) => Promise<User>>(async () => ({
     email: "ada@example.com",
     name: "Ada",
-    admin: true,
+    level: "admin",
   })),
 );
-vi.mock("@/lib/auth", () => ({ requireAdmin }));
+vi.mock("@/lib/auth", () => ({ requireUser }));
 
-vi.mock("@/lib/config", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@/lib/config")>();
-  return {
-    config: {
-      ...actual.config,
-      adminEmails: ["ada@example.com", "grace@example.com"],
-    },
-  };
+beforeEach(async () => {
+  await asOwner("truncate roles");
+  await setPeople({ "ada@example.com": "admin", "grace@example.com": "admin" });
 });
-
-beforeEach(() => asOwner("truncate roles"));
 
 it("lists every admin, with who gave each role and when", async () => {
   await giveRole("ada@example.com", "finance-lead", "grace@example.com");
@@ -46,7 +39,7 @@ it("lists every admin, with who gave each role and when", async () => {
 });
 
 it("needs an admin", async () => {
-  requireAdmin.mockRejectedValueOnce(new Error("NEXT_HTTP_ERROR_FALLBACK;404"));
+  requireUser.mockRejectedValueOnce(new Error("NEXT_HTTP_ERROR_FALLBACK;404"));
   await expect(RolesCard()).rejects.toThrow("404");
-  expect(requireAdmin).toHaveBeenLastCalledWith("/admin/settings");
+  expect(requireUser).toHaveBeenLastCalledWith("/admin/settings", "admin");
 });

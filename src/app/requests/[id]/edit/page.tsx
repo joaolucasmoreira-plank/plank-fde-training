@@ -40,7 +40,7 @@ async function EditContent({
   params: PageProps<"/requests/[id]/edit">["params"];
 }) {
   const { id: requestId } = await params;
-  await requireUser(`/requests/${encodeURIComponent(requestId)}/edit`);
+  await requireUser(`/requests/${encodeURIComponent(requestId)}/edit`, "agent");
   await connection();
   const request = await getRequestOnce(requestId);
   if (!request) notFound();

@@ -20,12 +20,13 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { UtcTime } from "@/components/utc-time";
-import { requireAdmin } from "@/lib/auth";
+import { requireUser } from "@/lib/auth";
 import type { Kind } from "@/lib/document-model";
 import { listInbox, type InboxItem } from "@/lib/inbox";
 import { uploadDocuments } from "@/lib/inbox-actions";
 import type { InboxStatus } from "@/lib/inbox-options";
 import { latestNotifications } from "@/lib/notify";
+import { adminEmails } from "@/lib/people";
 import { heldRoles, reviewersOf, type HeldRole } from "@/lib/roles";
 import { reviewReasons } from "@/lib/rules";
 import { maxInboxFiles } from "@/lib/upload";
@@ -56,12 +57,14 @@ function Review({
   item,
   email,
   held,
+  admins,
 }: {
   item: InboxItem;
   email: string;
   held: HeldRole[];
+  admins: string[];
 }) {
-  const { emails, role } = reviewersOf(item, held);
+  const { emails, role } = reviewersOf(item, held, admins);
   if (emails.includes(email))
     return <ReviewButtons id={item.id} assistant={customer.assistant} />;
   return <p className="text-muted-foreground">Waiting for the {role}</p>;
@@ -116,12 +119,13 @@ const running = new Set<InboxStatus>(["received", "extracted"]);
  * goes to sign in, or gets the not-found page.
  */
 export async function Inbox() {
-  const { email } = await requireAdmin("/admin/inbox");
+  const { email } = await requireUser("/admin/inbox", "admin");
   await connection();
+  const admins = await adminEmails();
   const [items, outbox, held] = await Promise.all([
     listInbox(),
     latestNotifications(),
-    heldRoles(),
+    heldRoles(admins),
   ]);
 
   return (
@@ -197,7 +201,12 @@ export async function Inbox() {
                     {item.status === "awaiting_review" ? (
                       <div className="flex flex-wrap items-start justify-between gap-2">
                         <ToCheck item={item} />
-                        <Review item={item} email={email} held={held} />
+                        <Review
+                          item={item}
+                          email={email}
+                          held={held}
+                          admins={admins}
+                        />
                       </div>
                     ) : (
                       <ToCheck item={item} />

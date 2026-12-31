@@ -3,7 +3,7 @@ import { MockLanguageModelV4 } from "ai/test";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { query } from "@/lib/db";
-import { asOwner } from "@/lib/test-database";
+import { asOwner, setPeople } from "@/lib/test-database";
 import type { Invoice } from "@/lib/document-model";
 import { listDocuments, saveDocument, toRequest } from "@/lib/documents";
 import { getItem, receive, updateItem } from "@/lib/inbox";
@@ -23,21 +23,6 @@ vi.mock("@/lib/routing", async (importOriginal) => ({
   modelFor: () => small.model,
 }));
 
-const reviewers = vi.hoisted(() => ({
-  emails: ["ada@example.com", "grace@example.com"],
-}));
-vi.mock("@/lib/config", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@/lib/config")>();
-  return {
-    config: {
-      ...actual.config,
-      get adminEmails() {
-        return reviewers.emails;
-      },
-    },
-  };
-});
-
 vi.mock("next/server", () => ({ connection: vi.fn(async () => {}) }));
 
 const trackAs = vi.hoisted(() => vi.fn());
@@ -47,6 +32,7 @@ vi.mock("@/lib/analytics", async (importOriginal) => ({
 }));
 
 const uploader = "ana@example.com";
+const admins = ["ada@example.com", "grace@example.com"];
 
 const invoice: Invoice = {
   vendor: "Acme Supplies Co.",
@@ -76,6 +62,7 @@ let itemId: string;
 
 beforeEach(async () => {
   await asOwner("truncate requests, inbox, notifications, roles cascade");
+  await setPeople({ "ada@example.com": "admin", "grace@example.com": "admin" });
   trackAs.mockClear();
   ({ id: itemId } = await receive({
     name: "acme-INV-4471.pdf",
@@ -437,24 +424,19 @@ describe("document-approval", () => {
   });
 
   it("fails a doubtful document, without retrying, when no admin can review it", async () => {
-    const admins = reviewers.emails;
-    reviewers.emails = [];
-    try {
-      const doubtful = {
-        data: invoice,
-        confidence: { ...sure, total: 0.4 },
-        review: ["total"],
-      };
-      const { error } = await engine({ read: doubtful }).execute();
+    await setPeople({});
+    const doubtful = {
+      data: invoice,
+      confidence: { ...sure, total: 0.4 },
+      review: ["total"],
+    };
+    const { error } = await engine({ read: doubtful }).execute();
 
-      expect(error).toMatchObject({
-        name: "NonRetriableError",
-        message: expect.stringContaining("ADMIN_EMAILS"),
-      });
-      expect(await listNotifications()).toEqual([]);
-    } finally {
-      reviewers.emails = admins;
-    }
+    expect(error).toMatchObject({
+      name: "NonRetriableError",
+      message: expect.stringContaining("no admin"),
+    });
+    expect(await listNotifications()).toEqual([]);
   });
 
   it("writes what the real classify and extract steps read to the item", async () => {
@@ -494,7 +476,7 @@ describe("document-approval", () => {
     });
     expect(await listRequests()).toEqual([]);
     const notes = await listNotifications();
-    expect(notes.map(({ recipient }) => recipient)).toEqual(reviewers.emails);
+    expect(notes.map(({ recipient }) => recipient)).toEqual(admins);
     expect(notes[0].message).toBe(
       '"acme-INV-4471.pdf" needs a review. Check total. Over 5,000, so the finance lead should check it.',
     );
@@ -520,9 +502,7 @@ describe("document-approval", () => {
       read: { data: invoice, confidence: sure, review: ["dueDate"] },
     }).executeStep("review");
 
-    expect((await listNotifications()).map((n) => n.recipient)).toEqual(
-      reviewers.emails,
-    );
+    expect((await listNotifications()).map((n) => n.recipient)).toEqual(admins);
   });
 
   it("doesn't file a second request when the file step runs again", async () => {

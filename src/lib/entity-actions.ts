@@ -3,11 +3,11 @@
 import { refresh } from "next/cache";
 import { z } from "zod";
 
-import { requireAdmin, requireUser } from "@/lib/auth";
+import { requireUser } from "@/lib/auth";
 import { customer } from "@/lib/customer";
 import { databaseUnavailable, reasonOf } from "@/lib/db";
 import { entities } from "@/lib/entities";
-import { inputSchema, pagePath } from "@/lib/entity";
+import { inputSchema, levelsOf, pagePath } from "@/lib/entity";
 import { addRecord } from "@/lib/entity-store";
 import { minutesToWait } from "@/lib/wait";
 
@@ -34,8 +34,7 @@ export async function submitRecord(
   // The bound name still comes from the browser, so check it.
   const entity = entities.find((one) => one.plural === plural);
   if (!entity) throw new Error("There is no such entity.");
-  const require = entity.access === "admin" ? requireAdmin : requireUser;
-  const user = await require(pagePath(entity));
+  const user = await requireUser(pagePath(entity), levelsOf(entity).add);
 
   // A field left empty isn't sent, so its default applies.
   const values: Record<string, string> = {};

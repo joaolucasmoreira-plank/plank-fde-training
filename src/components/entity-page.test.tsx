@@ -8,20 +8,26 @@ import { AccountNav } from "@/components/account-nav";
 import { EntityForm } from "@/components/entity-form";
 import { EntityPage, EntityRecords } from "@/components/entity-page";
 import type { User } from "@/lib/auth";
+import type { Level } from "@/lib/levels";
 import { isGuardedPath } from "@/lib/auth-paths";
 import { asOwner } from "@/lib/test-database";
 import { suppliersEntity } from "@/lib/fixtures/entity";
 import type { Entity } from "@/lib/entity";
+import { entities } from "@/lib/entities";
 import { submitRecord } from "@/lib/entity-actions";
 import { listRecords } from "@/lib/entity-store";
 import { takeRateLimit } from "@/lib/rate-limit";
 
 const auth = vi.hoisted(() => {
-  const ana = { email: "ana@example.com", name: "Ana", admin: true };
+  const ana = {
+    email: "ana@example.com",
+    name: "Ana",
+    level: "admin" as Level,
+  };
   const signedIn = async () => ana;
   return {
-    requireAdmin: vi.fn<(path: string) => Promise<User>>(signedIn),
-    requireUser: vi.fn<(path: string) => Promise<User>>(signedIn),
+    requireUser:
+      vi.fn<(path: string, needed: Level) => Promise<User>>(signedIn),
     currentUser: vi.fn<() => Promise<User>>(signedIn),
   };
 });
@@ -62,7 +68,7 @@ describe("an entity's page", () => {
   it("has a field for each in the description, and notes across the full width", async () => {
     const markup = await page();
 
-    expect(auth.requireAdmin).toHaveBeenCalledWith("/admin/suppliers");
+    expect(auth.requireUser).toHaveBeenCalledWith("/admin/suppliers", "admin");
     expect(markup).toMatch(/<input[^>]*id="field-name"[^>]*maxLength="200"/i);
     expect(markup).toMatch(
       /<input[^>]*type="email"[^>]*id="field-email"|<input[^>]*id="field-email"[^>]*type="email"/,
@@ -102,17 +108,25 @@ describe("an entity's page", () => {
   });
 
   it("shows nothing to someone without access", async () => {
-    auth.requireAdmin.mockRejectedValueOnce(
+    auth.requireUser.mockRejectedValueOnce(
       new Error("NEXT_HTTP_ERROR_FALLBACK;404"),
     );
     await expect(page()).rejects.toThrow("NEXT_HTTP_ERROR_FALLBACK");
   });
 
-  it("asks only for a sign-in when its access is user, and has its own main", async () => {
+  it("shows a viewer the records without the form when its access is user", async () => {
+    const forAll: Entity = { ...suppliersEntity, access: "user" };
+    const viewer = { email: "vi@example.com", name: "Vi" };
+    auth.requireUser.mockResolvedValueOnce({ ...viewer, level: "viewer" });
+    expect(await page(forAll)).not.toContain("<form");
+    auth.requireUser.mockResolvedValueOnce({ ...viewer, level: "agent" });
+    expect(await page(forAll)).toContain("<form");
+  });
+
+  it("asks only for a viewer when its access is user, and has its own main", async () => {
     const forAll: Entity = { ...suppliersEntity, access: "user" };
     await page(forAll);
-    expect(auth.requireUser).toHaveBeenCalledWith("/suppliers");
-    expect(auth.requireAdmin).not.toHaveBeenCalled();
+    expect(auth.requireUser).toHaveBeenCalledWith("/suppliers", "viewer");
     expect(renderToStaticMarkup(<EntityPage entity={forAll} />)).toMatch(
       /^<main/,
     );
@@ -150,6 +164,20 @@ describe("submitRecord", () => {
     expect(refresh).toHaveBeenCalledOnce();
   });
 
+  it("takes an agent to add to an entity open to employees", async () => {
+    const open: Entity = { ...suppliersEntity, plural: "open", access: "user" };
+    const list = entities as Entity[]; // Writable in the mock.
+    list.push(open);
+    auth.requireUser.mockRejectedValueOnce(new Error("refused"));
+    try {
+      await expect(submit({ name: "Acme" }, "open")).rejects.toThrow("refused");
+    } finally {
+      list.pop();
+    }
+
+    expect(auth.requireUser).toHaveBeenCalledWith("/open", "agent");
+  });
+
   it("gives back what was typed with a message per wrong field, and saves nothing", async () => {
     expect(await submit({ name: "", email: "x" })).toEqual({
       errors: {
@@ -183,7 +211,7 @@ describe("submitRecord", () => {
   });
 
   it("saves nothing for someone without access, or an entity that doesn't exist", async () => {
-    auth.requireAdmin.mockRejectedValueOnce(
+    auth.requireUser.mockRejectedValueOnce(
       new Error("NEXT_HTTP_ERROR_FALLBACK;404"),
     );
     await expect(submit({ name: "Acme" })).rejects.toThrow("NEXT_HTTP");

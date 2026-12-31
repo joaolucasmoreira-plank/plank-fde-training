@@ -1,7 +1,7 @@
 import type { User } from "@/lib/auth";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { asOwner } from "@/lib/test-database";
+import { asOwner, setPeople } from "@/lib/test-database";
 import { discard, listInbox, receive, updateItem } from "@/lib/inbox";
 import { giveRole } from "@/lib/roles";
 import { maxUploadBytes } from "@/lib/upload";
@@ -25,36 +25,27 @@ vi.mock("@/inngest/client", () => ({ inngest: { send } }));
 
 // Signed in as Ada, an admin, unless a test says otherwise; src/lib/auth.test.ts
 // tests the check.
-const requireAdmin = vi.hoisted(() =>
-  vi.fn<(path: string) => Promise<User>>(async () => ({
+const requireUser = vi.hoisted(() =>
+  vi.fn<(path: string, needed: string) => Promise<User>>(async () => ({
     email: "ada@example.com",
     name: "Ada",
-    admin: true,
+    level: "admin",
   })),
 );
-vi.mock("@/lib/auth", () => ({ requireAdmin }));
+vi.mock("@/lib/auth", () => ({ requireUser }));
 
-vi.mock("@/lib/config", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@/lib/config")>();
-  return {
-    config: {
-      ...actual.config,
-      adminEmails: ["ada@example.com", "grace@example.com"],
-    },
-  };
-});
-
-/** What requireAdmin does for a signed-in person who isn't an admin. */
+/** What requireUser does for a signed-in person who isn't an admin. */
 const notAnAdmin = () =>
-  requireAdmin.mockImplementationOnce(async () => {
+  requireUser.mockImplementationOnce(async () => {
     throw new Error("NEXT_HTTP_ERROR_FALLBACK;404");
   });
 
 beforeEach(async () => {
   await asOwner("truncate inbox, roles");
+  await setPeople({ "ada@example.com": "admin", "grace@example.com": "admin" });
   send.mockClear();
   refresh.mockClear();
-  requireAdmin.mockClear();
+  requireUser.mockClear();
 });
 
 const pdf = (name: string, size = 100) =>
@@ -96,7 +87,7 @@ describe("uploadDocuments", () => {
         }),
       ),
     );
-    expect(requireAdmin).toHaveBeenCalledWith("/admin/inbox");
+    expect(requireUser).toHaveBeenCalledWith("/admin/inbox", "admin");
     expect(refresh).toHaveBeenCalledOnce();
   });
 

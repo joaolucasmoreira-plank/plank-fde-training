@@ -1,0 +1,120 @@
+"use client";
+
+import { UserPlus } from "lucide-react";
+import { useActionState } from "react";
+
+import { PendingButton } from "@/components/pending-button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { levels } from "@/lib/levels";
+import { changePerson, submitPerson } from "@/lib/people-actions";
+
+function LevelSelect({
+  level,
+  ...trigger
+}: { level: string } & React.ComponentProps<typeof SelectTrigger>) {
+  return (
+    // Keyed so a saved or submitted level becomes the default.
+    <Select key={level} name="level" defaultValue={level}>
+      <SelectTrigger className="w-28" {...trigger}>
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent>
+        {levels.map((one) => (
+          <SelectItem key={one} value={one}>
+            {one}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
+  );
+}
+
+function FormError({ message }: { message?: string }) {
+  return (
+    <p
+      aria-live="polite"
+      className="text-sm whitespace-normal text-destructive empty:hidden"
+    >
+      {message}
+    </p>
+  );
+}
+
+/** Adds someone to the list, as a viewer unless another level is chosen. */
+export function AddPersonForm() {
+  const [{ error, values }, action] = useActionState(submitPerson, {});
+  return (
+    <form action={action} className="flex flex-col gap-3" noValidate>
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-end">
+        <div className="flex flex-1 flex-col gap-2">
+          <Label htmlFor="name">Name</Label>
+          <Input
+            id="name"
+            name="name"
+            defaultValue={values?.name}
+            autoComplete="off"
+            required
+          />
+        </div>
+        <div className="flex flex-1 flex-col gap-2">
+          <Label htmlFor="email">Email</Label>
+          <Input
+            id="email"
+            name="email"
+            type="email"
+            defaultValue={values?.email}
+            autoComplete="off"
+            required
+          />
+        </div>
+        <div className="flex flex-col gap-2">
+          <Label htmlFor="level">Level</Label>
+          <LevelSelect id="level" level={values?.level || "viewer"} />
+        </div>
+        <PendingButton busy="Adding…">
+          <UserPlus aria-hidden />
+          Add
+        </PendingButton>
+      </div>
+      <FormError message={error} />
+    </form>
+  );
+}
+
+/** Someone's level, with a button that saves another one and one that removes them. */
+export function PersonForm({ email, level }: { email: string; level: string }) {
+  const [{ error }, action] = useActionState(changePerson, {});
+  return (
+    <form action={action} className="flex flex-col gap-1">
+      <input type="hidden" name="email" value={email} />
+      <div className="flex items-center gap-2">
+        <LevelSelect level={level} aria-label={`Level of ${email}`} />
+        <PendingButton
+          name="change"
+          value="level"
+          variant="outline"
+          aria-label={`Save the level of ${email}`}
+        >
+          Save
+        </PendingButton>
+        <PendingButton
+          name="change"
+          value="remove"
+          variant="ghost"
+          aria-label={`Remove ${email}`}
+        >
+          Remove
+        </PendingButton>
+      </div>
+      <FormError message={error} />
+    </form>
+  );
+}

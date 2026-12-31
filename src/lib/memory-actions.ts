@@ -17,7 +17,7 @@ import { forget, forgetAll } from "./memory";
  * nothing.
  */
 export async function forgetMemory(id: string): Promise<void> {
-  const { email } = await requireUser("/settings");
+  const { email } = await requireUser("/settings", "viewer");
   const parsed = z.uuid().safeParse(id);
   if (parsed.success) await forget(email, parsed.data);
   refresh();
@@ -25,7 +25,7 @@ export async function forgetMemory(id: string): Promise<void> {
 
 /** Forgets everything WorkBot keeps about the signed-in person. */
 export async function forgetEverything(): Promise<void> {
-  const { email } = await requireUser("/settings");
+  const { email } = await requireUser("/settings", "viewer");
   await forgetAll(email);
   refresh();
 }

@@ -8,8 +8,8 @@ import { currentUser, type User } from "@/lib/auth";
 vi.mock("@/lib/auth", () => ({ currentUser: vi.fn() }));
 vi.mock("@/lib/auth-actions", () => ({ signOut: async () => {} }));
 
-const ana: User = { email: "ana@example.com", name: "Ana", admin: false };
-const ada: User = { email: "ada@example.com", name: "Ada", admin: true };
+const ana: User = { email: "ana@example.com", name: "Ana", level: "agent" };
+const ada: User = { email: "ada@example.com", name: "Ada", level: "admin" };
 
 const account = async (user: User | null) => {
   vi.mocked(currentUser).mockResolvedValueOnce(user);
@@ -101,6 +101,16 @@ describe("AccountNav", () => {
     expect(markup).toContain('title="ana@example.com"');
     expect(markup).not.toContain('href="/admin"');
     expect(markup).not.toContain('href="/sign-in"');
+  });
+
+  it("shows the name and the level, and only what a viewer can open", async () => {
+    expect(await account(ada)).toContain(">Ada · admin<");
+    const markup = await account({ ...ana, level: "viewer" });
+
+    expect(markup).toContain(">Ana · viewer<");
+    expect([...markup.matchAll(/href="([^"]*)"/g)].map(([, to]) => to)).toEqual(
+      ["/requests", "/policies", "/knowledge", "/settings"],
+    );
   });
 
   it("links to the admin area for an admin", async () => {

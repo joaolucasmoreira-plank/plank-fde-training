@@ -5,10 +5,10 @@ import { describe, expect, it, vi } from "vitest";
 import DashboardsPage, { metadata } from "./page";
 
 const requireUser = vi.hoisted(() =>
-  vi.fn<(path: string) => Promise<User>>(async () => ({
+  vi.fn<(path: string, needed: string) => Promise<User>>(async () => ({
     email: "ana@example.com",
     name: "Ana",
-    admin: false,
+    level: "agent",
   })),
 );
 vi.mock("@/lib/auth", () => ({ requireUser }));
@@ -28,7 +28,7 @@ describe("/dashboards", () => {
   it("shows the heading and the generator to a signed-in person", async () => {
     const markup = await render();
 
-    expect(requireUser).toHaveBeenLastCalledWith("/dashboards");
+    expect(requireUser).toHaveBeenLastCalledWith("/dashboards", "agent");
     expect(markup).toContain("<h1");
     expect(markup).toContain(">Dashboards</h1>");
     expect(markup).toContain("builds it from the live request data.");

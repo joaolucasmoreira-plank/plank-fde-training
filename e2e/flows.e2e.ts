@@ -23,11 +23,12 @@ import { afterAll, beforeAll, expect, it } from "vitest";
 
 // A new customer, a rule and an entity, each from its first step to the
 // running app. All 3 are added to one temporary copy of the repository, which
-// is built once and served from an empty database in memory.
+// is built once and served from a database of its own, in the copy.
 
 const repository = path.join(import.meta.dirname, "..");
 const secret = randomBytes(32).toString("hex");
 const admin = "ana@example.com";
+const viewer = "vi@example.com";
 
 /** All the programs get, so no key or setting of this machine reaches them. */
 const env = {
@@ -35,13 +36,10 @@ const env = {
   HOME: process.env.HOME,
   NEXT_TELEMETRY_DISABLED: "1",
   CUSTOMER: "cedar-books",
-  DATABASE_URL: "memory://",
   // Sign-in, as a deployment has it. The build needs it too: without it,
   // pages are built as signed out. Nothing answers at .invalid.
   NEON_AUTH_BASE_URL: "https://auth.invalid/auth",
   NEON_AUTH_COOKIE_SECRET: secret,
-  AUTH_ALLOWED_EMAILS: admin,
-  ADMIN_EMAILS: admin,
   // The webhook, which stays off without a token. Nothing here calls GitHub.
   GITHUB_WEBHOOK_SECRET: secret,
   GITHUB_MCP_TOKEN: "github_pat_test",
@@ -168,11 +166,11 @@ const encode = (value: object) =>
   Buffer.from(JSON.stringify(value)).toString("base64url");
 
 /**
- * The cookies of a signed-in admin, as Neon Auth's package makes them once it
+ * The cookies of a signed-in person, the admin unless another, as Neon Auth's package makes them once it
  * has asked its server who is signed in. Only the app's own secret makes a
  * signature it accepts, and this app's was made for this run.
  */
-function session(key: string) {
+function session(key: string, email = admin) {
   const now = new Date();
   const later = new Date(now.getTime() + 60 * 60_000);
   const dates = { createdAt: now, updatedAt: now };
@@ -188,7 +186,7 @@ function session(key: string) {
       },
       user: {
         id: "1",
-        email: admin,
+        email,
         emailVerified: true,
         name: "Ana",
         ...dates,
@@ -246,6 +244,21 @@ beforeAll(async () => {
 
   // What `pnpm build` runs, without pnpm in between, so it can be stopped.
   await run(process.execPath, "node_modules/next/dist/bin/next", "build");
+  // One after another: an embedded database takes one program at a time.
+  for (const [email, level] of [
+    [admin, "admin"],
+    [viewer, "viewer"],
+  ]) {
+    await run(
+      process.execPath,
+      "--conditions=react-server",
+      "cli/users.ts",
+      "add",
+      email,
+      level,
+      level,
+    );
+  }
   url = await start();
 }, 5 * 60_000);
 
@@ -324,6 +337,10 @@ it("saves and shows a record of an entity that was generated", async () => {
     expect((await add(cookie)).status).toBe(401);
     expect((await list(cookie)).status).toBe(401);
   }
+  // Real cookies, for someone the list doesn't have.
+  expect((await list(session(secret, "eve@example.com"))).status).toBe(401);
+  expect((await add(session(secret, viewer))).status).toBe(403);
+  expect((await list(session(secret, viewer))).status).toBe(200);
   expect((await add(session(secret))).status).toBe(201);
 
   expect(await (await list(session(secret))).json()).toMatchObject({

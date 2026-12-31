@@ -16,6 +16,10 @@ When a setting is written in more than one place, WorkBot reads them in this ord
 
 A mistake in these files stops WorkBot from being built, and the message says which file is wrong and why. Each copy of WorkBot serves one customer, chosen when it's built, and each customer needs its own database. Harbor Dental runs only on our own computers, and it still answers from the same sample documents as the first customer.
 
+**Separate customers' data in the database (a locked drawer for each family).** Every record WorkBot keeps now carries the name of the customer it belongs to: requests, contacts, prompts, documents, everything. The database itself checks the name, so a WorkBot built for Harbor Dental can't see or change Fieldstone Supply's records, even if we make a mistake in our own code. If a program doesn't say which customer it works for, it gets nothing at all. Both customers can also have a ticket number 1, and neither replaces the other's.
+
+It doesn't stop someone who has the database's password, since they can say they're any customer. So each customer still gets a database of its own, and this is a second lock. On the admins' page `/admin/traces`, which shows what the AI costs, "Spend by tenant" is now "Spend by person".
+
 ## Requests
 
 **Test the research analyst against one agent (a cooking contest).** When you press Investigate on a request, WorkBot reads the company's documents, and any web page the request links to, then writes a report. A lead AI on an expensive model used to do this with up to 2 helpers on a cheap one. We gave the same 17 questions to that team, to one expensive AI alone and to one cheap AI alone, and a judge scored the answers. The scores were too close to call, so the cheapest won, by a rule written before the contest: one cheap AI now does the whole job, for about a tenth of a cent a question instead of a whole cent, in about 7 seconds instead of 17. Each company document a report cites is now a link you can click. The contest had only short questions about documents, so we don't know yet how the three compare on harder ones or on reading the web.

@@ -48,6 +48,7 @@ Reversed by D16, Day 24.
 - **Decision:** People sign in through Neon Auth, and only emails in `AUTH_ALLOWED_EMAILS` get in. Every page, action and route that reads or changes requests checks it itself.
 - **Why:** The app was open to anyone with the link, and requests hold internal matters. Neon Auth keeps accounts beside the database. Each check sits where the data is read, because a layout doesn't guard what renders under it.
 - **To reverse:** Medium. The checks all go through one module, so another provider changes that module, the sign-in pages and the proxy. Accounts would have to move, and D7 keys memory by their email, so emails must stay the same.
+- **Changed by:** [D33](#d33-the-people-who-may-sign-in-are-a-list-in-our-database): the emails are now a list in the database, and each has an access level.
 - **Code:** [`src/lib/auth.ts`](../../src/lib/auth.ts), [`src/proxy.ts`](../../src/proxy.ts)
 
 ## D6. Generated screens use only a fixed catalog of components
@@ -221,10 +222,11 @@ Reversed by D16, Day 24.
 
 - **Day:** 28
 - **Decision:** Who holds each role, starting with the finance lead, is in our `roles` table, given by an admin at `/admin/settings`. The list of roles is in the customer's file, and a rule in the file beside it names the role that reviews what it flags. Only an admin can hold one, and while nobody does, every admin reviews.
-- **Why not a variable:** `ADMIN_EMAILS` changes only with a deployment, and doesn't say who gave what or when. It still decides who is an admin, so nobody can lock everyone out from a page.
+- **Why not a variable:** It changes only with a deployment, and doesn't say who gave what or when.
 - **Why not Neon Auth:** It holds the accounts, and someone can be given a role before their first sign-in. The workflows also need the holders' emails with nobody signed in, and one query in our database gives them.
 - **The price:** It directs work and leaves a name, but it's no barrier between admins, since any admin can take the role. Removing a role deletes its row, so the page shows who holds it now, not who did.
 - **Principles:** It fails none of [the 7](principles.md): it adds 1 table, and another role needs no code.
+- **Changed by:** [D33](#d33-the-people-who-may-sign-in-are-a-list-in-our-database): who is an admin is in a table too, no longer in `ADMIN_EMAILS`.
 - **To reverse:** Easy: remove `reviewer` from the rule, and every admin reviews again. Then remove the card, and drop the table by hand.
 - **Code:** [`src/lib/roles.ts`](../../src/lib/roles.ts), [`src/lib/role-actions.ts`](../../src/lib/role-actions.ts), [`src/components/roles-card.tsx`](../../src/components/roles-card.tsx), [`src/lib/rules.ts`](../../src/lib/rules.ts). [`docs/architecture.md`](../../docs/architecture.md#roles) says how to add one.
 
@@ -325,3 +327,15 @@ Reversed by D16, Day 24.
 - **Principles:** It fails none of [the 7](principles.md). It uses what Postgres already has.
 - **To reverse:** Medium. Drop the policies, take the tenant out of the keys and every `on conflict`, and query as the owner again. With 2 customers in one database, move one out first.
 - **Code:** [`src/lib/schema.ts`](../../src/lib/schema.ts), [`src/lib/db.ts`](../../src/lib/db.ts), [`src/lib/tenants.test.ts`](../../src/lib/tenants.test.ts). [`docs/data-layer.md`](../../docs/data-layer.md#each-customers-rows) says what it covers.
+
+## D33. The people who may sign in are a list in our database
+
+- **Day:** 30
+- **Decision:** The `people` table holds who may sign in, each a viewer, an agent or an admin. It replaces 2 settings of the deployment. An admin changes it at `/admin/users`, and `pnpm users` adds the first one. Every page, action and API route names the level it needs.
+- **Why a table:** The settings changed only with a deployment, so someone who left kept their access until the next one. The list is read on each request, so a change applies from the person's next one.
+- **Why 3 levels:** They follow what a mistake costs. A viewer changes nothing and calls no model, an agent does the daily work, and an admin decides for others. [Roles](#d24-roles-are-in-our-own-table) stay apart: they say who is responsible for something, not what someone can open.
+- **Why the not-found page:** Someone whose level is too low sees the page an unknown address shows, so it doesn't say what exists. An API route answers 403, since a program has to know why.
+- **What we accept:** Each signed-in request reads the list once. With the database down, everyone counts as signed out. Whole domains can't be on the list, so each person is added by name. Nothing records who changed a level.
+- **Principles:** It fails none of [the 7](principles.md): it adds 1 table, and no service or package.
+- **To reverse:** Medium. The check is in one module, but every page and route names a level. The accounts stay in Neon Auth either way.
+- **Code:** [`src/lib/people.ts`](../../src/lib/people.ts), [`src/lib/levels.ts`](../../src/lib/levels.ts), [`src/lib/auth.ts`](../../src/lib/auth.ts), [`src/lib/access.test.tsx`](../../src/lib/access.test.tsx). [`docs/architecture.md`](../../docs/architecture.md#access-levels) says what each level can do.

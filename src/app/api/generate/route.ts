@@ -1,6 +1,6 @@
 import { after } from "next/server";
 
-import { currentUser } from "@/lib/auth";
+import { apiUser } from "@/lib/api-user";
 import { databaseUnavailable, reasonOf } from "@/lib/db";
 import { streamInterface } from "@/lib/generate";
 import { invalid, readJson } from "@/lib/json-body";
@@ -11,7 +11,6 @@ import { canRun } from "@/lib/routing";
 import {
   PostGenerateRequest,
   type TooManyGenerateResponse,
-  type UnauthorizedGenerateResponse,
   type UnavailableGenerateResponse,
 } from "./types";
 import { withTrace } from "@/lib/tracing";
@@ -44,13 +43,9 @@ function databaseDown(error: unknown): Response {
 
 export async function POST(request: Request) {
   // Each interface costs money and shows the company's requests.
-  const user = await currentUser();
-  if (!user) {
-    return Response.json(
-      { error: "Sign in first" } satisfies UnauthorizedGenerateResponse,
-      { status: 401, headers: noStore },
-    );
-  }
+  const signedIn = await apiUser("agent");
+  if (!signedIn.ok) return signedIn.response;
+  const { user } = signedIn;
 
   if (!canRun("generate")) {
     return Response.json(

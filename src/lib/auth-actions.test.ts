@@ -9,7 +9,7 @@ import {
 } from "./rate-limit";
 import { signIn, signOut, type SignInState } from "./auth-actions";
 
-// The allowlist is ana@example.com; Neon Auth answers what each test says.
+// The list has only ana@example.com; Neon Auth answers what each test says.
 const neon = vi.hoisted(() => ({
   configured: true,
   sendVerificationOtp: vi.fn(),
@@ -23,17 +23,24 @@ vi.mock("@/lib/auth", () => {
     signOut: neon.signOut,
   };
   return {
-    emailAllowed: (email: string) => email === "ana@example.com",
     emailCodes: () => (neon.configured ? client : undefined),
     neonAuth: () => (neon.configured ? client : undefined),
   };
 });
+
+vi.mock("@/lib/people", () => ({
+  personOf: async (email: string) => {
+    if (counts.unreadable) throw new Error("db down for ana@example.com");
+    return email === "ana@example.com" ? { email } : null;
+  },
+}));
 
 // Counts kept in memory, by limit and person, as the database would.
 const counts = vi.hoisted(() => ({
   taken: new Map<string, number>(),
   pruned: 0,
   broken: false,
+  unreadable: false,
   forwardedFor: null as string | null,
 }));
 // The browser's cookies: Neon Auth's, and one of WorkBot's own. Like a
@@ -102,6 +109,7 @@ beforeEach(() => {
   counts.taken.clear();
   counts.pruned = 0;
   counts.broken = false;
+  counts.unreadable = false;
   counts.forwardedFor = null;
   jar.clear();
   written.length = 0;
@@ -467,28 +475,31 @@ describe("signIn, rate limits", () => {
     expect(counts.pruned).toBe(7);
   });
 
-  it("says sign-in isn't working, calling Neon Auth never, when counts can't be read", async () => {
-    counts.broken = true;
-    await logged(async () => {
-      expect(await send(ana)).toEqual({
-        step: "email",
-        email: ana,
-        error: broken,
+  it.each(["broken", "unreadable"] as const)(
+    "says sign-in isn't working, calling Neon Auth never, when the counts or the list can't be read (%s)",
+    async (what) => {
+      counts[what] = true;
+      await logged(async () => {
+        expect(await send(ana)).toEqual({
+          step: "email",
+          email: ana,
+          error: broken,
+        });
+        expect(await send(ana, codeStep)).toEqual({
+          step: "code",
+          email: ana,
+          error: broken,
+        });
+        expect(await check(ana)).toEqual({
+          step: "code",
+          email: ana,
+          error: broken,
+        });
       });
-      expect(await send(ana, codeStep)).toEqual({
-        step: "code",
-        email: ana,
-        error: broken,
-      });
-      expect(await check(ana)).toEqual({
-        step: "code",
-        email: ana,
-        error: broken,
-      });
-    });
-    expect(neon.sendVerificationOtp).not.toHaveBeenCalled();
-    expect(neon.emailOtp).not.toHaveBeenCalled();
-  });
+      expect(neon.sendVerificationOtp).not.toHaveBeenCalled();
+      expect(neon.emailOtp).not.toHaveBeenCalled();
+    },
+  );
 
   it("logs neither email, code nor address when refused", async () => {
     counts.forwardedFor = "203.0.113.5";

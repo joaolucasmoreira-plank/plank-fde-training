@@ -79,7 +79,7 @@ async function content() {
 beforeEach(() => {
   memo.results.clear();
   vi.mocked(currentUser).mockResolvedValue({ email: "a@b.c" } as never);
-  vi.mocked(requireUser).mockResolvedValue(undefined as never);
+  vi.mocked(requireUser).mockResolvedValue({ level: "viewer" } as never);
   vi.mocked(getRequest).mockReset();
   vi.mocked(getRequest).mockResolvedValue(row("First"));
 });

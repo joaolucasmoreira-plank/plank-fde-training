@@ -2,7 +2,7 @@ import { simulateReadableStream } from "ai";
 import { MockLanguageModelV4 } from "ai/test";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { currentUser } from "@/lib/auth";
+import { currentUser, type User } from "@/lib/auth";
 import { asOwner } from "@/lib/test-database";
 import { generateLimit, takeRateLimit } from "@/lib/rate-limit";
 import { createRequest } from "@/lib/requests/store";
@@ -23,7 +23,11 @@ import {
 // There is no Next.js request here to keep running.
 vi.mock("next/server", () => ({ after: vi.fn() }));
 vi.mock("@/lib/auth", () => ({ currentUser: vi.fn() }));
-const ana = { email: "ana@example.com", name: "Ana", admin: false };
+const ana: User = {
+  email: "ana@example.com",
+  name: "Ana",
+  level: "agent",
+};
 
 const settings = vi.hoisted(() => ({
   anthropicApiKey: "sk-ant-api03-test" as string | undefined,

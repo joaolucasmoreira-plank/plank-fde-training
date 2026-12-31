@@ -1,6 +1,6 @@
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { currentUser } from "@/lib/auth";
+import { currentUser, type User } from "@/lib/auth";
 import { config } from "@/lib/config";
 import { databaseReachable, query } from "@/lib/db";
 
@@ -19,7 +19,11 @@ vi.mock("@/lib/db", async (importOriginal) => {
 });
 
 vi.mock("@/lib/auth", () => ({ currentUser: vi.fn() }));
-const ana = { email: "ana@example.com", name: "Ana", admin: false };
+const ana: User = {
+  email: "ana@example.com",
+  name: "Ana",
+  level: "agent",
+};
 
 // Open the in-memory database before the first check: opening it can take
 // longer than the check's 3 seconds while the whole suite runs at once.
@@ -65,17 +69,12 @@ describe("/api/health", () => {
     ).toStrictEqual({ status: "error", database: "unreachable" });
   });
 
-  it("answers 503 with the commit to a signed-in person", async () => {
-    vi.mocked(currentUser).mockResolvedValue(ana);
+  it("asks who is signed in only of a database that answers", async () => {
+    vi.mocked(currentUser).mockClear();
     vi.mocked(databaseReachable).mockResolvedValueOnce(false);
 
-    const response = await GET();
+    await GET();
 
-    expect(response.status).toBe(503);
-    expect(UnavailableHealthResponse.parse(await response.json())).toEqual({
-      status: "error",
-      commit: config.commit,
-      database: "unreachable",
-    });
+    expect(currentUser).not.toHaveBeenCalled();
   });
 });

@@ -71,6 +71,7 @@ export function RequestsTable({
   sort = null,
   sortable = true,
   filters = {},
+  canFile,
 }: {
   requests: WorkRequest[];
   /** The active sort, already applied to `requests`. Null is newest first. */
@@ -79,6 +80,8 @@ export function RequestsTable({
   sortable?: boolean;
   /** The filters already applied to `requests`. Sort links keep them. */
   filters?: Filters;
+  /** Whether the reader may file a request, so an empty table links to the form. */
+  canFile: boolean;
 }) {
   if (requests.length === 0 && isFiltered(filters)) {
     return (
@@ -112,12 +115,14 @@ export function RequestsTable({
             Submitted requests show up here.
           </p>
         </div>
-        <Link
-          href="/requests/new"
-          className={buttonVariants({ variant: "outline" })}
-        >
-          New request
-        </Link>
+        {canFile && (
+          <Link
+            href="/requests/new"
+            className={buttonVariants({ variant: "outline" })}
+          >
+            New request
+          </Link>
+        )}
       </div>
     );
   }

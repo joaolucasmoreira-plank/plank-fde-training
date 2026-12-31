@@ -12,28 +12,18 @@ import { cache } from "react";
 
 import { SESSION_COOKIE, signInUrl } from "@/lib/auth-paths";
 import { config } from "@/lib/config";
-import { emailListed } from "@/lib/email-list";
+import { reasonOf } from "@/lib/db";
+import { atLeast, type Level } from "@/lib/levels";
+import { personOf, type Person } from "@/lib/people";
 
-// Who is signed in. Neon Auth (config.neonAuth) holds the accounts and signs
-// the session cookies; this module decides who gets in. Every page, Server
-// Action and route that reads or changes requests checks here first, and so
-// does every Server Component it renders: a layout alone doesn't guard what
-// renders under it.
+// Who is signed in, and what they may do. Neon Auth (config.neonAuth) holds the
+// accounts and signs the session cookies; the list in src/lib/people.ts says
+// who gets in, and their access level. Every page, Server Action and route
+// checks here first, and names the level it needs, and so does every Server
+// Component it renders: a layout alone doesn't guard what renders under it.
 
-/** A signed-in person who may use WorkBot. */
-export type User = {
-  email: string;
-  name: string;
-  /** Listed in ADMIN_EMAILS, so the admin area opens for them. */
-  admin: boolean;
-};
-
-export { emailListed };
-
-/** Whether `email` may sign in: it's listed in AUTH_ALLOWED_EMAILS. */
-export function emailAllowed(email: string): boolean {
-  return emailListed(email, config.allowedEmails);
-}
+/** A signed-in person who may use WorkBot, as the list has them. */
+export type User = Person;
 
 /**
  * What Neon Auth reads and writes for the request being served: its Neon Auth
@@ -102,11 +92,11 @@ export function emailCodes(): EmailCodes | undefined {
 
 /**
  * The person signed in, or null. Null too when Neon Auth isn't configured,
- * when the email isn't verified, or when it's no longer allowed: anyone can
- * create an account through Neon Auth's own API, so being signed in to Neon
- * Auth isn't enough. Asked once per request, and never of Neon Auth without
- * a session cookie, so a signed-out visit costs no network call. A Neon Auth
- * failure counts as signed out.
+ * when the email isn't verified, or when it's no longer on the list: anyone
+ * can create an account through Neon Auth's own API, so being signed in to
+ * Neon Auth isn't enough. Asked once per request, and never of Neon Auth or
+ * the database without a session cookie, so a signed-out visit costs no
+ * network call. A failure of either counts as signed out.
  */
 export const currentUser = cache(async (): Promise<User | null> => {
   const auth = neonAuth();
@@ -131,32 +121,23 @@ export const currentUser = cache(async (): Promise<User | null> => {
   const user = data?.user;
   if (!user || !user.emailVerified) return null;
 
-  const email = user.email.toLowerCase();
-  if (!emailAllowed(email)) return null;
-  return {
-    email,
-    name: user.name,
-    admin: emailListed(email, config.adminEmails),
-  };
+  try {
+    return await personOf(user.email.toLowerCase());
+  } catch (error) {
+    console.error("Couldn't read the list of people:", reasonOf(error));
+    return null;
+  }
 });
 
 /**
- * The person signed in. Without one, sends the visit to sign in, then back to
- * `path` (the page's own path).
+ * The person signed in, if they have the level that `path` (the page's own
+ * path) needs. Signed out, sends the visit to sign in, then back to `path`.
+ * With a lower level, renders the not-found page, so the page doesn't say it
+ * exists.
  */
-export async function requireUser(path: string): Promise<User> {
+export async function requireUser(path: string, needed: Level): Promise<User> {
   const user = await currentUser();
   if (!user) redirect(signInUrl(path));
-  return user;
-}
-
-/**
- * The person signed in, if they're an admin. Signed out, sends the visit to
- * sign in; signed in as anyone else, renders the not-found page, so the admin
- * area doesn't say it exists.
- */
-export async function requireAdmin(path: string): Promise<User> {
-  const user = await requireUser(path);
-  if (!user.admin) notFound();
+  if (!atLeast(user.level, needed)) notFound();
   return user;
 }

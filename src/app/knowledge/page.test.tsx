@@ -8,10 +8,10 @@ import KnowledgePage, { metadata } from "./page";
 import { listDocuments } from "@/lib/knowledge";
 
 const requireUser = vi.hoisted(() =>
-  vi.fn<(path: string) => Promise<User>>(async () => ({
+  vi.fn<(path: string, needed: string) => Promise<User>>(async () => ({
     email: "ana@example.com",
     name: "Ana",
-    admin: false,
+    level: "agent",
   })),
 );
 vi.mock("@/lib/auth", () => ({ requireUser }));
@@ -38,7 +38,7 @@ describe("/knowledge", () => {
   it("lists every document under its section, linking to its page", async () => {
     const markup = await render(<KnowledgePage />);
 
-    expect(requireUser).toHaveBeenLastCalledWith("/knowledge");
+    expect(requireUser).toHaveBeenLastCalledWith("/knowledge", "viewer");
     expect(metadata.title).toBe("Knowledge base");
     expect(markup).toContain(">Knowledge base</h1>");
     const headings = ["Policies", "Manuals", "IT", "FAQ", "People"].map(
@@ -79,6 +79,7 @@ describe("/knowledge/[section]/[slug]", () => {
 
     expect(requireUser).toHaveBeenLastCalledWith(
       "/knowledge/it/access-reviews",
+      "viewer",
     );
     expect(markup).toContain('href="/knowledge"');
     expect(markup).toContain("IT<!-- --> · updated");

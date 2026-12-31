@@ -1,5 +1,7 @@
 import Link from "next/link";
+import { Suspense } from "react";
 
+import { ForLevel } from "@/components/for-level";
 import { HealthCheck } from "@/components/health-check";
 import { buttonVariants } from "@/components/ui/button";
 import { customer } from "@/lib/customer";
@@ -16,12 +18,29 @@ export default function Home() {
           your team can spend its time on the work that needs them.
         </p>
         <div className="flex flex-wrap gap-3">
-          <Link
-            href="/chat"
-            className={buttonVariants({ size: "lg", className: "px-4" })}
+          <Suspense
+            // Holds the button's place, so the others don't move.
+            fallback={
+              <span
+                aria-hidden
+                className={buttonVariants({
+                  size: "lg",
+                  className: "invisible px-4",
+                })}
+              >
+                Chat
+              </span>
+            }
           >
-            Chat
-          </Link>
+            <ForLevel level="agent" signedOut>
+              <Link
+                href="/chat"
+                className={buttonVariants({ size: "lg", className: "px-4" })}
+              >
+                Chat
+              </Link>
+            </ForLevel>
+          </Suspense>
           <Link
             href="/settings"
             className={buttonVariants({

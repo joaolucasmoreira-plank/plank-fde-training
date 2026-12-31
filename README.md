@@ -34,7 +34,15 @@ gets a preview, which is the staging environment.
    Give it a database of its own: it protects every table in the `public`
    schema, so another app's tables there would change too.
 3. **Sign-in:** turn on Neon Auth and copy its settings as `.env.example`
-   says. Without it, nobody can sign in.
+   says. Without it, nobody can sign in. Then add yourself as the first admin,
+   against that database, as step 6 does for the knowledge base:
+
+   ```
+   pnpm users add ana@example.com admin "Ana Lima"
+   ```
+
+   Add everyone else at `/admin/users`.
+
 4. **Inngest:** install Inngest's Vercel integration for the project. It sets
    `INNGEST_EVENT_KEY` and `INNGEST_SIGNING_KEY`, and syncs the functions on
    every deployment. Previews sit behind Vercel's sign-in, so also turn on
@@ -82,7 +90,7 @@ Both are one Vercel project, and some things are shared:
 | `GEMINI_API_KEY`                   | Shared                                                                     | Shared                     |
 | `POSTHOG_KEY`                      | Shared                                                                     | Shared                     |
 | `VOYAGE_API_KEY`, `COHERE_API_KEY` | The same keys                                                              | The same keys              |
-| Who may sign in                    | Its own `AUTH_ALLOWED_EMAILS` and `ADMIN_EMAILS`                           | Its own                    |
+| Who may sign in                    | The list in its database, so production's when the branch was created      | The list at `/admin/users` |
 
 - **One Anthropic bill:** previews spend on the same key, and against the same
   limits. Each database counts only its own calls, so production's spend alert
@@ -130,6 +138,7 @@ In Postgres:
 | Contacts: names, companies, emails and phones of people on GitHub's tickets and in documents, with what the source said about each, even after the request and its document are deleted | `contacts`                                       | Not deleted. A rule's change keeps the value before it. One deleted by hand comes back within the hour while its document exists |
 | Vendors and locations: names, emails, phones, addresses and notes, which may name anyone                                                                                                | `vendors`, `locations`                           | Not deleted                                                                                                                      |
 | Which admins hold each role, and who gave it, by email                                                                                                                                  | `roles`                                          | Until an admin removes it                                                                                                        |
+| Who may sign in, by name and email, with their access level                                                                                                                             | `people`                                         | Until an admin removes them                                                                                                      |
 | The text of the web pages each person had WorkBot read, by email                                                                                                                        | `page_copies`                                    | About a day                                                                                                                      |
 | Who made each model call, by email, and its cost, never what was asked or answered                                                                                                      | `traces`                                         | Not deleted                                                                                                                      |
 | How often each person used a limited feature, by email, and sign-in attempts, by email and IP address                                                                                   | `rate_limits`                                    | Until their next use; sign-in attempts, until the next attempt by anyone once their 10 minutes are over                          |

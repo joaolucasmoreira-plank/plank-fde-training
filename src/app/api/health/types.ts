@@ -18,7 +18,6 @@ export type GetHealthResponse = z.infer<typeof GetHealthResponse>;
 /** The server is up, but the database didn't answer (503). */
 export const UnavailableHealthResponse = z.object({
   status: z.literal("error"),
-  commit: z.string().optional(),
   database: z.literal("unreachable"),
 });
 export type UnavailableHealthResponse = z.infer<

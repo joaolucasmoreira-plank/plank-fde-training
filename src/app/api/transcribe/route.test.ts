@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { currentUser } from "@/lib/auth";
+import { currentUser, type User } from "@/lib/auth";
 import { asOwner } from "@/lib/test-database";
 import { takeRateLimit, transcriptionLimit } from "@/lib/rate-limit";
 import {
@@ -25,7 +25,11 @@ import {
 
 // Signed in unless a test says otherwise; src/lib/auth.test.ts tests the check.
 vi.mock("@/lib/auth", () => ({ currentUser: vi.fn() }));
-const ana = { email: "ana@example.com", name: "Ana", admin: false };
+const ana: User = {
+  email: "ana@example.com",
+  name: "Ana",
+  level: "agent",
+};
 
 // The transcriber is a fake a test sets; src/lib/transcribe.test.ts tests the
 // conversion and the call, and src/lib/transcribe.live.test.ts the real Cohere.

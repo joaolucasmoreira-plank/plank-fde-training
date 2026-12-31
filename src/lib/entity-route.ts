@@ -2,12 +2,13 @@ import "server-only";
 
 import { connection } from "next/server";
 
-import { currentUser } from "@/lib/auth";
+import { apiUser } from "@/lib/api-user";
 import { databaseUnavailable, reasonOf } from "@/lib/db";
 import {
   type Entity,
   type EntityRecord,
   inputSchema,
+  levelsOf,
   maxLengthOf,
 } from "@/lib/entity";
 import { addRecord, listRecords } from "@/lib/entity-store";
@@ -17,15 +18,6 @@ import { invalid, readJson } from "@/lib/json-body";
 // bodies are those of src/app/api/AGENTS.md.
 
 const noStore = { "Cache-Control": "no-store" };
-
-/** The person signed in, if they may use this entity. */
-async function allowedUser({ access }: Entity) {
-  const user = await currentUser();
-  return user && (access === "user" || user.admin) ? user : null;
-}
-
-const refused = () =>
-  Response.json({ error: "Sign in first" }, { status: 401, headers: noStore });
 
 /** Runs `work`, or answers 503 when the database didn't answer. Any other error is a bug, so it's rethrown. */
 async function orUnavailable(work: () => Promise<Response>): Promise<Response> {
@@ -48,7 +40,8 @@ async function orUnavailable(work: () => Promise<Response>): Promise<Response> {
 export async function getRecords(entity: Entity): Promise<Response> {
   // Never prerendered: the list changes with every new record.
   await connection();
-  if (!(await allowedUser(entity))) return refused();
+  const reader = await apiUser(levelsOf(entity).read);
+  if (!reader.ok) return reader.response;
   return orUnavailable(async () =>
     Response.json(
       { records: await listRecords(entity) } satisfies {
@@ -68,15 +61,15 @@ export async function postRecord(
   entity: Entity,
   request: Request,
 ): Promise<Response> {
-  const user = await allowedUser(entity);
-  if (!user) return refused();
+  const adder = await apiUser(levelsOf(entity).add);
+  if (!adder.ok) return adder.response;
   const json = await readJson(request, maxBytes(entity));
   if (!json.ok) return json.response;
   const parsed = inputSchema(entity).safeParse(json.body);
   if (!parsed.success) return invalid(parsed.error.issues);
 
   return orUnavailable(async () => {
-    const added = await addRecord(entity, parsed.data, user.email);
+    const added = await addRecord(entity, parsed.data, adder.user.email);
     if (!added.ok) {
       return Response.json(
         { error: "Too many requests" },

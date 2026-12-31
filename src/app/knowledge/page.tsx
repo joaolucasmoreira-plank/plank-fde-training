@@ -22,7 +22,7 @@ const sectionNames: Record<Section, { heading: string; row: string }> = {
 
 /** Every document, a table per section, once the person is signed in. */
 async function SignedInSections() {
-  await requireUser("/knowledge");
+  await requireUser("/knowledge", "viewer");
   const documents = listDocuments();
   return sections.map((section) => (
     <section key={section} className="flex flex-col gap-3">

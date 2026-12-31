@@ -32,6 +32,7 @@ describe("AdminNav", () => {
     expect(markup).toMatch(/href="\/admin\/prompts"[^>]*>Prompts</);
     expect(markup).toMatch(/href="\/admin\/evals"[^>]*>Evals</);
     expect(markup).toMatch(/href="\/admin\/tickets"[^>]*>Tickets</);
+    expect(markup).toMatch(/href="\/admin\/users"[^>]*>Users</);
     expect(markup).toMatch(/href="\/admin\/settings"[^>]*>Settings</);
     expect(markup).toMatch(/href="\/admin\/assistant"[^>]*>Assistant</);
     expect(markup.indexOf("Overview")).toBeLessThan(markup.indexOf("Inbox"));
@@ -39,10 +40,9 @@ describe("AdminNav", () => {
     expect(markup.indexOf("Traces")).toBeLessThan(markup.indexOf("Prompts"));
     expect(markup.indexOf("Prompts")).toBeLessThan(markup.indexOf("Evals"));
     expect(markup.indexOf("Evals")).toBeLessThan(markup.indexOf("Tickets"));
-    expect(markup.indexOf("Tickets")).toBeLessThan(markup.indexOf("Settings"));
-    expect(markup.indexOf("Settings")).toBeLessThan(
-      markup.indexOf("Assistant"),
-    );
+    expect(markup.indexOf("Tickets")).toBeLessThan(markup.indexOf("Assistant"));
+    expect(markup.indexOf("Assistant")).toBeLessThan(markup.indexOf("Users"));
+    expect(markup.indexOf("Users")).toBeLessThan(markup.indexOf("Settings"));
   });
 
   it("links to the generated entities at the end", () => {
@@ -51,7 +51,7 @@ describe("AdminNav", () => {
     ].map(([, href]) => href);
 
     expect(hrefs.slice(-3)).toEqual([
-      "/admin/assistant",
+      "/admin/settings",
       "/admin/badges",
       "/admin/suppliers",
     ]);

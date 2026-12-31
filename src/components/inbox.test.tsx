@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { Inbox } from "@/components/inbox";
 import { query } from "@/lib/db";
-import { asOwner } from "@/lib/test-database";
+import { asOwner, setPeople } from "@/lib/test-database";
 import { receive, updateItem } from "@/lib/inbox";
 import { notify } from "@/lib/notify";
 import { createRequest } from "@/lib/requests/store";
@@ -22,24 +22,14 @@ vi.mock("@/components/inbox-controls", async (original) => ({
 }));
 vi.mock("@/inngest/client", () => ({ inngest: { send: vi.fn() } }));
 
-const requireAdmin = vi.hoisted(() =>
-  vi.fn<(path: string) => Promise<User>>(async () => ({
+const requireUser = vi.hoisted(() =>
+  vi.fn<(path: string, needed: string) => Promise<User>>(async () => ({
     email: "ada@example.com",
     name: "Ada",
-    admin: true,
+    level: "admin",
   })),
 );
-vi.mock("@/lib/auth", () => ({ requireAdmin }));
-
-vi.mock("@/lib/config", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@/lib/config")>();
-  return {
-    config: {
-      ...actual.config,
-      adminEmails: ["ada@example.com", "grace@example.com"],
-    },
-  };
-});
+vi.mock("@/lib/auth", () => ({ requireUser }));
 
 const render = async () => renderToStaticMarkup(await Inbox());
 
@@ -63,6 +53,7 @@ const row = (markup: string, name: string) =>
 
 beforeEach(async () => {
   await asOwner("truncate requests, inbox, notifications, roles cascade");
+  await setPeople({ "ada@example.com": "admin", "grace@example.com": "admin" });
 });
 
 describe("Inbox", () => {
@@ -103,13 +94,13 @@ describe("Inbox", () => {
   });
 
   it("checks the visitor is an admin before reading the inbox", async () => {
-    requireAdmin.mockRejectedValueOnce(
+    requireUser.mockRejectedValueOnce(
       new Error("NEXT_HTTP_ERROR_FALLBACK;404"),
     );
     await item("private.pdf", {});
 
     await expect(render()).rejects.toThrow("NEXT_HTTP_ERROR_FALLBACK;404");
-    expect(requireAdmin).toHaveBeenLastCalledWith("/admin/inbox");
+    expect(requireUser).toHaveBeenLastCalledWith("/admin/inbox", "admin");
   });
 
   it("says so when nothing has been uploaded or sent", async () => {

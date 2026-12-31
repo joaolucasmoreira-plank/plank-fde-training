@@ -3,7 +3,7 @@
 import { refresh } from "next/cache";
 
 import { customer } from "@/lib/customer";
-import { requireAdmin } from "@/lib/auth";
+import { requireUser } from "@/lib/auth";
 import { reasonOf } from "@/lib/db";
 import {
   applyRules,
@@ -15,7 +15,7 @@ import {
 
 /** Syncs the tickets and contacts now, without waiting for the scheduled run. Admins only. */
 export async function syncNow(): Promise<{ error?: string }> {
-  await requireAdmin("/admin/tickets");
+  await requireUser("/admin/tickets", "admin");
   return attempt(
     "Syncing the tickets",
     `${customer.assistant} couldn't sync.`,
@@ -31,7 +31,7 @@ export async function syncNow(): Promise<{ error?: string }> {
 
 /** Reconciles the copy with GitHub now, without waiting for the night. Admins only. */
 export async function reconcileNow(): Promise<{ error?: string }> {
-  await requireAdmin("/admin/tickets");
+  await requireUser("/admin/tickets", "admin");
   return attempt(
     "Reconciling the tickets",
     `${customer.assistant} couldn't reconcile, so it dropped nothing.`,

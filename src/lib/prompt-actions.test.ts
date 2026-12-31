@@ -12,14 +12,14 @@ vi.mock("next/cache", () => ({ refresh }));
 
 // Signed in as Ada, an admin, unless a test says otherwise; src/lib/auth.test.ts
 // tests the check.
-const requireAdmin = vi.hoisted(() =>
-  vi.fn<(path: string) => Promise<User>>(async () => ({
+const requireUser = vi.hoisted(() =>
+  vi.fn<(path: string, needed: string) => Promise<User>>(async () => ({
     email: "ada@example.com",
     name: "Ada",
-    admin: true,
+    level: "admin",
   })),
 );
-vi.mock("@/lib/auth", () => ({ requireAdmin }));
+vi.mock("@/lib/auth", () => ({ requireUser }));
 
 const saved = () => versions(systemName, "You are WorkBot.");
 
@@ -36,7 +36,7 @@ beforeEach(async () => {
   await asOwner("truncate prompts");
   await saved();
   refresh.mockClear();
-  requireAdmin.mockClear();
+  requireUser.mockClear();
 });
 
 describe("addPromptVersion", () => {
@@ -51,7 +51,7 @@ describe("addPromptVersion", () => {
       text: "One.\nTwo.",
       share: 0,
     });
-    expect(requireAdmin).toHaveBeenCalledWith("/admin/prompts");
+    expect(requireUser).toHaveBeenCalledWith("/admin/prompts", "admin");
     expect(refresh).toHaveBeenCalledOnce();
   });
 
@@ -120,7 +120,7 @@ it.each([
 ])(
   "changes nothing for someone who isn't an admin: %#",
   async (action, fields) => {
-    requireAdmin.mockRejectedValueOnce(
+    requireUser.mockRejectedValueOnce(
       new Error("NEXT_HTTP_ERROR_FALLBACK;404"),
     );
 

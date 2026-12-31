@@ -8,14 +8,14 @@ import { recordTrace } from "@/lib/tracing";
 
 vi.mock("next/server", () => ({ connection: vi.fn(async () => {}) }));
 
-const requireAdmin = vi.hoisted(() =>
-  vi.fn<(path: string) => Promise<User>>(async () => ({
+const requireUser = vi.hoisted(() =>
+  vi.fn<(path: string, needed: string) => Promise<User>>(async () => ({
     email: "ada@example.com",
     name: "Ada",
-    admin: true,
+    level: "admin",
   })),
 );
-vi.mock("@/lib/auth", () => ({ requireAdmin }));
+vi.mock("@/lib/auth", () => ({ requireUser }));
 
 const render = async () => renderToStaticMarkup(await Traces());
 /** The page's text, with the tags out. */
@@ -28,12 +28,12 @@ beforeEach(async () => {
 
 describe("Traces", () => {
   it("checks the visitor is an admin first", async () => {
-    requireAdmin.mockRejectedValueOnce(
+    requireUser.mockRejectedValueOnce(
       new Error("NEXT_HTTP_ERROR_FALLBACK;404"),
     );
 
     await expect(render()).rejects.toThrow("NEXT_HTTP_ERROR_FALLBACK;404");
-    expect(requireAdmin).toHaveBeenLastCalledWith("/admin/traces");
+    expect(requireUser).toHaveBeenLastCalledWith("/admin/traces", "admin");
   });
 
   it("says so when no model was called", async () => {

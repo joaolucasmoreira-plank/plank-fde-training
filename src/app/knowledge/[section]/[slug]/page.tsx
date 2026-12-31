@@ -33,7 +33,7 @@ async function SignedInDocument({
   params,
 }: PageProps<"/knowledge/[section]/[slug]">) {
   const { section, slug } = await params;
-  await requireUser(`/knowledge/${section}/${slug}`);
+  await requireUser(`/knowledge/${section}/${slug}`, "viewer");
   const document = getDocument(`${section}/${slug}`);
   if (!document) notFound();
 

@@ -3,7 +3,7 @@ import { Suspense } from "react";
 
 import { Assistant } from "@/components/assistant";
 import { DocumentTitlesProvider } from "@/components/document-titles";
-import { requireAdmin } from "@/lib/auth";
+import { requireUser } from "@/lib/auth";
 import { customer } from "@/lib/customer";
 import { documentTitles } from "@/lib/knowledge";
 
@@ -14,7 +14,7 @@ export const metadata: Metadata = {
 
 /** The assistant, once an admin is signed in. */
 async function AdminAssistant() {
-  await requireAdmin("/admin/assistant");
+  await requireUser("/admin/assistant", "admin");
   return (
     <DocumentTitlesProvider titles={documentTitles(customer.chatSections)}>
       <Assistant assistant={customer.assistant} />

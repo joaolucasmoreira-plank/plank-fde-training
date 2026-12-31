@@ -5,7 +5,7 @@ import { statusDisplay } from "@/components/request-tags";
 import { RequestsTable } from "@/components/requests-table";
 import { buttonVariants } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { requireAdmin } from "@/lib/auth";
+import { requireUser } from "@/lib/auth";
 import { statuses } from "@/lib/requests/options";
 import { countByStatus } from "@/lib/requests/stats";
 import { listRequests } from "@/lib/requests/store";
@@ -19,7 +19,7 @@ export const LATEST_COUNT = 5;
  * only: anyone else goes to sign in, or gets the not-found page.
  */
 export async function AdminOverview() {
-  await requireAdmin("/admin/overview");
+  await requireUser("/admin/overview", "admin");
   await connection();
   const requests = await listRequests();
   const counts = countByStatus(requests);
@@ -62,6 +62,7 @@ export async function AdminOverview() {
           </Link>
         </div>
         <RequestsTable
+          canFile
           requests={requests.slice(0, LATEST_COUNT)}
           sortable={false}
         />

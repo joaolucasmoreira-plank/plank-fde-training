@@ -14,7 +14,7 @@ export const metadata: Metadata = {
 
 /** The chat and the person's saved conversations, once they're signed in. */
 async function SignedInChat() {
-  const user = await requireUser("/chat");
+  const user = await requireUser("/chat", "agent");
   return (
     <DocumentTitlesProvider titles={documentTitles(customer.chatSections)}>
       <Conversations owner={user.email} assistant={customer.assistant} />

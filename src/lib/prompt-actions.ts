@@ -3,7 +3,7 @@
 import { refresh } from "next/cache";
 import { z } from "zod";
 
-import { requireAdmin } from "@/lib/auth";
+import { requireUser } from "@/lib/auth";
 import { addVersion, InvalidSplitError, setShares } from "@/lib/prompts";
 import { systemName } from "@/lib/system-prompt";
 
@@ -25,7 +25,7 @@ export async function saveSplit(
   _previous: PromptFormState,
   formData: FormData,
 ): Promise<PromptFormState> {
-  await requireAdmin(page);
+  await requireUser(page, "admin");
 
   const values: Record<string, string> = {};
   const shares: Record<number, number> = {};
@@ -72,7 +72,7 @@ export async function addPromptVersion(
   _previous: PromptFormState,
   formData: FormData,
 ): Promise<PromptFormState> {
-  await requireAdmin(page);
+  await requireUser(page, "admin");
 
   const values = {
     note: formData.get("note"),

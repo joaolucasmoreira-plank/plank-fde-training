@@ -19,7 +19,7 @@ const groups: { kind: MemoryKind; title: string }[] = [
  * Reads the memories on every visit, so a forgotten one is gone at once.
  */
 export async function MemoryList() {
-  const { email } = await requireUser("/settings");
+  const { email } = await requireUser("/settings", "viewer");
   await connection();
   const memories = await listSavedMemories(email);
   if (memories.length === 0) {
