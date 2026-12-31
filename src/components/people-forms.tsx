@@ -153,22 +153,22 @@ export function LevelForm({
         />
         <PendingButton
           name="change"
-          value="level"
-          // Its place is kept, so Remove never moves under a second click.
-          className={unsaved ? undefined : "invisible"}
-          busy="Saving…"
-          aria-label={`Save the level of ${who}`}
-        >
-          Save
-        </PendingButton>
-        <PendingButton
-          name="change"
           value="remove"
           variant="ghost"
           busy="Removing…"
           aria-label={`Remove ${who}`}
         >
           Remove
+        </PendingButton>
+        <PendingButton
+          name="change"
+          value="level"
+          // Its place is kept, so the columns never move as it shows.
+          className={unsaved ? undefined : "invisible"}
+          busy="Saving…"
+          aria-label={`Save the level of ${who}`}
+        >
+          Save
         </PendingButton>
       </div>
       <FormError message={error} />

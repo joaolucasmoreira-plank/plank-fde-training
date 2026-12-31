@@ -102,7 +102,7 @@ function KeyRow({ made, of }: { made: ServiceKey; of: string }) {
       : `${expired ? "expired" : "expires"} ${day.format(expiresAt)}`;
   return (
     <li className="flex items-center justify-between gap-4">
-      <div>
+      <div className="min-w-0 wrap-anywhere">
         <p>
           <span className="font-mono">…{last4}</span> {state}
         </p>
@@ -236,7 +236,7 @@ export function ServicesPanel({ services }: { services: Service[] }) {
                   level={level}
                 />
               </TableCell>
-              <TableCell>
+              <TableCell className="min-w-72 whitespace-normal">
                 <div className="flex flex-col gap-3">
                   <ul className="flex flex-col gap-3">
                     {keys.map((one) => (

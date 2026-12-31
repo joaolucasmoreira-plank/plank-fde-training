@@ -70,7 +70,7 @@ it("offers to save only a level that isn't saved, and spins only the button pres
       level="viewer"
     />,
   );
-  const [save, remove] = container.querySelectorAll<HTMLElement>(
+  const [remove, save] = container.querySelectorAll<HTMLElement>(
     'button[type="submit"]',
   );
   /** The form is marked for the notice, and its Save button shows. */
