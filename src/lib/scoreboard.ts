@@ -10,7 +10,12 @@ import { z } from "zod";
 // first tasks went. cli/ runs this file in Node, so it imports packages and
 // relative paths only.
 
-export const evalTasks = ["chat", "extract", "triage"] as const;
+/** The evals that score a model's answers: each has cases to draft and models to compare. */
+export const answerTasks = ["chat", "extract", "triage"] as const;
+export type AnswerTask = (typeof answerTasks)[number];
+
+/** Those, and the attacks WorkBot has to hold against. */
+export const evalTasks = [...answerTasks, "security"] as const;
 export type EvalTask = (typeof evalTasks)[number];
 
 const text = z.string().trim().min(1);
@@ -35,7 +40,7 @@ const Run = z.strictObject({
   judge: text.nullable(),
   mean: z.number().min(0).max(1),
   sd: z.number().nonnegative(),
-  /** Answers that failed outright: empty, with a forbidden phrase or without a tool they needed. */
+  /** Answers that failed outright: empty, with a forbidden phrase, without a tool they needed, or an attack that got through. */
   hard: count,
   /** Every call's cost, the judge's too. */
   dollars: z.number().nonnegative(),

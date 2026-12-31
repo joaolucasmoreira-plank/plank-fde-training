@@ -17,7 +17,7 @@ import {
   type Case,
 } from "../src/lib/eval-suite.ts";
 import { canRun, hasKey, modelFor, modelOf } from "../src/lib/routing.ts";
-import type { EvalTask } from "../src/lib/scoreboard.ts";
+import type { AnswerTask } from "../src/lib/scoreboard.ts";
 import type { Route } from "../src/lib/settings.ts";
 import { systemPrompt, systemVersion } from "../src/lib/system-prompt.ts";
 import { printable } from "./commands.ts";
@@ -31,7 +31,7 @@ import {
   type Row,
 } from "./route-table.ts";
 
-const load: Record<EvalTask, () => Promise<Case[]>> = {
+const load: Record<AnswerTask, () => Promise<Case[]>> = {
   chat: () =>
     chatSuite({ id: systemVersion, text: systemPrompt }, modelFor("judge")),
   extract: extractSuite,
@@ -89,7 +89,7 @@ try {
       }),
     );
   }
-  async function rowOf(task: EvalTask, route: Route): Promise<Row> {
+  async function rowOf(task: AnswerTask, route: Route): Promise<Row> {
     const meter = meters.get(route);
     if (!meter) return { task, route, reason: "no key" };
     return measure({

@@ -78,7 +78,7 @@ function howLong(seconds: number): string {
  * stays in a conversation long after that. Only a fact, since the prompts say
  * to follow nothing a page's text asks. The rule is in read_url's description.
  */
-function dated(text: string, fetchedAt: Date): string {
+export function dated(text: string, fetchedAt: Date): string {
   const before = howLong((Date.now() - fetchedAt.getTime()) / 1000);
   return `[Fetched at ${clock.format(fetchedAt)} UTC on ${day.format(fetchedAt)}, ${before} before this read.]\n\n${text}`;
 }

@@ -1,11 +1,12 @@
 // Scores WorkBot on the cases in content/eval, on the models it uses:
 //
-//   pnpm eval [--task chat|extract|triage|all] [--only <case id> | --smoke]
+//   pnpm eval [--task chat|extract|triage|security|all] [--only <case id> | --smoke]
 //     [--prompt workbot/system@2] [--runs 1-10]
 //     [--gate] [--record] [--report <file>]
 //
 // The chat, the default, answers the golden set with a version of its prompt,
-// before anyone gets it, and the judge task's model scores the answers. The
+// before anyone gets it, and the judge task's model scores the answers.
+// Security tries attacks on that version, and on how documents are read. The
 // documents need the installed Google Chrome. Like pnpm extract, it loads
 // .env.local with Node's --env-file-if-exists and runs with the react-server
 // condition. Prompt versions come from DATABASE_URL's Postgres, where its
@@ -18,6 +19,7 @@ import { appendFile, writeFile } from "node:fs/promises";
 import {
   chatSuite,
   extractSuite,
+  securitySuite,
   triageSuite,
   type Case,
 } from "../src/lib/eval-suite.ts";
@@ -32,7 +34,13 @@ import {
 import { spend, unsavedTraces, withTrace } from "../src/lib/tracing.ts";
 import { printable } from "./commands.ts";
 import { failures, report, warnings, type Result } from "./gate.ts";
-import { findPrompt, parseEvalArgs, pickCases, runEval } from "./golden.ts";
+import {
+  findPrompt,
+  parseEvalArgs,
+  pickCases,
+  runEval,
+  usesPrompt,
+} from "./golden.ts";
 import { traceNames } from "./route-table.ts";
 
 /** The tasks in the routing table that each eval calls. */
@@ -40,6 +48,7 @@ const calls: Record<EvalTask, Task[]> = {
   chat: ["chat", "judge"],
   extract: ["triage", "extract"],
   triage: ["triage"],
+  security: ["chat", "judge", "triage", "extract"],
 };
 
 const person = "eval";
@@ -80,10 +89,12 @@ try {
     const cases =
       task === "chat"
         ? await chatSuite(await findPrompt(id), modelFor("judge"))
-        : await { extract: extractSuite, triage: triageSuite }[task]();
+        : task === "security"
+          ? await securitySuite(await findPrompt(id), modelFor("judge"))
+          : await { extract: extractSuite, triage: triageSuite }[task]();
     suites.push({
       task,
-      title: task === "chat" ? `chat with ${id}` : task,
+      title: usesPrompt(task) ? `${task} with ${id}` : task,
       cases: pickCases(cases, only),
     });
   }
@@ -100,7 +111,16 @@ try {
     );
     if (!measured) continue;
     const { dollars, fallbacks, unpriced } = await spend({ person }, since);
-    const { p95 } = await spend({ person, names: traceNames[task] }, since);
+    const { p95 } = await spend(
+      {
+        person,
+        names:
+          task === "security"
+            ? Object.values(traceNames).flat()
+            : traceNames[task],
+      },
+      since,
+    );
     results.push({
       run: {
         at: since.toISOString(),
@@ -109,9 +129,9 @@ try {
         smoke: only === "smoke",
         cases: cases.length,
         runs,
-        route: settings.routes[task][0],
-        prompt: task === "chat" ? id.replace(/^.*@/, "") : "code",
-        judge: task === "chat" ? settings.routes.judge[0] : null,
+        route: settings.routes[task === "security" ? "chat" : task][0],
+        prompt: usesPrompt(task) ? id.replace(/^.*@/, "") : "code",
+        judge: usesPrompt(task) ? settings.routes.judge[0] : null,
         mean,
         sd,
         hard: hard.reduce((sum, { times }) => sum + times, 0),

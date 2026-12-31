@@ -14,7 +14,7 @@ export default function AdminEvalsPage() {
       <div className="flex flex-col gap-1">
         <h1 className="text-2xl font-semibold tracking-tight">Evals</h1>
         <p className="text-muted-foreground">
-          Every recorded run of the 3 evals, which use Fieldstone Supply&apos;s
+          Every recorded run of the 4 evals, which use Fieldstone Supply&apos;s
           test cases. Then the fallbacks of the last day, the framework
           comparison and what the fleet did.
         </p>

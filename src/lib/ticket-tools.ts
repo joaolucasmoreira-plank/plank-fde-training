@@ -83,7 +83,7 @@ const words = (what: string) =>
   });
 
 /** The matches for a model. Never the text: whoever wrote it could be talking to the model. */
-const listed = (tickets: Ticket[]) =>
+export const listed = (tickets: Ticket[]) =>
   JSON.stringify(
     tickets.map(({ id, source, title, state, team, link }) => ({
       id,

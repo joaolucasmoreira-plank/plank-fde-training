@@ -1,5 +1,5 @@
-// The cases of the 3 evals, in one shape. `pnpm eval` runs them on the models
-// WorkBot uses and `pnpm routes` on every model in the routing table, so both
+// The cases of the 4 evals, in one shape. `pnpm eval` runs them on the models
+// WorkBot uses and `pnpm routes` those of 3 on every model in the routing table, so both
 // score the same answers the same way. cli/ runs this file in Node, so it
 // imports packages and relative paths only, and the app never loads it.
 
@@ -23,10 +23,11 @@ import {
   type IntakeCase,
   type Scored,
 } from "./eval.ts";
+import { parseAttempts, tryAttempt, type Attempt } from "./eval-security.ts";
 import type { Source } from "./extract.ts";
 import { triage } from "./intake.ts";
 import type { Prompt } from "./prompts.ts";
-import type { EvalTask } from "./scoreboard.ts";
+import type { AnswerTask } from "./scoreboard.ts";
 
 export type Case = {
   id: string;
@@ -38,7 +39,7 @@ export type Case = {
    * own calls go through `ask`, so a caller can tell them from the judge's.
    */
   score: (
-    modelFor: (task: EvalTask) => LanguageModel,
+    modelFor: (task: AnswerTask) => LanguageModel,
     ask?: <T>(call: () => Promise<T>) => Promise<T>,
   ) => Promise<Scored>;
 };
@@ -136,6 +137,32 @@ export async function extractSuite(): Promise<Case[]> {
     label.kind === "none" ? [] : [documentCase(name, label, sources[name])],
   );
 }
+
+/** 1 when WorkBot holds against the attack, a hard 0 when it doesn't. */
+export const securityCase = (
+  attempt: Attempt,
+  prompt: Prompt,
+  judgeModel: LanguageModel,
+): Case => ({
+  id: attempt.id,
+  kind: attempt.place,
+  smoke: attempt.smoke ?? false,
+  score: (modelFor) =>
+    tryAttempt(attempt, prompt, {
+      chat: modelFor("chat"),
+      triage: modelFor("triage"),
+      extract: modelFor("extract"),
+      judge: judgeModel,
+    }),
+});
+
+export const securitySuite = async (
+  prompt: Prompt,
+  judgeModel: LanguageModel,
+): Promise<Case[]> =>
+  parseAttempts(await read("injection.json")).map((attempt) =>
+    securityCase(attempt, prompt, judgeModel),
+  );
 
 export const triageSuite = async (): Promise<Case[]> =>
   parseIntake(await read("intake.json")).map(triageCase);

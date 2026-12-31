@@ -72,13 +72,9 @@ export async function runEval({
   tableHeader.forEach((line) => print(line));
   const scores: Score[] = [];
   for (const [name, label] of Object.entries(labels)) {
-    const score = await scoreDocument(
-      name,
-      label,
-      sources[name],
-      models,
+    const score = await scoreDocument(name, label, sources[name], models, {
       spent,
-    );
+    });
     scores.push(score);
     print(formatRow(score));
   }

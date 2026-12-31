@@ -234,7 +234,10 @@ export async function scoreDocument(
   label: Label,
   source: Source,
   models: DocumentModels,
-  spent: Usage[] = [],
+  {
+    spent = [],
+    matches = same,
+  }: { spent?: Usage[]; matches?: typeof same } = {},
 ): Promise<Score> {
   // A kind the model couldn't tell, or that WorkBot would refuse, still
   // lets the fields score, and the row says why.
@@ -271,7 +274,7 @@ export async function scoreDocument(
       );
       const record = data as Record<string, unknown>;
       const wrong = checks
-        .filter(([field, value]) => !same(value, record[field]))
+        .filter(([field, value]) => !matches(value, record[field]))
         .map(([field]) => field);
       return {
         ...base,

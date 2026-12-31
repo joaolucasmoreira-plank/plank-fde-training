@@ -14,7 +14,7 @@ import {
   schemas,
   type Kind,
 } from "../src/lib/document-model.ts";
-import { evalTasks, type EvalTask } from "../src/lib/scoreboard.ts";
+import { answerTasks, type AnswerTask } from "../src/lib/scoreboard.ts";
 import {
   parseGolden,
   parseIntake,
@@ -29,11 +29,11 @@ import { withTrace } from "../src/lib/tracing.ts";
 
 const maxCount = 50;
 
-const usage = `Usage: pnpm eval:generate --task ${evalTasks.join("|")} --count 1-${maxCount}`;
+const usage = `Usage: pnpm eval:generate --task ${answerTasks.join("|")} --count 1-${maxCount}`;
 
 /** Reads the flags, or throws a message that ends with the usage line. */
 export function parseGenerateArgs(argv: string[]): {
-  task: EvalTask;
+  task: AnswerTask;
   count: number;
 } {
   try {
@@ -41,10 +41,10 @@ export function parseGenerateArgs(argv: string[]): {
       args: argv,
       options: { task: { type: "string" }, count: { type: "string" } },
     });
-    const task = evalTasks.find((one) => one === values.task);
+    const task = answerTasks.find((one) => one === values.task);
     if (task === undefined) {
       throw new Error(
-        `--task must be one of ${evalTasks.join(", ")}, not "${values.task ?? ""}".`,
+        `--task must be one of ${answerTasks.join(", ")}, not "${values.task ?? ""}".`,
       );
     }
     const count = Number(values.count);
