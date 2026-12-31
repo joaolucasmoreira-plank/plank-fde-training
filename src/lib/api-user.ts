@@ -18,8 +18,8 @@ export type Caller = {
   person: string;
   level: Level;
   /**
-   * Whose memories the chat reads and keeps. None for a service: it may speak
-   * for many people, whose facts would mix.
+   * Whose memories and copies of web pages the chat reads and keeps. None for
+   * a service: it may speak for many people, whose own would mix.
    */
   asker?: string;
 };

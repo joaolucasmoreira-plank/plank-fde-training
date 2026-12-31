@@ -147,6 +147,13 @@ export function ServicesPanel({ services }: { services: Service[] }) {
   // Next.js keeps a page's state after someone leaves it, and a key is shown
   // once, so they're put away as they go.
   useLayoutEffect(() => () => setIssued([]), []);
+  const working = services.flatMap(({ name, keys }) =>
+    keys.filter((one) => !one.revokedAt).map((one) => name + one.last4),
+  );
+  // One that was revoked since, or whose service is gone, is no use to copy.
+  const toCopy = issued.filter(({ service, key }) =>
+    working.includes(service + key.slice(-4)),
+  );
 
   return (
     <>
@@ -187,9 +194,9 @@ export function ServicesPanel({ services }: { services: Service[] }) {
         <FormError message={failed === undefined ? error : undefined} />
       </form>
       <div role="status" className="empty:hidden">
-        {issued.length > 0 && (
+        {toCopy.length > 0 && (
           <div className="flex flex-col gap-3 rounded-md border bg-muted/40 px-3 py-2 text-sm">
-            {issued.map(({ service, key }) => (
+            {toCopy.map(({ service, key }) => (
               <div key={key} className="flex flex-col gap-1">
                 <p>
                   The key for <strong>{service}</strong>, shown this once. Copy

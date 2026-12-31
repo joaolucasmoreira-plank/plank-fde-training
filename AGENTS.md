@@ -200,7 +200,7 @@ There are 2 exceptions. `next.config.ts` reads `CUSTOMER`, to write it into the 
 `src/lib/auth.ts` decides who is signed in, through Neon Auth and the list in the `people` table (`src/lib/people.ts`), where each person is a `viewer`, an `agent` or an `admin` (`src/lib/levels.ts`). A viewer only reads, anything that changes a request or calls a model needs an agent, and the admin area an admin. `docs/architecture.md`, "Access levels", has the rest.
 
 - A Server Component that reads what isn't public, and a Server Action before it does anything, call `requireUser(path, level)`.
-- An API route calls `apiUser(request, level)` from `src/lib/api-user.ts` first and sends the answer it gives. The caller is a signed-in person or a service with a key (`src/lib/services.ts`): count rate limits by `caller.id`, charge model calls to `caller.person`, and keep memories only for `caller.asker`, which a service doesn't have. `docs/architecture.md`, "Services", has the rest. Never log a key.
+- An API route calls `apiUser(request, level)` from `src/lib/api-user.ts` first and sends the answer it gives. The caller is a signed-in person or a service with a key (`src/lib/services.ts`): count rate limits by `caller.id`, charge model calls to `caller.person`, and keep memories and web pages only for `caller.asker`, which a service doesn't have. `docs/architecture.md`, "Services", has the rest. Never log a key.
 - Hide what a person can't use, with `<ForLevel>` or `atLeast(level, needed)`. Hiding guards nothing: the page, action or route behind it checks too.
 - Add each new page, action and route to the tables in `src/lib/access.test.tsx`, which fails without it.
 

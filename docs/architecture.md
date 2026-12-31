@@ -178,7 +178,7 @@ curl https://<your WorkBot>/api/requests -H "Authorization: Bearer wb_…"
 - **To change a key without a stop:** issue a second one, move the program to it, then revoke the first. Revoking counts from the next request.
 - **For whom:** a service can send `X-WorkBot-User: ana@example.com`. Traces then show `service:Intake service - ana@example.com`. It's the service's word, so it changes neither the level nor the rate limits, which are counted per service.
 - **What it's answered:** 401 when the key is wrong, revoked or expired, 403 when the level is too low, 400 when the header isn't an email, and 503 when the database can't say. A request with a key is judged by it alone, even from a signed-in browser.
-- **The chat:** keeps no memory for a service, which may speak for many people.
+- **The chat:** keeps no memory and no copies of web pages for a service, which may speak for many people.
 - **Each customer:** has its own services, so one customer's key means nothing to another.
 
 `src/lib/services.ts` keeps them, with only the hash of each key. [D34](../brain/architecture/decisions.md#d34-services-have-a-level-and-keys-of-their-own) says why.

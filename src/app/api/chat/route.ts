@@ -60,7 +60,9 @@ export async function POST(request: Request) {
 
   // read_url reads only links from this conversation, in full.
   const tools = chatTools(
-    customerTools({ reader: { person: caller.person, keepAlive: after } }),
+    customerTools({
+      reader: asker ? { person: asker, keepAlive: after } : undefined,
+    }),
     checked.messages,
   );
 

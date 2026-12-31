@@ -629,12 +629,21 @@ describe("/api/chat", () => {
         .join("\n\n");
     }
 
-    it("remembers nothing for a service", async () => {
-      await asOwner("truncate services cascade");
+    it("keeps no memory and no copy of a page for a service", async () => {
+      // A name that never resolves, so only a kept copy could answer.
+      const link = "https://shop.invalid/prices";
+      await asOwner("truncate services cascade", "truncate page_copies");
+      await query(
+        `insert into page_copies values
+           ('service:Helper', encode(sha256(convert_to($1, 'UTF8')), 'hex'), 'Widgets: $5', now())`,
+        [link],
+      );
       const service = { name: "Helper", level: "agent" as const };
       const key = await addService(service, 7, "terminal");
+      anthropic.model = fakeModel("read_url", { url: link });
       anthropic.small = smallModel([short]);
 
+      const parts = [{ type: "text", text: `What does ${link} say?` }];
       const response = await POST(
         new Request("http://localhost/api/chat", {
           method: "POST",
@@ -642,13 +651,19 @@ describe("/api/chat", () => {
             "Content-Type": "application/json",
             Authorization: `Bearer ${key}`,
           },
-          body: JSON.stringify(valid),
+          body: JSON.stringify({
+            ...valid,
+            messages: [{ id: "m1", role: "user", parts }],
+          }),
         }),
       );
       expect(response.status).toBe(200);
       await response.text();
       await afterResponse();
 
+      const { doStreamCalls } = anthropic.model as MockLanguageModelV4;
+      expect(doStreamCalls).toHaveLength(2);
+      expect(JSON.stringify(doStreamCalls[1].prompt)).not.toContain("Widgets");
       expect(await query("select * from memories")).toEqual([]);
     });
 

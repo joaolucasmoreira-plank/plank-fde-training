@@ -28,6 +28,7 @@ const services: Service[] = [
     level: "agent",
     keys: [
       key,
+      { ...key, id: "00000000-0000-4000-8000-000000000003", last4: "wXyZ" },
       {
         ...key,
         id: "00000000-0000-4000-8000-000000000002",
@@ -43,11 +44,11 @@ const services: Service[] = [
 
 let root: ReturnType<typeof createRoot>;
 let container: HTMLElement;
-const show = (mode: "visible" | "hidden" = "visible") =>
+const show = (mode: "visible" | "hidden" = "visible", list = services) =>
   act(async () =>
     root.render(
       <Activity mode={mode}>
-        <ServicesPanel services={services} />
+        <ServicesPanel services={list} />
       </Activity>,
     ),
   );
@@ -67,7 +68,7 @@ beforeEach(async () => {
 });
 
 it("lists each key's last 4 characters, how it stands and who issued it", () => {
-  const [working, revoked] = container.querySelectorAll("li");
+  const [working, , revoked] = container.querySelectorAll("li");
   expect(working.textContent).toBe(
     "…hGoY expires 7 Jan 2027never used · by ana@example.comRevoke",
   );
@@ -84,19 +85,28 @@ const issue = (key: string) =>
 
 it("shows new keys until the page is left, and never sends one back", async () => {
   const form = container.querySelector("form")!;
-  issue("wb_first");
+  issue("wb_first_hGoY");
   await submit(form);
-  issue("wb_second");
+  issue("wb_second_wXyZ");
   await submit(form);
   vi.mocked(makeKey).mockResolvedValueOnce({ error: "Write a name." });
   await submit(form);
   expect(
     [...container.querySelectorAll("div > code")].map((c) => c.textContent),
-  ).toEqual(["wb_first", "wb_second"]);
+  ).toEqual(["wb_first_hGoY", "wb_second_wXyZ"]);
   expect(vi.mocked(makeKey).mock.lastCall![0]).toEqual({ added: 1 });
 
   await show("hidden");
   await show();
+  expect(container.textContent).not.toContain("wb_");
+});
+
+it("stops showing a new key once it's revoked", async () => {
+  issue("wb_first_hGoY");
+  await submit(container.querySelector("form")!);
+  expect(container.textContent).toContain("wb_first_hGoY");
+  const revoked = { ...key, revokedAt: new Date() };
+  await show("visible", [{ ...services[0], keys: [revoked] }]);
   expect(container.textContent).not.toContain("wb_");
 });
 
