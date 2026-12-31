@@ -25,16 +25,17 @@ describe("GET /api/inngest", () => {
 
     expect(response.status).toBe(200);
     const body = await response.json();
-    // document-approval, its onFailure handler, which runs as its own
-    // function, reconcile-tickets, reminders, sync-tickets and watch.
+    // delete-old-data, document-approval, its onFailure handler, which runs
+    // as its own function, reconcile-tickets, reminders, sync-tickets and watch.
     expect(functions.map((fn) => fn.id())).toEqual([
+      "delete-old-data",
       "document-approval",
       "reconcile-tickets",
       "reminders",
       "sync-tickets",
       "watch",
     ]);
-    expect(body).toMatchObject({ mode: "dev", function_count: 6 });
+    expect(body).toMatchObject({ mode: "dev", function_count: 7 });
   });
 });
 

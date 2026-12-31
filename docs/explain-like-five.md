@@ -67,6 +67,12 @@ The assistant in the admin area uses it, and so does the terminal chat, when you
 
 WorkBot can't press the button itself, so a web page that tries to trick it can't file anything. It could still talk WorkBot into a bad draft, so read the card first. Only the admin who asked can send a draft, within a day, and each admin can send 10 every 10 minutes. Pressing twice never files twice. WorkBot isn't told that you pressed Send, so it may still call a sent ticket a draft: trust the card. The everyday chat at `/chat` still can't file tickets.
 
+**Remove personal data from the errors in traces (a black marker).** WorkBot keeps a line about every call it makes to an AI model, and admins see them at `/admin/traces`. It never keeps what was asked or answered. But when a call fails, the error can repeat a piece of what was sent, such as someone's email. Now WorkBot covers that up before saving it: "can't read ana@example.com" becomes "can't read [email]".
+
+It covers emails, phone numbers, card numbers, US Social Security numbers and API keys, the passwords programs use. The rest of the error stays, so you can still see what went wrong. Errors saved before this were cleaned once too.
+
+It looks for shapes, so it isn't perfect. Names and street addresses have no shape, so they stay, and so can a phone number written in an unusual way. Now and then a harmless number gets covered because it looks like a phone.
+
 ## Requests
 
 **Test the research analyst against one agent (a cooking contest).** When you press Investigate on a request, WorkBot reads the company's documents, and any web page the request links to, then writes a report. A lead AI on an expensive model used to do this with up to 2 helpers on a cheap one. We gave the same 17 questions to that team, to one expensive AI alone and to one cheap AI alone, and a judge scored the answers. The scores were too close to call, so the cheapest won, by a rule written before the contest: one cheap AI now does the whole job, for about a tenth of a cent a question instead of a whole cent, in about 7 seconds instead of 17. Each company document a report cites is now a link you can click. The contest had only short questions about documents, so we don't know yet how the three compare on harder ones or on reading the web.

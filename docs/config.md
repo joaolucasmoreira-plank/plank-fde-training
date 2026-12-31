@@ -29,8 +29,8 @@ Secrets and what belongs to one deployment, such as `DATABASE_URL`, are environm
 
 A setting is decided in this order, and the last one that names it wins:
 
-1. **The product's defaults,** `content/defaults.json`: each task's models, and how long a web page counts as fresh and is kept.
-2. **The customer,** `settings` in its file. It replaces one task's models, or one age, and leaves the rest.
+1. **The product's defaults,** `content/defaults.json`: each task's models, and how long a web page counts as fresh and is kept, and how many days data is kept.
+2. **The customer,** `settings` in its file. It replaces one task's models, one age or one period, and leaves the rest.
 3. **The deployment,** the `ROUTES` variable, for models only. Its model goes first for its task, with the others behind it.
 
 `resolve` in [`src/lib/settings.ts`](../src/lib/settings.ts) holds that order. An unknown name in any of them fails the build.
@@ -72,12 +72,24 @@ What its file holds. Everything is required, unless it says otherwise:
 | `filing`           | The team for each kind of document: `invoice`, `complaintEmail`, `questionEmail`, `otherEmail`, `letter` and `job`                                                                                                                                                                          |
 | `publicSections`   | The knowledge base's sections a tool reads for a caller with no access level, at least one of `policies`, `manuals`, `it`, `faq` and `people`. It doesn't limit the web chat: anyone signed in can read every document, there and at `/knowledge`. The page at `/policies` is always public |
 | `ticketRepository` | Optional. The GitHub repository that holds its tickets, as `<owner>/<repository>`. [Integrations](integrations.md) says how to connect it                                                                                                                                                   |
-| `settings`         | Optional. What it changes in `content/defaults.json`, in the same shape: [its models and page ages](#models-and-page-ages)                                                                                                                                                                  |
+| `settings`         | Optional. What it changes in `content/defaults.json`, in the same shape: [its models and page ages](#models-and-page-ages), and [how long data is kept](#how-long-data-is-kept)                                                                                                             |
 
 ### Models and page ages
 
 - **`routes`** gives a task its whole list of models, tried in order: `anthropic/small`, `anthropic/large`, `google/small` or `google/large`. The tasks are the ones in `content/defaults.json`, and [Model routing](routing.md#the-routes) says what each does. Leave Google out for a real customer's data: on its free tier, Google may use what it's sent.
 - **`webPages`** has 2 ages in hours. Under `freshHours`, a kept page is used as it is. From then until `keptHours`, it's used while a new one is fetched, and after that it's dropped. To keep pages for 6 hours, set `keptHours` to 6.
+
+### How long data is kept
+
+**`retention`** has 3 periods, in whole days. Every night at 4:00 UTC, [`delete-old-data`](../src/inngest/delete-old-data.ts) deletes what is older, for good.
+
+| Setting      | What is deleted                                                                                                               | Default |
+| ------------ | ----------------------------------------------------------------------------------------------------------------------------- | ------- |
+| `traceDays`  | The traces of model calls                                                                                                     | 90      |
+| `logDays`    | The logs of page reads and ticket arrivals. At least 7, since `/admin/tickets` shows the last 7 days                          | 30      |
+| `uploadDays` | An uploaded document's file, counted from the end of its run. Without a request, the fields read from it and its error go too | 30      |
+
+A customer can only shorten them, as in `"settings": { "retention": { "traceDays": 30 } }`. A longer period fails the build: to keep something longer for everyone, change the default. After a shorter one is deployed, the next night deletes everything past it.
 
 ### Change a customer
 

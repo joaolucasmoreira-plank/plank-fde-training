@@ -1,5 +1,5 @@
 // What the product decides and a customer may change: the models each task
-// tries, and how long a web page is used. This file holds the order of
+// tries, how long a web page is used, and how long data is kept. This file holds the order of
 // precedence, and src/lib/customer.ts exports the result as `settings`.
 
 import { z } from "zod";
@@ -51,14 +51,34 @@ const inOrder = [
   { error: "A page can't be fresh for longer than it's kept" },
 ] as const;
 
+const days = z.number().int().positive();
+/** How many days each kind of data is kept (src/lib/retention.ts). */
+const Retention = z.strictObject({
+  traceDays: days,
+  /** The logs of page reads and of tickets' arrivals. */
+  logDays: days.min(7, {
+    error: "Keep at least 7 days, which /admin/tickets shows",
+  }),
+  /** An uploaded document's file, from the end of its run. */
+  uploadDays: days,
+});
+
 /** Everything in content/defaults.json. */
 export const Settings = z.strictObject({
   routes: z.record(z.enum(tasks), Routes),
   webPages: WebPages.refine(...inOrder),
+  retention: Retention,
 });
 export type Settings = z.infer<typeof Settings>;
 
 export const defaults = checkFile(Settings, file, "content/defaults.json");
+
+const shorter = (name: keyof typeof Retention.shape) => {
+  const most = defaults.retention[name];
+  return Retention.shape[name]
+    .max(most, { error: `Keep at most the default's ${most} days` })
+    .optional();
+};
 
 /** A customer's `settings`: only what differs from the defaults. */
 export const Overrides = z.strictObject({
@@ -69,12 +89,20 @@ export const Overrides = z.strictObject({
       inOrder[1],
     )
     .optional(),
+  /** It can only shorten the defaults. */
+  retention: z
+    .strictObject({
+      traceDays: shorter("traceDays"),
+      logDays: shorter("logDays"),
+      uploadDays: shorter("uploadDays"),
+    })
+    .optional(),
 });
 export type Overrides = z.infer<typeof Overrides>;
 
 /**
  * The settings a deployment runs on. A customer's value replaces the
- * default's, one task or one age at a time. Then `env.routes`, ROUTES's
+ * default's, one task, age or period at a time. Then `env.routes`, ROUTES's
  * comma-separated `task=provider/size` pairs, each goes ahead of its task's
  * other routes. A pair that names no task or no route, or a task named twice,
  * throws.
@@ -86,6 +114,7 @@ export function resolve(
 ): Settings {
   const routes = { ...defaults.routes, ...overrides.routes };
   const webPages = { ...defaults.webPages, ...overrides.webPages };
+  const retention = { ...defaults.retention, ...overrides.retention };
   const named = new Set<Task>();
   for (const pair of env.routes.trim() === "" ? [] : env.routes.split(",")) {
     const [name, value, ...rest] = pair.trim().split("=");
@@ -100,5 +129,5 @@ export function resolve(
     named.add(task);
     routes[task] = [route, ...routes[task].filter((other) => other !== route)];
   }
-  return { routes, webPages };
+  return { routes, webPages, retention };
 }

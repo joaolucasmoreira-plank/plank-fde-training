@@ -396,3 +396,15 @@ Reversed by D16, Day 24.
 - **Principles:** It passes 2, with one table in Postgres, and 5's security point as far as sending goes: the agent that reads untrusted pages can't write outside WorkBot. It adds no package or service.
 - **To reverse:** Easy: stop sending `drafts` from the assistant. The table can then be dropped by hand.
 - **Code:** [`src/lib/ticket-drafts.ts`](../../src/lib/ticket-drafts.ts), [`src/lib/ticket-draft-actions.ts`](../../src/lib/ticket-draft-actions.ts), [`src/components/ticket-draft.tsx`](../../src/components/ticket-draft.tsx). [`docs/integrations.md`](../../docs/integrations.md) has the flow.
+
+## D38. Old data is deleted every night
+
+- **Day:** 30
+- **Decision:** A nightly job deletes traces after 90 days, logs after 30, and an uploaded document's file 30 days after its run ends. A customer's file can shorten each period, never lengthen it.
+- **Why only shorter:** The defaults are the longest we say we keep anything. A customer that could go over them would make that untrue, and nobody would notice.
+- **Why the inbox's rows stay:** An admin still sees that a document came in and what became of it. Its fields stay only while a request needs them.
+- **Why a job in the app:** Each deployment deletes with its own customer's periods, under the policy that shows it only that customer's rows. A schedule in the database would need both a second time.
+- **What we accept:** Deleting can't be undone. A document's name and its uploader's email stay, and so do messages that quote them. A customer that must keep the original of an invoice for years has to keep it elsewhere.
+- **Principles:** It fails none of [the 7](principles.md). It passes 6, since the periods are configuration, and 7, since it runs on Inngest and Postgres.
+- **To reverse:** Easy to stop: take the job out of the list. What it deleted stays deleted.
+- **Code:** [`src/lib/retention.ts`](../../src/lib/retention.ts), [`src/inngest/delete-old-data.ts`](../../src/inngest/delete-old-data.ts), [`src/lib/settings.ts`](../../src/lib/settings.ts). [`docs/config.md`](../../docs/config.md#how-long-data-is-kept) says how to change a period.

@@ -9,7 +9,7 @@ import { inboxStatuses, type InboxStatus } from "@/lib/inbox-options";
 import { maxUploadBytes } from "@/lib/upload";
 
 // The inbox: documents waiting to be filed by the document-approval workflow
-// (src/inngest/document-approval.ts). An item keeps the uploaded file, so
+// (src/inngest/document-approval.ts). An item keeps the uploaded file for a time (src/lib/retention.ts), so
 // each step reads it from here rather than from the step before, and every
 // step writes its outcome to the item.
 
@@ -84,12 +84,13 @@ export async function getItem(id: string): Promise<InboxItem | undefined> {
   return row && InboxItem.parse(row);
 }
 
-/** The item's file, as a source to read. Throws if there's no such item. */
+/** The item's file, as a source to read. Throws if there's no such item, or its file was deleted. */
 export async function fileOf(id: string): Promise<Source & { kind: "file" }> {
   const [row] = z.uuid().safeParse(id).success
     ? await query(`select media_type, file from inbox where id = $1`, [id])
     : [];
   if (!row) throw new Error(`No inbox item ${id}.`);
+  if (!row.file) throw new Error(`The file of inbox item ${id} was deleted.`);
   return {
     kind: "file",
     data: z.instanceof(Uint8Array).parse(row.file),

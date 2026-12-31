@@ -35,6 +35,15 @@ describe("resolve", () => {
     expect(routes).toEqual(file.routes);
   });
 
+  it("takes each of a customer's periods on its own", () => {
+    const { retention } = resolve(
+      defaults,
+      { retention: { traceDays: 45 } },
+      none,
+    );
+    expect(retention).toEqual({ ...file.retention, traceDays: 45 });
+  });
+
   it("puts ROUTES's model ahead of the customer's, and of the defaults", () => {
     const { routes } = resolve(
       defaults,

@@ -21,7 +21,7 @@ flowchart LR
     Steps["/api/inngest<br/>workflow steps"]
   end
 
-  Engine["Workflow engine and queue<br/>Inngest: document-approval,<br/>reminders, sync-tickets,<br/>reconcile-tickets, watch"]
+  Engine["Workflow engine and queue<br/>Inngest: document-approval,<br/>reminders, sync-tickets,<br/>reconcile-tickets,<br/>delete-old-data, watch"]
   DB[("Postgres + pgvector<br/>Neon: 24 tables")]
   MCP["MCP servers<br/>database, posthog"]
 
@@ -465,7 +465,7 @@ flowchart TB
       subgraph Inngest["src/inngest"]
         IClient["client.ts (workbot)"]
         IEvents["events.ts: document/received<br/>document/reviewed · reminders/requested<br/>tickets/sync.requested"]
-        IFuncs["functions.ts: document-approval · reminders · sync-tickets · reconcile-tickets · watch<br/>inbox.ts · notify.ts"]
+        IFuncs["functions.ts: document-approval · reminders · sync-tickets · reconcile-tickets · delete-old-data · watch<br/>inbox.ts · notify.ts · retention.ts"]
       end
     end
   end

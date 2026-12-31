@@ -12,5 +12,10 @@
   "webPages": {
     "freshHours": 1,
     "keptHours": 24
+  },
+  "retention": {
+    "traceDays": 90,
+    "logDays": 30,
+    "uploadDays": 30
   }
 }
