@@ -61,8 +61,8 @@ describe("parseCustomer", () => {
     ],
     [
       "a section of the knowledge base that doesn't exist",
-      { chatSections: ["faq", "secrets"] },
-      'chatSections.1: There is no section "secrets"',
+      { publicSections: ["faq", "secrets"] },
+      'publicSections.1: There is no section "secrets"',
     ],
     [
       "a ticket repository without its owner",

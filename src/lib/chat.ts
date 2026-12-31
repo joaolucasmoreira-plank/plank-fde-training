@@ -24,20 +24,14 @@ import {
 
 import { modelUnreachable } from "./chat-view.ts";
 import { customer } from "./customer.ts";
+import { allowLinks, conversationLinks } from "./links.ts";
 import type { Exchange } from "./memory.ts";
 import { maxRounds } from "./providers.ts";
 import type { Prompt } from "./prompts.ts";
 import { modelFor } from "./routing.ts";
-import type { Tool } from "./tool.ts";
-import {
-  allowLinks,
-  customerTools,
-  limitLinks,
-  linksIn,
-  searchLinks,
-} from "./tools.ts";
+import { toolsFor, type Tool, type ToolLevel } from "./tool.ts";
+import { limitLinks } from "./tools.ts";
 
-const searchName = "web_search";
 import { withTrace } from "./tracing.ts";
 import type { Issue } from "./json-body.ts";
 
@@ -63,10 +57,10 @@ export function cachedSystem(text: string): SystemModelMessage {
 export const refused = `${customer.assistant} can't help with that.`;
 
 /**
- * The tools the chat offers, the customer set unless others are passed, from
- * the same definitions as the terminal's: each keeps its description, its
- * input schema and what it runs. A tool that
- * throws hands its error to the model, as in the terminal.
+ * Those of `tools` that `level` may use, from the same definitions as the
+ * terminal's: each keeps its description, its input schema and what it runs,
+ * and gets the level, so it checks again. A tool that throws hands its error
+ * to the model, as in the terminal.
  *
  * read_url reads only links from `conversation`: those in the user's own
  * messages and those web_search found, in earlier replies or this one. Links
@@ -75,35 +69,21 @@ export const refused = `${customer.assistant} can't help with that.`;
  * conversation, not a shortened one, so links in its summed-up middle count.
  */
 export function chatTools(
-  tools: readonly Tool[] = customerTools(),
+  tools: readonly Tool[],
+  level: ToolLevel,
   conversation: readonly UIMessage[] = [],
 ): ToolSet {
   const allowed = new Set<string>();
-  for (const message of conversation) {
-    for (const part of message.parts) {
-      if (message.role === "user" && part.type === "text") {
-        allowLinks(allowed, linksIn(part.text));
-      }
-      // The browser sends the history, so a signed-in person could forge a
-      // search result here. They gain nothing: they could type the link
-      // instead. A page can't add a part, only a real web_search call does.
-      if (
-        part.type === `tool-${searchName}` &&
-        part.state === "output-available"
-      ) {
-        allowLinks(allowed, searchLinks(part.output));
-      }
-    }
-  }
+  allowLinks(allowed, conversationLinks(conversation));
 
   return Object.fromEntries(
-    limitLinks(tools, allowed).map((definition) => [
+    limitLinks(toolsFor(level, tools), allowed).map((definition) => [
       definition.name,
       tool({
         description: definition.description,
         inputSchema: definition.input,
         execute: (input, { abortSignal }) =>
-          definition.run(input, { signal: abortSignal }),
+          definition.run(input, { signal: abortSignal, level }),
       }),
     ]),
   );

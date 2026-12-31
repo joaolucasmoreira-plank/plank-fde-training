@@ -13,7 +13,13 @@ import {
   findModel,
   requestCost,
 } from "./models.ts";
-import { runTool, toolSchema, type Tool, type ToolCall } from "./tool.ts";
+import {
+  runTool,
+  toolSchema,
+  type Tool,
+  type ToolCall,
+  type ToolLevel,
+} from "./tool.ts";
 import { startTrace } from "./tracing.ts";
 
 // The model lists live in models.ts, which config.ts can import without a
@@ -49,6 +55,8 @@ export type Completion = {
   temperature?: number;
   /** The tools the model may call. None when left out. */
   tools?: readonly Tool[];
+  /** The level of whoever is asking, which each tool checks. Public when left out. */
+  level?: ToolLevel;
 };
 
 /** What a provider reports while a reply streams. */
@@ -214,7 +222,9 @@ export function anthropic(options: AnthropicOptions = {}): Provider {
 
         const results: Anthropic.ToolResultBlockParam[] = [];
         for (const block of calls) {
-          const call = await runTool(tools, block.name, block.input);
+          const call = await runTool(tools, block.name, block.input, {
+            level: completion.level,
+          });
           events.tool?.(call);
           results.push({
             type: "tool_result",
@@ -475,7 +485,9 @@ export function qwen(options: QwenOptions = {}): Provider {
           tool_calls: reply.toolCalls,
         });
         for (const { function: called } of reply.toolCalls) {
-          const call = await runTool(tools, called.name, called.arguments);
+          const call = await runTool(tools, called.name, called.arguments, {
+            level: completion.level,
+          });
           events.tool?.(call);
           messages.push({
             role: "tool",

@@ -22,7 +22,7 @@ import {
 import { z } from "zod";
 
 import { answeredBy, findModel, requestCost, type Model } from "./models.ts";
-import { runTool, type Tool, type ToolCall } from "./tool.ts";
+import { runTool, type Tool, type ToolCall, type ToolLevel } from "./tool.ts";
 
 /** How far a run may go: model calls, dollars spent and milliseconds. */
 export type AgentLimits = { steps: number; dollars: number; time: number };
@@ -93,6 +93,8 @@ export type AgentOptions = {
   system: string;
   task: string;
   tools: readonly Tool[];
+  /** The level of whoever the run is for, which each tool checks. Public when left out. */
+  level?: ToolLevel;
   /**
    * The name of the tool that ends the task: one of `tools`. Without one,
    * the run ends when the model answers in text.
@@ -122,6 +124,7 @@ export async function runAgent({
   system,
   task,
   tools,
+  level,
   done,
   limits,
   on = {},
@@ -272,6 +275,7 @@ export async function runAgent({
           () =>
             runTool(tools, call.toolName, call.input, {
               signal: outOfTimeSignal,
+              level,
             }),
           call.toolName,
           call.input,

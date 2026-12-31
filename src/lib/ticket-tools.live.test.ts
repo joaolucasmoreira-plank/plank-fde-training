@@ -14,7 +14,7 @@ it.skipIf(!ticketSource())(
   async () => {
     const tools = ticketTools(async () => true);
     const run = (name: string, input: Record<string, unknown>) =>
-      tools.find((tool) => tool.name === name)!.run(input);
+      tools.find((tool) => tool.name === name)!.run(input, { level: "admin" });
     const key = `live-test-${Date.now()}`;
     const [owner, repo] = ticketSource()!.split("/");
     const ticket = { key, title: "Live test, closed at once", body: "A test." };

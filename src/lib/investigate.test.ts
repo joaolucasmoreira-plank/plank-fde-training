@@ -112,6 +112,7 @@ function fakeBrowser(overrides: Partial<Browser> = {}) {
 
 /** No search, no embeddings and, since a run reads the pages its question names, no network. */
 const noWeb = {
+  level: "admin" as const,
   braveSearchApiKey: null,
   embedder: undefined,
   fetch: (async () => {
@@ -244,6 +245,39 @@ describe("investigate", () => {
       "web_search",
       ...end,
     ]);
+  });
+
+  it("holds only what the asker's level may use", async () => {
+    const model = scripted([
+      reply(call("cat", { path: "people/annual-leave" })),
+      reply(say("Done.")),
+    ]);
+    const start = async (level?: InvestigateOptions["level"]) =>
+      investigate("Does https://example.com say?", model, {
+        ...noWeb,
+        level,
+        braveSearchApiKey: "key",
+        browser: async () => fakeBrowser().browser,
+      });
+
+    const { log } = await start();
+    expect(toolNames(model)).not.toContain("web_search");
+    expect(toolNames(model)).not.toContain("browse_site");
+    expect(resultOf(log, "cat")).toMatchObject({ failed: true });
+
+    const asAgent = scripted([
+      reply(call("cat", { path: "people/annual-leave" })),
+      reply(say("Done.")),
+    ]);
+    const run = await investigate(question, asAgent, {
+      ...noWeb,
+      level: "agent",
+      braveSearchApiKey: "key",
+      browser: async () => fakeBrowser().browser,
+    });
+    expect(toolNames(asAgent)).toContain("web_search");
+    expect(toolNames(asAgent)).not.toContain("browse_site");
+    expect(resultOf(run.log, "cat")).toMatchObject({ failed: false });
   });
 
   it("says to search for another page only with a search key", async () => {

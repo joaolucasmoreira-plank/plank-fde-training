@@ -7,7 +7,7 @@ WorkBot takes in a company's internal requests, sends each to the right team, an
 | Surface                      | Who uses it         | What it does                                                                                                                                                                                                                                                     |
 | ---------------------------- | ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Requests, `/requests`        | Signed-in employees | Lists requests. Agents and admins also file one from a [form](../../src/app/requests/new/page.tsx) or a [document](../../src/lib/documents.ts). [A request's page](../../src/app/requests/[id]/page.tsx) also runs research and reads screen recordings for them |
-| Chat, `/chat`                | Agents and admins   | Answers from the FAQ and policies, with [a small set of tools](../../src/lib/tools.ts)                                                                                                                                                                           |
+| Chat, `/chat`                | Agents and admins   | Answers from the company's documents and WorkBot's requests, with [the tools that read](../../src/lib/tools.ts). Admins can also ask about GitHub's tickets and contacts                                                                                         |
 | Voice, `/voice`              | Agents and admins   | A [call](../../src/lib/voice.ts) that asks at most 2 questions, then files a request                                                                                                                                                                             |
 | Knowledge base, `/knowledge` | Signed-in employees | Shows [all 5 sections](../../src/app/knowledge/page.tsx) of the company's documents                                                                                                                                                                              |
 | Policies, `/policies`        | Anyone              | The [policies section](../../src/lib/policies.ts) alone, with no sign-in                                                                                                                                                                                         |
@@ -27,8 +27,8 @@ WorkBot takes in a company's internal requests, sends each to the right team, an
 ## What WorkBot does not do
 
 - **It doesn't approve or promise anything.** The [chat's prompt](../../src/lib/system-prompt.ts) says so. Decisions stay with the teams.
-- **The chat doesn't file requests.** Its [tools](../../src/lib/tools.ts) only read documents and web pages, and calculate. Use the form, a document or a voice call.
-- **The chat doesn't see every document.** It reads only the [customer sections](../../src/lib/knowledge-tools.ts), the FAQ and the policies.
+- **The chat doesn't file requests.** Its [tools](../../src/lib/tools.ts) only read and calculate, at every level: it files no ticket and saves no note. Use the form, a document or a voice call.
+- **The chat shows nothing the pages hide.** Each tool [checks the person's level](../../docs/architecture.md#tools), so an agent gets no GitHub ticket or contact.
 - **It doesn't send email or chat messages.** Notifications go to [an outbox](../../src/lib/notify.ts) that no integration sends from yet.
 - **It doesn't pay, refund or book.** An invoice becomes [a request for finance](../../src/lib/documents.ts), and a person pays it.
 - **It doesn't keep the video of a recording.** It keeps only [the notes and timeline](../../src/lib/recordings.ts).

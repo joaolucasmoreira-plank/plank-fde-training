@@ -16,7 +16,7 @@ export const metadata: Metadata = {
 async function SignedInChat() {
   const user = await requireUser("/chat", "agent");
   return (
-    <DocumentTitlesProvider titles={documentTitles(customer.chatSections)}>
+    <DocumentTitlesProvider titles={documentTitles()}>
       <Conversations owner={user.email} assistant={customer.assistant} />
     </DocumentTitlesProvider>
   );

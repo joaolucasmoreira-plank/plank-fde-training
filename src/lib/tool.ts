@@ -1,13 +1,28 @@
-// What a tool is: a name, a description that tells the model when to call it,
-// an input schema and a function that runs it, plus the code that runs one
-// for a model. `tool()` makes `run` parse its input with the schema, so every
-// caller (the tool loop, the AI SDK, the Agent SDK, a test) gets typed, valid
-// input with the schema's defaults filled in. A tool that fails throws, and
+// What a tool is: a name, the lowest access level that may call it, a
+// description that tells the model when to call it, an input schema and a
+// function that runs it, plus the code that runs one for a model. `tool()`
+// makes `run` check the caller's level and parse its input with the schema, so
+// every caller (the tool loop, the AI SDK, the Agent SDK, a test) is checked,
+// and gets typed, valid input with the schema's defaults filled in. A tool that fails throws, and
 // runTool hands the error to the model. The concrete tools live in tools.ts
 // and knowledge-tools.ts. Node runs this file outside Next.js, so it imports
-// packages only.
+// by relative path.
 
 import { z } from "zod";
+
+import { atLeast, type Level } from "./levels.ts";
+
+/** Who a tool is for: a level and the ones above it, or anyone. */
+export type ToolLevel = "public" | Level;
+
+/** Whether a caller may use what needs `needed`. A caller with no level is public. */
+export function reaches(
+  level: ToolLevel | undefined,
+  needed: ToolLevel,
+): boolean {
+  if (needed === "public") return true;
+  return level !== undefined && level !== "public" && atLeast(level, needed);
+}
 
 /** A tool's input: always an object, as the Anthropic API requires. */
 export type ToolInput = z.ZodObject;
@@ -15,6 +30,8 @@ export type ToolInput = z.ZodObject;
 export type Tool<Input extends ToolInput = ToolInput> = {
   /** What the model calls it: letters, digits, _ and -, up to 64. */
   name: string;
+  /** The lowest level that may call it. */
+  level: ToolLevel;
   /** When to call it, not only what it does: the model chooses from this. */
   description: string;
   input: Input;
@@ -29,6 +46,8 @@ export type ToolContext = {
    * run's time is up or a chat reply is cancelled: stop the work then.
    */
   signal?: AbortSignal;
+  /** The level of whoever the call is for. Public when left out. */
+  level?: ToolLevel;
 };
 
 /** A tool as it's written: `run` gets the input the schema parsed. */
@@ -43,8 +62,9 @@ const toolName = /^[a-zA-Z0-9_-]{1,64}$/;
 
 /**
  * Defines a tool, typing `run`'s input from the schema. The tool's `run`
- * parses its input first, so a schema's defaults apply to every caller, and
- * input the schema rejects throws before the tool does anything.
+ * first checks the caller's level, then parses its input, so a schema's
+ * defaults apply to every caller, and a caller below the level or input the
+ * schema rejects throws before the tool does anything.
  */
 export function tool<Input extends ToolInput>(
   definition: ToolDefinition<Input>,
@@ -57,6 +77,11 @@ export function tool<Input extends ToolInput>(
   return {
     ...definition,
     run: async (input, context) => {
+      if (!reaches(context?.level, definition.level)) {
+        throw new Error(
+          `${definition.name} needs the ${definition.level} access level, and this person doesn't have it. Nothing was done. Don't try again: say they can't do this here.`,
+        );
+      }
       const parsed = definition.input.safeParse(input);
       if (!parsed.success) {
         throw new Error(`Invalid input:\n${z.prettifyError(parsed.error)}`);
@@ -65,6 +90,12 @@ export function tool<Input extends ToolInput>(
     },
   };
 }
+
+/** The tools a caller may use: what to offer the model. Each checks again when it's called. */
+export const toolsFor = (
+  level: ToolLevel | undefined,
+  tools: readonly Tool[],
+): Tool[] => tools.filter((tool) => reaches(level, tool.level));
 
 /** A tool call a model made, once it has run: what the model sees comes from result and failed. */
 export type ToolCall = {

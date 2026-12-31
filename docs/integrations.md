@@ -9,7 +9,7 @@ Two words, used the same way throughout:
 
 ## What is built
 
-Ticketing, on Day 27. [`src/lib/mcp.ts`](../src/lib/mcp.ts) connects to any MCP server, and [`src/lib/github.ts`](../src/lib/github.ts) to GitHub's. [`src/lib/tickets.ts`](../src/lib/tickets.ts) keeps a copy of the tickets in Postgres, [in 3 ways](data-layer.md#how-the-ticket-copy-stays-fresh), and `/admin/tickets` shows it. [`src/lib/ticket-tools.ts`](../src/lib/ticket-tools.ts) gives the terminal chat 4 tools. The web chat has none of them.
+Ticketing, on Day 27. [`src/lib/mcp.ts`](../src/lib/mcp.ts) connects to any MCP server, and [`src/lib/github.ts`](../src/lib/github.ts) to GitHub's. [`src/lib/tickets.ts`](../src/lib/tickets.ts) keeps a copy of the tickets in Postgres, [in 3 ways](data-layer.md#how-the-ticket-copy-stays-fresh), and `/admin/tickets` shows it. [`src/lib/ticket-tools.ts`](../src/lib/ticket-tools.ts) holds the tools. The 2 that find are for admins, in the terminal chat and the web chat. The 2 that write are only in the terminal chat.
 
 | Tool                | What it does                                      | Writes?        | What makes it safe to repeat                                     |
 | ------------------- | ------------------------------------------------- | -------------- | ---------------------------------------------------------------- |
@@ -134,7 +134,7 @@ Thick arrows marked WRITE change something. Every other arrow reads or passes co
 
 - Keys live in one database. A laptop and production don't share them, so each could file under the same key.
 - Someone who edits a ticket's last line before the look hides it, and someone who copies the signature as their own last line is taken for WorkBot. Both matter only after a lost answer.
-- **Before the web chat gets these tools,** it needs its own confirmation, checked on the server, a limit per person, and limits on where its replies can link, as [a request's report](architecture.md#what-delegation-costs) already has.
+- **Before the web chat gets the 2 tools that write,** it needs its own confirmation, checked on the server, and a limit per person. Its replies already link only to our pages, the person's own links, search results and tickets.
 
 ## What we measured
 

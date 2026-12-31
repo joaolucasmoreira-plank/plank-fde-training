@@ -1,12 +1,14 @@
 // The tools that explore the knowledge base the way a person would: find
 // searches it, ls browses it, cat opens a document or one of its sections,
 // and grep looks for exact words. They work over `<section>/<slug>` paths,
-// with `#anchor` for a section of a document, and can be limited to some
-// sections: a path outside them gets the same answer as a path that doesn't
-// exist, so a limited tool never shows what else there is. find searches the
-// index in the database; ls, cat and grep read the files, cut into the same
-// chunks, so find's anchors open with cat. Node runs the agents and the
-// terminal chat outside Next.js, so this file imports by relative path.
+// with `#anchor` for a section of a document. Anyone may call them, and the
+// caller's level decides the sections: from viewer up, every one, as at
+// /knowledge; below it, the public ones. A path outside them gets the same
+// answer as a path that doesn't exist, so a tool never shows what else there
+// is. find searches the index in the database; ls, cat and grep read the
+// files, cut into the same chunks, so find's anchors open with cat. Node runs
+// the agents and the terminal chat outside Next.js, so this file imports by
+// relative path.
 
 import { z } from "zod";
 
@@ -29,10 +31,13 @@ import {
 
 export { anchorOf };
 
-import { tool, type Tool } from "./tool.ts";
+import { reaches, tool, type Tool, type ToolLevel } from "./tool.ts";
 
-/** The sections the web chat may read: the rest are for employees. */
-export const customerSections: readonly Section[] = customer.chatSections;
+/** The sections anyone may read: the rest need a viewer. */
+export const publicSections: readonly Section[] = customer.publicSections;
+
+const sectionsFor = (level?: ToolLevel): readonly Section[] =>
+  reaches(level, "viewer") ? sections : publicSections;
 
 /**
  * The most characters of a document cat returns whole; a longer one comes as
@@ -72,11 +77,13 @@ const notFound = (path: string) =>
     `There is no document at "${path}". Call ls to see what there is, or find to search.`,
   );
 
-/** The tools' view of the knowledge base: only the allowed sections. */
-function knowledgeView(allowed: readonly Section[]) {
+/** What a caller sees of the knowledge base: only their level's sections. */
+function knowledgeView(level?: ToolLevel) {
+  const allowed = sectionsFor(level);
   const documents = () =>
     loadKnowledge().filter((document) => allowed.includes(document.section));
   return {
+    allowed,
     documents,
     /** The document at a path, or the not-found error. */
     documentAt(path: string): KnowledgeDocument {
@@ -87,20 +94,17 @@ function knowledgeView(allowed: readonly Section[]) {
   };
 }
 
-/**
- * find, ls, cat and grep over the knowledge base: every section, or only
- * `only` when it's given, such as customerSections.
- */
-export function knowledgeTools(
-  only: readonly Section[] = sections,
-  { onFound, onRead, ...options }: KnowledgeToolOptions = {},
-): Tool[] {
-  const allowed = [...only];
+/** find, ls, cat and grep over the sections the caller's level may read. */
+export function knowledgeTools({
+  onFound,
+  onRead,
+  ...options
+}: KnowledgeToolOptions = {}): Tool[] {
   const embedder = "embedder" in options ? options.embedder : voyageEmbedder();
-  const view = knowledgeView(allowed);
 
   const findTool = tool({
     name: "find",
+    level: "public",
     description:
       "Searches the knowledge base for what answers a question, and returns the 10 best passages, best first, one per line: score, path#anchor, and the document's title and heading. Call it first, for any question the company's documents might answer, then cat the paths that look right: find shows where an answer is, not the answer.",
     input: z.object({
@@ -111,10 +115,10 @@ export function knowledgeTools(
         .max(MAX_QUESTION)
         .describe("The question, in plain words."),
     }),
-    run: async ({ query }) => {
+    run: async ({ query }, { level } = {}) => {
       let found: Awaited<ReturnType<typeof find>>;
       try {
-        found = await find(query, embedder, allowed);
+        found = await find(query, embedder, [...sectionsFor(level)]);
       } catch (error) {
         // Postgres and its driver name hosts and tables: the log gets the
         // reason, on one line, and the model and the person a fixed message.
@@ -141,6 +145,7 @@ export function knowledgeTools(
 
   const lsTool = tool({
     name: "ls",
+    level: "public",
     description:
       'Lists the knowledge base: with no path, its sections; with a section, such as "faq", its documents with their summaries; with a document, such as "faq/expense-claims", its headings as path#anchor. Call it to browse when you don\'t know what to search for, or to see a document\'s parts before you cat one.',
     input: z.object({
@@ -150,8 +155,10 @@ export function knowledgeTools(
         .default("")
         .describe("A section, a document, or nothing for the top."),
     }),
-    run: async (input) => {
+    run: async (input, { level } = {}) => {
       const { path } = parsePath(input.path);
+      const view = knowledgeView(level);
+      const { allowed } = view;
       const documents = view.documents();
       if (path === "") {
         return allowed
@@ -181,6 +188,7 @@ export function knowledgeTools(
 
   const catTool = tool({
     name: "cat",
+    level: "public",
     description:
       'Reads a document in full, by its path ("policies/customer-refunds"), or one of its sections, by path#anchor as find and ls give it. Call it before you rely on what a document says: find and grep show only where it is.',
     input: z.object({
@@ -190,9 +198,9 @@ export function knowledgeTools(
         .max(300)
         .describe("A document's path, with #anchor for one section."),
     }),
-    run: async (input) => {
+    run: async (input, { level } = {}) => {
       const { path, anchor } = parsePath(input.path);
-      const document = view.documentAt(path);
+      const document = knowledgeView(level).documentAt(path);
       if (anchor === undefined) {
         // Never cut a document in the middle: a list of its sections is
         // not a read, so onRead stays silent and nothing can cite it.
@@ -226,6 +234,7 @@ export function knowledgeTools(
 
   const grepTool = tool({
     name: "grep",
+    level: "public",
     description:
       'Finds the lines that hold some exact words, ignoring case, across the knowledge base, in one section ("policies") or in one document ("policies/customer-refunds"). Returns each line as path#anchor: line. Call it for an exact term, a name, a number or a code, where find\'s search by meaning may miss it.',
     input: z.object({
@@ -242,12 +251,12 @@ export function knowledgeTools(
         .optional()
         .describe("A section or a document to search in. Leave out for all."),
     }),
-    run: async (input) => {
+    run: async (input, { level } = {}) => {
       const { path, anchor } = parsePath(input.path ?? "");
       let found: ReturnType<typeof grep>;
       try {
         found = grep(input.pattern, path === "" ? undefined : path, {
-          only: allowed,
+          only: [...sectionsFor(level)],
           anchor,
         });
       } catch (error) {

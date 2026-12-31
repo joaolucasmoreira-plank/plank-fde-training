@@ -12,7 +12,13 @@ import type { DocumentTitles } from "@/lib/source-links";
  */
 const fence = /^[ \t>]*(?:(?:[-*+]|\d+[.)])[ \t]+)*(?:```|~~~)/m;
 
-type MarkdownProps = { text: string; titles: DocumentTitles };
+type MarkdownProps = {
+  text: string;
+  titles: DocumentTitles;
+  linksTo: readonly string[];
+};
+
+const noLinks: readonly string[] = [];
 type Highlighted = ComponentType<MarkdownProps>;
 let loading: Promise<Highlighted> | undefined;
 
@@ -32,7 +38,7 @@ function loadHighlighter(): Promise<Highlighted> {
  * Text with a fenced block: shown whole and plain at once, then highlighted
  * once the highlighter has loaded. If it can't load, the plain text stays.
  */
-function CodeText({ text, titles }: MarkdownProps) {
+function CodeText(props: MarkdownProps) {
   const [Highlighted, setHighlighted] = useState<Highlighted | null>(null);
   useEffect(() => {
     let current = true;
@@ -47,9 +53,9 @@ function CodeText({ text, titles }: MarkdownProps) {
     };
   }, []);
   return Highlighted ? (
-    <Highlighted text={text} titles={titles} />
+    <Highlighted {...props} />
   ) : (
-    <PlainMarkdown text={text} titles={titles} />
+    <PlainMarkdown {...props} />
   );
 }
 
@@ -60,9 +66,12 @@ function CodeText({ text, titles }: MarkdownProps) {
  */
 export const Message = memo(function Message({
   message,
+  linksTo = noLinks,
   live = false,
 }: {
   message: UIMessage;
+  /** Where its text may link, besides our own pages: any other link shows as text. */
+  linksTo?: readonly string[];
   /** Whether this is the reply streaming now, so its tool calls may still run. */
   live?: boolean;
 }) {
@@ -86,9 +95,19 @@ export const Message = memo(function Message({
         if (part.type === "text") {
           if (!part.text) return null;
           return fence.test(part.text) ? (
-            <CodeText key={index} text={part.text} titles={titles} />
+            <CodeText
+              key={index}
+              text={part.text}
+              titles={titles}
+              linksTo={linksTo}
+            />
           ) : (
-            <PlainMarkdown key={index} text={part.text} titles={titles} />
+            <PlainMarkdown
+              key={index}
+              text={part.text}
+              titles={titles}
+              linksTo={linksTo}
+            />
           );
         }
         if (isToolUIPart(part)) {

@@ -38,7 +38,7 @@
     "letter": "frontdesk",
     "job": "frontdesk"
   },
-  "chatSections": ["faq", "policies"],
+  "publicSections": ["faq", "policies"],
   "settings": {
     "routes": {
       "chat": ["anthropic/small", "anthropic/large"]

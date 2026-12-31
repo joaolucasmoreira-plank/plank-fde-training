@@ -13,8 +13,9 @@ import type {
 import { requestCost } from "./models.ts";
 import { systemPrompt, systemVersion } from "./system-prompt.ts";
 import { withTrace } from "./tracing.ts";
-import type { Tool, ToolCall } from "./tool.ts";
-import { allowLinks, limitLinks, linksIn } from "./tools.ts";
+import type { Tool, ToolCall, ToolLevel } from "./tool.ts";
+import { allowLinks, linksIn } from "./links.ts";
+import { limitLinks } from "./tools.ts";
 
 /**
  * One question and its reply, with the model that answered and what each of
@@ -46,6 +47,8 @@ export type SessionOptions = {
   temperature?: number;
   /** The tools the model may call. None when left out. */
   tools?: readonly Tool[];
+  /** The level of whoever is chatting, which each tool checks. Public when left out. */
+  level?: ToolLevel;
 };
 
 /** What the session reports while a reply streams. */
@@ -62,6 +65,7 @@ export class Session {
   effort: Effort | undefined;
   temperature: number | undefined;
   readonly tools: readonly Tool[];
+  readonly level: ToolLevel | undefined;
   readonly messages: Message[] = [];
   readonly turns: Turn[] = [];
   // The links read_url may read: those in the person's messages and in
@@ -83,6 +87,7 @@ export class Session {
     this.effort = options.effort;
     this.temperature = options.temperature;
     this.tools = options.tools ?? [];
+    this.level = options.level;
   }
 
   /** Switches the provider and model for the turns that follow; the conversation carries over. */
@@ -139,7 +144,7 @@ export class Session {
               ...(provider.options.includes("temperature")
                 ? { temperature: this.temperature }
                 : {}),
-              ...(tools.length === 0 ? {} : { tools }),
+              ...(tools.length === 0 ? {} : { tools, level: this.level }),
             },
             {
               text: (piece) => {

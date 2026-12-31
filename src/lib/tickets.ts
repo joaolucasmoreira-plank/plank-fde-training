@@ -474,11 +474,14 @@ export async function listTickets(): Promise<Ticket[]> {
 }
 
 /**
- * The 20 most recently changed tickets, from every source, that have every one
- * of the words in the title or the body, whatever the letter case. No words
- * find nothing.
+ * The 20 most recently changed tickets, from every source or only `source`,
+ * that have every one of the words in the title or the body, whatever the
+ * letter case. No words find nothing.
  */
-export async function findTickets(words: string): Promise<Ticket[]> {
+export async function findTickets(
+  words: string,
+  source?: Ticket["source"],
+): Promise<Ticket[]> {
   const patterns = likePatterns(words);
   if (patterns.length === 0) return [];
   const rows = await query(
@@ -486,9 +489,9 @@ export async function findTickets(words: string): Promise<Ticket[]> {
      where not exists (
        select from jsonb_array_elements_text($1::text::jsonb) as pattern
        where title not ilike pattern and body not ilike pattern
-     )
+     ) and ($2::text is null or source = $2)
      order by updated_at desc, id desc limit 20`,
-    [JSON.stringify(patterns)],
+    [JSON.stringify(patterns), source ?? null],
   );
   return z.array(Ticket).parse(rows);
 }

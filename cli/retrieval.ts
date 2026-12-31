@@ -235,6 +235,7 @@ export async function agentAnswer(
 ): Promise<Answer> {
   const searches: Searches = { vector: 0, words: 0 };
   const { text, usage } = await investigate(question, model, {
+    level: "admin",
     braveSearchApiKey: null,
     embedder,
     // A find that failed or ran out of time searched nothing to count.

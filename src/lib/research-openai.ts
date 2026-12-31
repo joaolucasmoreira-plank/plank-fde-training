@@ -24,6 +24,7 @@ import {
   researchPrompt,
   researchResult,
   researchTools,
+  terminal,
   tooLong,
   type CallUsage,
   type Notebook,
@@ -116,7 +117,7 @@ const toSdkTool = (definition: Tool) =>
     description: definition.description,
     parameters: toolSchema(definition) as never,
     strict: false,
-    execute: (input) => definition.run(input),
+    execute: (input) => definition.run(input, terminal),
     errorFunction: (_context, error) =>
       error instanceof Error ? error.message : String(error),
   });

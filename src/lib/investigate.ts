@@ -23,14 +23,9 @@ import { knowledgeTools } from "./knowledge-tools.ts";
 import { listDocuments, type DocumentListing } from "./knowledge.ts";
 import { findModel, requestCost, type Usage as CallUsage } from "./models.ts";
 import { readKeptPage, sayWhenFetched, type Reader } from "./page-cache.ts";
-import { tool, type Tool } from "./tool.ts";
-import {
-  linksIn,
-  readUrlFor,
-  sameLink,
-  webSearch,
-  writtenLinks,
-} from "./tools.ts";
+import { reaches, tool, toolsFor, type Tool, type ToolLevel } from "./tool.ts";
+import { linksIn, sameLink, writtenLinks } from "./links.ts";
+import { readUrlFor, webSearch } from "./tools.ts";
 import { withTrace } from "./tracing.ts";
 import { type SearchResult, type WebOptions } from "./web.ts";
 
@@ -109,6 +104,8 @@ type Unstamped = Entry extends infer E
   : never;
 
 export type InvestigateOptions = {
+  /** The level of whoever asked, which decides the run's tools. Public when left out. */
+  level?: ToolLevel;
   /** Each log entry, as it happens. */
   on?: (entry: Entry) => void;
   /** Each model call's tokens, with the model that made it, as soon as it answers. */
@@ -185,7 +182,10 @@ export async function investigate(
   model: Model,
   options: InvestigateOptions = {},
 ): Promise<Investigation> {
-  const { on, onSpend, braveSearchApiKey = config.braveSearchApiKey } = options;
+  const { on, onSpend, level } = options;
+  const { braveSearchApiKey: searchKey = config.braveSearchApiKey } = options;
+  // Without web_search's level, the run has no search and its prompt none either.
+  const braveSearchApiKey = reaches(level, "viewer") ? searchKey : null;
   const limits = { ...investigationLimits, ...options.limits };
   const log: Entry[] = [];
   const usage = { inputTokens: 0, outputTokens: 0, dollars: 0, calls: 0 };
@@ -227,8 +227,8 @@ export async function investigate(
   );
   // Stops the question's pages still being read when the run ends.
   const reading = new AbortController();
-  const tools = [
-    ...knowledgeTools(undefined, {
+  const tools = toolsFor(level, [
+    ...knowledgeTools({
       ...("embedder" in options ? { embedder: options.embedder } : {}),
       onRead: (slug) => run.read.add(slug),
     }),
@@ -242,7 +242,7 @@ export async function investigate(
       : []),
     saveFinding(run),
     writeReport(run),
-  ];
+  ]);
 
   // The last thing it wrote: its answer, or the thought before its last tool calls.
   let lastWords: string | undefined;
@@ -260,6 +260,7 @@ export async function investigate(
           : investigatePrompt,
         task: question,
         tools,
+        level,
         done: reportTool,
         limits,
         spent: () => outside,
@@ -314,6 +315,7 @@ export async function investigate(
 function writeReport(run: Run): Tool {
   return tool({
     name: reportTool,
+    level: "public",
     description:
       "Writes the final report and ends the investigation. Call it once, last, after saving a finding for each claim the report makes: it fails while no finding is saved.",
     input: z.object({
@@ -346,6 +348,7 @@ function saveFinding(run: Run): Tool {
     "a document you read with cat, such as customer-refunds, or a page you read, by its URL";
   return tool({
     name: "save_finding",
+    level: "public",
     description:
       "Saves one claim that answers the question, with its source. Call it once for each claim, right after reading the source that supports it.",
     input: z.object({
@@ -482,6 +485,7 @@ function webTools(
     tools.push(
       tool({
         name: "browse_site",
+        level: "admin",
         description: `Does a task in a web page the way a person would, from screenshots: clicking, typing and scrolling, up to ${browseSteps} steps. Call it for a site whose answer shows only after clicking or typing, such as a portal's search. It opens only links the question names.`,
         input: z.object({
           url: z.string().describe("The page to start at."),

@@ -3,7 +3,7 @@
 import { Chat as ChatState, useChat } from "@ai-sdk/react";
 import { DefaultChatTransport, type UIMessage } from "ai";
 import Link from "next/link";
-import { useEffect, useRef } from "react";
+import { useEffect, useMemo, useRef } from "react";
 
 import { ChatInput } from "@/components/chat-input";
 import { Message } from "@/components/message";
@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { chatErrorMessage, isNearBottom } from "@/lib/chat-view";
 import { signInUrl } from "@/lib/auth-paths";
 import { lastSignOut } from "@/lib/conversations";
+import { replyLinks } from "@/lib/links";
 
 const transport = new DefaultChatTransport({ api: "/api/chat" });
 
@@ -64,6 +65,10 @@ export function Chat({
       // reply isn't re-parsed as Markdown on every chunk.
       throttle: 50,
     });
+  // The same array until a link is added, so finished messages don't render
+  // again with each chunk of a reply.
+  const links = JSON.stringify(replyLinks(messages));
+  const linksTo = useMemo<string[]>(() => JSON.parse(links), [links]);
   const list = useRef<HTMLDivElement>(null);
   // Whether the reader is at the end of the list, so new text keeps them
   // there. Scrolling up turns it off; scrolling back down turns it on.
@@ -113,6 +118,7 @@ export function Chat({
             <Message
               key={message.id}
               message={message}
+              linksTo={linksTo}
               live={busy && index === messages.length - 1}
             />
           ))}

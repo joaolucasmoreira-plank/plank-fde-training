@@ -18,7 +18,7 @@ import { styleText } from "node:util";
 import { anthropic, qwen } from "../src/lib/providers.ts";
 import { Session } from "../src/lib/session.ts";
 import { ticketTools } from "../src/lib/ticket-tools.ts";
-import { employeeTools } from "../src/lib/tools.ts";
+import { readingTools, saveNoteTool } from "../src/lib/tools.ts";
 import type { ToolCall } from "../src/lib/tool.ts";
 import { withTrace } from "../src/lib/tracing.ts";
 import {
@@ -60,7 +60,9 @@ const session = new Session({
   effort: flags.effort,
   temperature: flags.temperature,
   maxTokens: flags.maxTokens,
-  tools: [...employeeTools({ reader }), ...ticketTools(confirm)],
+  tools: [...readingTools({ reader }), saveNoteTool, ...ticketTools(confirm)],
+  // Whoever runs this has the database's password.
+  level: "admin",
 });
 
 console.log(

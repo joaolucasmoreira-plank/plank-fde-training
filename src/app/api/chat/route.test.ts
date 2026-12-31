@@ -274,23 +274,112 @@ describe("/api/chat", () => {
     expect(anthropic.settings[0]).toEqual({ apiKey: "sk-ant-api03-test" });
   });
 
-  it("POST offers the model the customer tools: no notes and no web search, even with a Brave key", async () => {
-    settings.braveSearchApiKey = "BSA-test";
-    try {
-      await (await post(valid)).text();
-    } finally {
-      settings.braveSearchApiKey = undefined;
-    }
-
-    const model = anthropic.model as MockLanguageModelV4;
-    expect(model.doStreamCalls[0].tools?.map(({ name }) => name)).toEqual([
+  describe("the tools it offers", () => {
+    const agents = [
       "find",
       "ls",
       "cat",
       "grep",
       "calculator",
       "read_url",
-    ]);
+      "find_request",
+    ];
+    const admins = [...agents, "find_ticket", "find_contact"];
+    const offered = () =>
+      (anthropic.model as MockLanguageModelV4).doStreamCalls[0].tools?.map(
+        ({ name }) => name,
+      );
+
+    it("follow the signed-in person's level, never what the browser sends", async () => {
+      await (await post({ ...valid, level: "admin" })).text();
+      expect(offered()).toEqual(agents);
+
+      anthropic.model = fakeModel();
+      vi.mocked(currentUser).mockResolvedValue({ ...ana, level: "admin" });
+      await (await post({ ...valid, level: "viewer" })).text();
+      expect(offered()).toEqual(admins);
+    });
+
+    it.each([
+      ["agent", undefined, agents],
+      ["agent", "root@example.com", agents],
+      ["admin", undefined, admins],
+      ["admin", "viv@example.com", admins],
+    ] as const)(
+      "follow the level of a service, %s, even when it names %s",
+      async (level, named, expected) => {
+        await asOwner(
+          "truncate services cascade",
+          "delete from people where email in ('root@example.com', 'viv@example.com')",
+        );
+        await query(
+          `insert into people (email, name, level) values
+             ('root@example.com', 'Root', 'admin'), ('viv@example.com', 'Viv', 'viewer')`,
+        );
+        const key = await addService({ name: "Helper", level }, 7, "terminal");
+
+        const response = await post(valid, {
+          Authorization: `Bearer ${key}`,
+          ...(named && { "X-WorkBot-User": named }),
+        });
+
+        expect(response.status).toBe(200);
+        await response.text();
+        expect(offered()).toEqual(expected);
+      },
+    );
+
+    it("add web_search with a Brave key", async () => {
+      settings.braveSearchApiKey = "BSA-test";
+      try {
+        await (await post(valid)).text();
+      } finally {
+        settings.braveSearchApiKey = undefined;
+      }
+      expect(offered()).toEqual([...agents, "web_search"]);
+    });
+
+    it("refuse a ticket tool the model calls anyway", async () => {
+      anthropic.model = fakeModel("find_ticket", { words: "printer" });
+
+      const text = await (await post(valid)).text();
+
+      expect(text).toContain("It's 42.");
+      const [, second] = (anthropic.model as MockLanguageModelV4).doStreamCalls;
+      expect(JSON.stringify(second.prompt)).toContain("unavailable tool");
+    });
+
+    it("don't stop a conversation that used one from before the level was lowered", async () => {
+      const response = await post({
+        ...valid,
+        messages: [
+          {
+            id: "m1",
+            role: "user",
+            parts: [{ type: "text", text: "Tickets?" }],
+          },
+          {
+            id: "m2",
+            role: "assistant",
+            parts: [
+              {
+                type: "tool-find_ticket",
+                toolCallId: "call-0",
+                state: "output-available",
+                input: { words: "printer" },
+                output: "No ticket has all those words.",
+              },
+              { type: "text", text: "None." },
+            ],
+          },
+          { id: "m3", role: "user", parts: [{ type: "text", text: "Thanks" }] },
+        ],
+      });
+
+      expect(response.status).toBe(200);
+      expect(await response.text()).toContain("It's 42.");
+      expect(offered()).toEqual(agents);
+    });
   });
 
   it("POST answers 400 to a body without an id", async () => {

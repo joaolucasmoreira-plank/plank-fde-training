@@ -30,11 +30,11 @@ It also receives [invoices, emails, letters and job postings](../../src/lib/docu
 
 Everything here has shipped. Don't add a promise that hasn't: note it in a ticket instead.
 
-| It asked for                                       | We promised                                                                                   | Where                                                            |
-| -------------------------------------------------- | --------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
-| One place to send any request                      | A form, a document or a voice call files it with a team and a priority                        | [`store.ts`](../../src/lib/requests/store.ts)                    |
-| Answers from its own documents                     | The chat searches the FAQ and policies, and is told to give the path of each document it used | [`system-prompt.ts`](../../src/lib/system-prompt.ts)             |
-| Less typing from invoices and emails               | WorkBot reads the document. In the inbox, a person checks it first when a field is in doubt   | [`document-approval.ts`](../../src/inngest/document-approval.ts) |
-| Only its own people get in                         | Only emails on its allowlist can sign in                                                      | [`auth.ts`](../../src/lib/auth.ts)                               |
-| Control over what WorkBot remembers about a person | Anyone can see and delete their own memories                                                  | [`memory.ts`](../../src/lib/memory.ts)                           |
-| To know what the AI costs                          | Admins see spend, errors and speed, without what people wrote                                 | [`tracing.ts`](../../src/lib/tracing.ts)                         |
+| It asked for                                       | We promised                                                                                 | Where                                                            |
+| -------------------------------------------------- | ------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
+| One place to send any request                      | A form, a document or a voice call files it with a team and a priority                      | [`store.ts`](../../src/lib/requests/store.ts)                    |
+| Answers from its own documents                     | The chat searches all 5 sections, and is told to give the path of each document it used     | [`system-prompt.ts`](../../src/lib/system-prompt.ts)             |
+| Less typing from invoices and emails               | WorkBot reads the document. In the inbox, a person checks it first when a field is in doubt | [`document-approval.ts`](../../src/inngest/document-approval.ts) |
+| Only its own people get in                         | Only emails on its allowlist can sign in                                                    | [`auth.ts`](../../src/lib/auth.ts)                               |
+| Control over what WorkBot remembers about a person | Anyone can see and delete their own memories                                                | [`memory.ts`](../../src/lib/memory.ts)                           |
+| To know what the AI costs                          | Admins see spend, errors and speed, without what people wrote                               | [`tracing.ts`](../../src/lib/tracing.ts)                         |

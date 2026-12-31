@@ -74,7 +74,7 @@ const customer = {
     letter: "shop",
     job: "shop",
   },
-  chatSections: ["faq"],
+  publicSections: ["faq"],
   ticketRepository: "cedar-books/tickets",
 };
 

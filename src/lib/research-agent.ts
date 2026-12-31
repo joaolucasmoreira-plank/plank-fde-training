@@ -61,11 +61,15 @@ export const newNotebook = (): Notebook => ({
 
 const scheme = "knowledge://";
 
+/** The context of each tool call: only the terminal runs this agent, whose user has the database's password. */
+export const terminal = { level: "admin" } as const;
+
 /** The agent's 4 tools, writing to one run's notebook. */
 export function researchTools(notebook: Notebook): Tool[] {
   const tools: Tool[] = [
     tool({
       name: "search",
+      level: "viewer",
       description:
         "Searches the knowledge base by words, and returns the documents that match, best first, one per line: its address, its title and the headings that match. Call it first, then read the documents that look right with read_url: search shows where an answer is, not the answer.",
       input: z.object({
@@ -94,6 +98,7 @@ export function researchTools(notebook: Notebook): Tool[] {
     }),
     tool({
       name: "read_url",
+      level: "viewer",
       description:
         "Reads a document of the knowledge base in full, by the address search gives, such as knowledge://policies/customer-refunds. It reads nothing else: no web page and no file.",
       input: z.object({
@@ -114,6 +119,7 @@ export function researchTools(notebook: Notebook): Tool[] {
     }),
     tool({
       name: "save_finding",
+      level: "public",
       description:
         "Keeps one claim that answers the question, with its source. Call it once for each claim, after reading the document that supports it.",
       input: z.object({
@@ -141,6 +147,7 @@ export function researchTools(notebook: Notebook): Tool[] {
     }),
     tool({
       name: "write_report",
+      level: "public",
       description:
         "Keeps the report that answers the question. Call it last, once a finding is saved for each claim the report makes: it fails while none is. A second report replaces the first.",
       input: z.object({

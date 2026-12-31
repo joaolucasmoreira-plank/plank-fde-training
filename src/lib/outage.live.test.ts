@@ -1,6 +1,7 @@
 // Rehearses the chat's outages on the real APIs: run with `pnpm test:live`,
 // never `pnpm test`. The Gemini one is skipped without its key.
 import { expect, it, vi } from "vitest";
+import { readingTools } from "./tools";
 
 const settings = vi.hoisted(() => ({ outage: "", routes: "" }));
 vi.mock("./config", async (importOriginal) => {
@@ -31,7 +32,7 @@ async function chatWith(outage: string) {
           parts: [{ type: "text", text: "What is 1234 * 5678?" }],
         },
       ],
-      tools: chatTools(),
+      tools: chatTools(readingTools(), "agent"),
       system: { id: "workbot/system@test", text: "Use the calculator." },
       log: () => {},
     }),

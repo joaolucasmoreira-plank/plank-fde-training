@@ -341,6 +341,8 @@ export function runInvestigation(
 ): Promise<Investigation> {
   const { model, ...rest } = options;
   return investigate(question, model ?? modelFor("research"), {
+    // Whoever runs the terminal has the database's password.
+    level: "admin",
     ...rest,
     on: output,
     onSpend: (id, usage) => {

@@ -78,9 +78,10 @@ Reversed by D16, Day 24.
 ## D9. Knowledge is Markdown in git, searched with pgvector
 
 - **Day:** 13
-- **Decision:** The knowledge base is a folder of Markdown files, indexed into Postgres. Models explore it with 4 tools: `find`, `ls`, `cat` and `grep`. The web chat sees only the FAQ and the policies.
-- **Why:** A change to a document is reviewed like code, and a test checks each one. The sections are limited in the tools, so no prompt can talk the chat into reading the rest. The price: an edit needs a pull request, and the index must be rebuilt after it.
-- **To reverse:** Medium. Moving to a document system means replacing the module that reads the folder and finding another home for the checks. Changing the embedding model means indexing everything again. Opening more sections to the chat is one line, but read them first for anything a customer mustn't see.
+- **Decision:** The knowledge base is a folder of Markdown files, indexed into Postgres. Models explore it with 4 tools: `find`, `ls`, `cat` and `grep`. A caller with no access level sees only the FAQ and the policies.
+- **Why:** A change to a document is reviewed like code, and a test checks each one. The sections are limited in the tools, so no prompt can talk a model into reading the rest. The price: an edit needs a pull request, and the index must be rebuilt after it.
+- **To reverse:** Medium. Moving to a document system means replacing the module that reads the folder and finding another home for the checks. Changing the embedding model means indexing everything again. Making another section public is one line, but read it first for anything the public mustn't see.
+- **Changed by:** [D35](#d35-each-tool-checks-the-callers-level): the web chat reads every section, since everyone signed in may.
 - **Code:** [`src/lib/knowledge.ts`](../../src/lib/knowledge.ts), [`src/lib/knowledge-tools.ts`](../../src/lib/knowledge-tools.ts), [`src/lib/embeddings.ts`](../../src/lib/embeddings.ts)
 
 ## D10. The browser agent runs only locally, within set bounds
@@ -162,7 +163,7 @@ Reversed by D16, Day 24.
 
 - **Day:** 26
 - **Changed by:** [D26](#d26-a-customer-is-a-file-and-a-build): each customer has its own file, which the browser no longer gets.
-- **Decision:** `content/customer.json` holds the customer's name, teams, filing rules, alerts and the knowledge sections the web chat reads. Server code and prompts read it from there. One deployment serves one customer.
+- **Decision:** `content/customer.json` holds the customer's name, teams, filing rules, alerts and the knowledge sections anyone may read. Server code and prompts read it from there. One deployment serves one customer.
 - **Why:** Each new customer was a copy of the code with its own changes, and every later change had to be merged into it. A wrong file fails the build and names the problem. The price: the whole file reaches the browser, so it can't hold a secret, and a team that still has requests can't be removed or renamed.
 - **Measured:** A new customer took changes in 16 source files, and now takes 2, with [the rules](#d22-rules-clean-what-has-a-right-answer) since Day 28. It takes 4 more when its documents need other folders or owners. A database that already has a chat prompt also needs a new version at `/admin/prompts`. [The counts](../../docs/architecture.md#the-counts) name the files.
 - **To reverse:** Medium. Put the values back in the modules and prompts that read them. Serving several customers from one deployment would be hard: every table and query would need to know the customer.
@@ -171,7 +172,7 @@ Reversed by D16, Day 24.
 ## D20. Tickets go through GitHub's MCP server, with our own sync
 
 - **Day:** 27
-- **Decision:** The customer's tickets are GitHub issues in a private repository. The terminal chat writes them through GitHub's MCP server with one token, once per key, and only after a person says yes to the whole text. GitHub's webhook sends each change to our copy in Postgres, an Inngest function pulls every hour what the webhook missed, and another reads every issue at night. The terminal chat searches that copy. The web chat has none of this yet. Composio and Nango aren't used.
+- **Decision:** The customer's tickets are GitHub issues in a private repository. The terminal chat writes them through GitHub's MCP server with one token, once per key, and only after a person says yes to the whole text. GitHub's webhook sends each change to our copy in Postgres, an Inngest function pulls every hour what the webhook missed, and another reads every issue at night. The terminal chat searches that copy. Since Day 30, admins can search it in the web chat too, which never writes ([D35](#d35-each-tool-checks-the-callers-level)). Composio and Nango aren't used.
 - **Why:** We need one system, and GitHub already serves its tools. Composio or Nango would be one more service that holds our access. Inngest and Postgres already do what Nango's sync would. The price: every ticket is filed as the token's account, not the person asking; a change the webhook misses waits up to an hour, and a deletion it misses until the night; and we maintain the sync.
 - **Why 3 ways in, since Day 28:** The webhook is fast, but GitHub never sends a failed delivery again. The pull catches those, but can't see a deletion. Only reading everything finds both. `/admin/tickets` shows the lag of each and what the nightly check found, so we can tell whether we need all 3.
 - **How we choose a route:** The vendor's own server where one exists, as here. A platform, such as Composio, for the many small systems that don't each justify an integration. A platform that syncs, such as Nango, when data must be copied and the team would rather not own the sync. We've tried neither.
@@ -355,3 +356,16 @@ Reversed by D16, Day 24.
 - **Principles:** It fails none of [the 7](principles.md): it adds 2 tables, and no service or package.
 - **To reverse:** Easy: have `apiUser` read only the session. Then remove the section, the commands and the 2 tables.
 - **Code:** [`src/lib/services.ts`](../../src/lib/services.ts), [`src/lib/api-user.ts`](../../src/lib/api-user.ts), [`src/lib/service-actions.ts`](../../src/lib/service-actions.ts). [`docs/architecture.md`](../../docs/architecture.md#services) says how to call the API.
+
+## D35. Each tool checks the caller's level
+
+- **Day:** 30
+- **Decision:** Every tool names the lowest level that may use it: public, or one of [the 3 levels](#d33-the-people-who-may-sign-in-are-a-list-in-our-database). A model is offered only the tools the caller's level reaches, and each tool checks the level again when it's called. The web chat gets every tool that reads, up to the person's level, and none that writes.
+- **Why inside the tool:** Before, only the list given to a chat decided what it could do. One wrong list, or a prompt in a ticket's title, could then reach a tool the person shouldn't have. A model can be talked into a call, but not into a level: code passes it.
+- **Why no level means public:** A caller that forgets the level loses tools, which someone notices. The other default would hand out the company's documents, which nobody would.
+- **Why the web chat reads more:** It follows what the pages already show the same person. The HR and IT documents are open to everyone signed in at `/knowledge`, and requests at `/requests`.
+- **Why `find_request` is a tool of its own:** `find_ticket` also searches GitHub's tickets, which only admins see. Two tools give each one clear level.
+- **What we accept:** The chat's model now reads the HR and IT documents, and so does Gemini's free tier when Claude is down, where Google may use what it's sent: [send it no real customer's data](../../docs/routing.md). A chat also holds those documents and web pages together, so a page could try to talk it into leaking a document's words. It opens only links the person wrote or a search found. A reply links only to those, to WorkBot's pages and to the tickets it found, and shows no images, so a link made up to carry a document's words can't be clicked. What a tool answered before someone's level was lowered stays in their conversation.
+- **Principles:** It passes 3, since the 4 tools stay the way to the documents, and 6. It comes closest to failing 5's security point: one agent reads untrusted pages beside private documents, as [the investigation](#d18-one-agent-investigates-a-request) does, for the same reason and with the same limit on links. It adds no table, service or package.
+- **To reverse:** Easy: a tool's level is one word, and the web chat's list is one function.
+- **Code:** [`src/lib/tool.ts`](../../src/lib/tool.ts), [`src/lib/tools.ts`](../../src/lib/tools.ts), [`src/lib/knowledge-tools.ts`](../../src/lib/knowledge-tools.ts), [`src/lib/ticket-tools.ts`](../../src/lib/ticket-tools.ts). [`docs/architecture.md`](../../docs/architecture.md#tools) has the table.

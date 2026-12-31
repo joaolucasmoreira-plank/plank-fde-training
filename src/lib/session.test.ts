@@ -554,6 +554,7 @@ describe("Session", () => {
 describe("a session's links", () => {
   const search: Tool = tool({
     name: "web_search",
+    level: "public",
     description: "Searches.",
     input: z.object({}),
     run: async () => JSON.stringify([{ url: "https://found.example/a" }]),
