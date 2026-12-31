@@ -13,7 +13,12 @@ import { signInUrl } from "@/lib/auth-paths";
 import { lastSignOut } from "@/lib/conversations";
 import { replyLinks } from "@/lib/links";
 
-const transport = new DefaultChatTransport({ api: "/api/chat" });
+const api = "/api/chat";
+const transport = new DefaultChatTransport({ api });
+const draftingTransport = new DefaultChatTransport({
+  api,
+  body: { drafts: true },
+});
 
 /**
  * One conversation with WorkBot through /api/chat, starting from `messages`.
@@ -21,22 +26,25 @@ const transport = new DefaultChatTransport({ api: "/api/chat" });
  * stopped or failed), not once per streamed chunk. It lives apart from the
  * component that shows it, so a reply goes on streaming into its own
  * conversation while another one is open. After a sign-out, in this tab or
- * another, it hands over nothing more: its messages were cleared.
+ * another, it hands over nothing more: its messages were cleared. With
+ * `drafts`, an admin can have it prepare tickets, which they send themselves.
  */
 export function createChat({
   id,
   messages,
   onMessages,
+  drafts = false,
 }: {
   id: string;
   messages?: UIMessage[];
   onMessages: (messages: UIMessage[]) => void;
+  drafts?: boolean;
 }): ChatState<UIMessage> {
   const signOut = lastSignOut();
   return new ChatState({
     id,
     messages,
-    transport,
+    transport: drafts ? draftingTransport : transport,
     onFinish: ({ messages }) => {
       if (lastSignOut() === signOut) onMessages(messages);
     },

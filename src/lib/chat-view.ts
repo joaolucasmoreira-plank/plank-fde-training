@@ -137,3 +137,19 @@ export function inputSummary(input: unknown): string {
     ? `${line.slice(0, INPUT_SUMMARY_LENGTH - 1)}…`
     : line;
 }
+
+/** The draft a tool that writes tickets prepared, from its answer, or undefined. */
+export function draftOf(
+  tool: string,
+  output: unknown,
+): { id: string; preview: string } | undefined {
+  if (tool !== "file_ticket" && tool !== "comment_on_ticket") return undefined;
+  try {
+    const { draft, preview } = JSON.parse(String(output));
+    return typeof draft === "string" && typeof preview === "string"
+      ? { id: draft, preview }
+      : undefined;
+  } catch {
+    return undefined; // a sentence, such as that the key was used
+  }
+}

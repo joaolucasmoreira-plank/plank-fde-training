@@ -180,7 +180,7 @@ Reversed by D16, Day 24.
 - **Principles:** It fails none of [the 7](principles.md). It comes closest on 7, boring technology: GitHub's MCP server is a new service, and the MCP client became part of the app. It passes because nothing we run can reach a ticketing system. It passes 2, with the copy in Postgres, and 6, with the repository's name in `content/customer.json` and the token in the environment. Principle 5's security point applies: the terminal chat reads untrusted pages and can write, so code asks for the confirmation, not the prompt.
 - **Measured:** On Day 27 connecting took about 0.6 seconds, and reading a page of 11 tickets about 1. [The table](../../docs/integrations.md#what-we-measured) has the rest. The comparison with Composio and Nango comes from the vendors' docs.
 - **To turn it off:** Unset `GITHUB_MCP_TOKEN` and `GITHUB_WEBHOOK_SECRET`, deploy again, and delete the webhook on GitHub. `/admin/tickets` then says that no ticketing system is connected, the jobs leave GitHub alone, and a terminal without any token can't file or comment. The copied rows stay in the database, where `find_ticket` still finds them.
-- **Changed by:** [D36](#d36-admins-connect-their-own-github-token-sealed): an admin who connects a token files as themselves.
+- **Changed by:** [D36](#d36-admins-connect-their-own-github-token-sealed): an admin who connects a token files as themselves. [D37](#d37-the-admin-assistant-prepares-tickets-and-a-person-sends-them): the admin assistant can prepare a ticket.
 - **To remove it:** Revert the code and the schema. `shared_tickets`, `syncs`, `ticket_log` and `filings` stay in production until someone drops them by hand, since the schema never drops a table.
 - **To reverse:** Medium: another ticketing system needs its own tools and sync, and the tickets already filed stay in GitHub. Look at Composio or Nango again when a second system is connected, or when people must file as themselves.
 - **Code:** [`src/lib/tickets.ts`](../../src/lib/tickets.ts), [`src/lib/ticket-tools.ts`](../../src/lib/ticket-tools.ts), [`src/lib/filings.ts`](../../src/lib/filings.ts), [`src/inngest/sync-tickets.ts`](../../src/inngest/sync-tickets.ts), [`src/inngest/reconcile-tickets.ts`](../../src/inngest/reconcile-tickets.ts), [`src/app/api/github-webhook/route.ts`](../../src/app/api/github-webhook/route.ts), [`src/lib/github.ts`](../../src/lib/github.ts), [`src/lib/mcp.ts`](../../src/lib/mcp.ts). [`docs/integrations.md`](../../docs/integrations.md) has the routes and the flow.
@@ -362,6 +362,7 @@ Reversed by D16, Day 24.
 
 - **Day:** 30
 - **Decision:** Every tool names the lowest level that may use it: public, or one of [the 3 levels](#d33-the-people-who-may-sign-in-are-a-list-in-our-database). A model is offered only the tools the caller's level reaches, and each tool checks the level again when it's called. The web chat gets every tool that reads, up to the person's level, and none that writes.
+- **Changed by:** [D37](#d37-the-admin-assistant-prepares-tickets-and-a-person-sends-them): the admin assistant can prepare a ticket.
 - **Why inside the tool:** Before, only the list given to a chat decided what it could do. One wrong list, or a prompt in a ticket's title, could then reach a tool the person shouldn't have. A model can be talked into a call, but not into a level: code passes it.
 - **Why no level means public:** A caller that forgets the level loses tools, which someone notices. The other default would hand out the company's documents, which nobody would.
 - **Why the web chat reads more:** It follows what the pages already show the same person. The HR and IT documents are open to everyone signed in at `/knowledge`, and requests at `/requests`.
@@ -383,3 +384,15 @@ Reversed by D16, Day 24.
 - **Principles:** It fails none of [the 7](principles.md). It passes 2, with a table in Postgres, and 7: Node encrypts, with no new package or service. A vault service would be one more thing that holds our access.
 - **To reverse:** Easy: unset `SECRETS_KEY` and delete the rows, and everything is filed with the app's token again.
 - **Code:** [`src/lib/secrets.ts`](../../src/lib/secrets.ts), [`src/lib/github-tokens.ts`](../../src/lib/github-tokens.ts), [`src/lib/github-token-actions.ts`](../../src/lib/github-token-actions.ts), [`src/components/connections.tsx`](../../src/components/connections.tsx). [`docs/integrations.md`](../../docs/integrations.md#who-a-ticket-is-filed-as) says how to connect a token and change the key.
+
+## D37. The admin assistant prepares tickets, and a person sends them
+
+- **Day:** 30
+- **Decision:** At `/admin/assistant`, the model can prepare a ticket or a comment. The server saves it as a draft and the page shows it whole. Only the admin who asked can send it, with a button that gives the server the draft's id.
+- **Why a saved draft:** The text that's sent is the text the server showed. If the browser sent the text back, a changed request could send another.
+- **Why not the AI SDK's approvals:** They're experimental, and the history they live in comes from the browser. A row in Postgres also gives us the day's limit and the check on who asked.
+- **Why not in `/chat`:** It's everyone's chat, and only admins may write tickets. One place to look for them is simpler.
+- **What we accept:** The model isn't told whether the draft was sent. A web page could talk it into a bad draft, and a person who doesn't read it could send it. Editing means asking for another.
+- **Principles:** It passes 2, with one table in Postgres, and 5's security point as far as sending goes: the agent that reads untrusted pages can't write outside WorkBot. It adds no package or service.
+- **To reverse:** Easy: stop sending `drafts` from the assistant. The table can then be dropped by hand.
+- **Code:** [`src/lib/ticket-drafts.ts`](../../src/lib/ticket-drafts.ts), [`src/lib/ticket-draft-actions.ts`](../../src/lib/ticket-draft-actions.ts), [`src/components/ticket-draft.tsx`](../../src/components/ticket-draft.tsx). [`docs/integrations.md`](../../docs/integrations.md) has the flow.

@@ -300,6 +300,31 @@ describe("/api/chat", () => {
       expect(offered()).toEqual(admins);
     });
 
+    it("include the 2 that prepare a ticket only for an admin on a page that shows drafts", async () => {
+      await asOwner("truncate services cascade");
+      const asked = { ...valid, drafts: true };
+      await (await post(asked)).text();
+      expect(offered()).toEqual(agents);
+
+      anthropic.model = fakeModel();
+      const key = await addService(
+        { name: "Drafter", level: "admin" },
+        7,
+        "terminal",
+      );
+      await (await post(asked, { Authorization: `Bearer ${key}` })).text();
+      expect(offered()).toEqual(admins);
+
+      anthropic.model = fakeModel();
+      vi.mocked(currentUser).mockResolvedValue({ ...ana, level: "admin" });
+      await (await post(asked)).text();
+      expect(offered()).toEqual([
+        ...admins,
+        "file_ticket",
+        "comment_on_ticket",
+      ]);
+    });
+
     it.each([
       ["agent", undefined, agents],
       ["agent", "root@example.com", agents],

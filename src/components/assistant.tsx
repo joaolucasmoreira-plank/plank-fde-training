@@ -14,7 +14,7 @@ export function Assistant({ assistant }: { assistant: string }) {
   // bake one id into the HTML that every visitor shares.
   use(io());
   const [chat] = useState(() =>
-    createChat({ id: crypto.randomUUID(), onMessages: () => {} }),
+    createChat({ id: crypto.randomUUID(), onMessages: () => {}, drafts: true }),
   );
 
   return <Chat chat={chat} assistant={assistant} path="/admin/assistant" />;

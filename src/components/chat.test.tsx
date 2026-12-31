@@ -78,6 +78,21 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+describe("createChat", () => {
+  it("asks for drafts only when told to, as the admin assistant does", async () => {
+    const bodies: { drafts?: boolean }[] = [];
+    vi.stubGlobal("fetch", async (_url: unknown, init: RequestInit) => {
+      bodies.push(JSON.parse(String(init.body)));
+      return answered();
+    });
+    for (const drafts of [undefined, true]) {
+      const options = { id: "c1", messages: [question], onMessages: () => {} };
+      await createChat({ ...options, drafts }).regenerate();
+    }
+    expect(bodies.map(({ drafts }) => drafts)).toEqual([undefined, true]);
+  });
+});
+
 describe("Chat, when no model answers", () => {
   it("keeps the message, with the sentence and Retry under it", async () => {
     await ask(events({ type: "start" }, failed));

@@ -11,6 +11,7 @@ import { promptOf } from "@/lib/prompts";
 import { chatReplyLimit, takeRateLimit } from "@/lib/rate-limit";
 import { canRun, modelFor } from "@/lib/routing";
 import { systemName, systemPrompt } from "@/lib/system-prompt";
+import { draftTools } from "@/lib/ticket-drafts";
 import { readingTools } from "@/lib/tools";
 
 import {
@@ -55,20 +56,24 @@ export async function POST(request: Request) {
   const parsed = PostChatRequest.safeParse(json.body);
   if (!parsed.success) return invalid(parsed.error.issues);
 
-  const reading = readingTools({
-    reader: asker ? { person: asker, keepAlive: after } : undefined,
-  });
-  // Every reading tool, not only the caller's: an earlier reply may have used
+  const every = [
+    ...readingTools({
+      reader: asker ? { person: asker, keepAlive: after } : undefined,
+    }),
+    // Only a person can send a draft, so a service gets none.
+    ...(parsed.data.drafts && asker ? draftTools(asker) : []),
+  ];
+  // Every tool, not only the caller's: an earlier reply may have used
   // one from before their level was lowered.
   const checked = await checkMessages(
     parsed.data.messages,
-    chatTools(reading, "admin"),
+    chatTools(every, "admin"),
   );
   if (!checked.ok) return invalid(checked.issues);
 
   // Only what the caller's own level may use: the service's, when it's a
   // service. read_url reads only links from this conversation, in full.
-  const tools = chatTools(reading, caller.level, checked.messages);
+  const tools = chatTools(every, caller.level, checked.messages);
 
   // Whose the summary's, the reply's and the memory's calls are.
   const charged = { person: caller.person, keepAlive: after };

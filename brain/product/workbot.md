@@ -27,7 +27,7 @@ WorkBot takes in a company's internal requests, sends each to the right team, an
 ## What WorkBot does not do
 
 - **It doesn't approve or promise anything.** The [chat's prompt](../../src/lib/system-prompt.ts) says so. Decisions stay with the teams.
-- **The chat doesn't file requests.** Its [tools](../../src/lib/tools.ts) only read and calculate, at every level: it files no ticket and saves no note. Use the form, a document or a voice call.
+- **The chat doesn't file requests.** Its [tools](../../src/lib/tools.ts) only read and calculate, at every level: it files no ticket and saves no note. Use the form, a document or a voice call. The assistant at `/admin/assistant` can prepare a GitHub ticket or comment, which [an admin sends](../../docs/integrations.md).
 - **The chat shows nothing the pages hide.** Each tool [checks the person's level](../../docs/architecture.md#tools), so an agent gets no GitHub ticket or contact.
 - **It doesn't send email or chat messages.** Notifications go to [an outbox](../../src/lib/notify.ts) that no integration sends from yet.
 - **It doesn't pay, refund or book.** An invoice becomes [a request for finance](../../src/lib/documents.ts), and a person pays it.

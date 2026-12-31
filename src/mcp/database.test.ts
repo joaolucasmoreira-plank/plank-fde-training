@@ -45,6 +45,7 @@ const tables = [
   "services",
   "shared_tickets",
   "syncs",
+  "ticket_drafts",
   "ticket_log",
   "tickets",
   "traces",

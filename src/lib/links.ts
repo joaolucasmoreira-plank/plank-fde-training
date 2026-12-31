@@ -118,6 +118,21 @@ export function conversationLinks(messages: readonly UIMessage[]): string[] {
   );
 }
 
+/** The tickets and comments an earlier write with the same key had left. */
+const filedLinks = (messages: readonly UIMessage[]): string[] =>
+  messages.flatMap(({ parts }) =>
+    parts.flatMap((part) =>
+      (part.type === "tool-file_ticket" ||
+        part.type === "tool-comment_on_ticket") &&
+      part.state === "output-available" &&
+      typeof part.output === "string" &&
+      // Not a draft, whose text the model wrote.
+      part.output.startsWith("Nothing new was sent: ")
+        ? linksIn(part.output)
+        : [],
+    ),
+  );
+
 /** The links find_ticket gave, from the first line of its answer. */
 const ticketLinks = (messages: readonly UIMessage[]): string[] =>
   messages.flatMap(({ parts }) =>
@@ -149,7 +164,11 @@ const ticketLinks = (messages: readonly UIMessage[]): string[] =>
  * send: such a link isn't here, so it shows as text.
  */
 export function replyLinks(messages: readonly UIMessage[]): string[] {
-  const links = [...conversationLinks(messages), ...ticketLinks(messages)];
+  const links = [
+    ...conversationLinks(messages),
+    ...ticketLinks(messages),
+    ...filedLinks(messages),
+  ];
   return [
     ...new Set(
       links.flatMap((link) =>

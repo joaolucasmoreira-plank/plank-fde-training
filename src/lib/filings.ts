@@ -40,6 +40,15 @@ export async function filingOf({
   return row;
 }
 
+/** Whether a key was ever taken, so what it stands for may be on GitHub. */
+export async function wasTried({ source, kind, key }: Write): Promise<boolean> {
+  const rows = await query(
+    "select from filings where source = $1 and kind = $2 and key = $3",
+    [source, kind, key],
+  );
+  return rows.length > 0;
+}
+
 /** An earlier try whose end nobody knows. */
 export type Earlier = {
   /** 5 minutes before it started, as an ISO string in UTC: GitHub's clock may differ from the database's. */
