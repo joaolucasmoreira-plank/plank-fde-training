@@ -83,6 +83,24 @@ describe("two customers on one database", () => {
     },
   );
 
+  it("each delete only their own old data", async () => {
+    const old = `insert into traces (person, name, prompt, model, ok, created_at)
+      values ('ana@example.com', 'chat', 'p@1', 'm', true, now() - interval '91 days')`;
+    await (
+      await openAs(fieldstone)
+    )(old);
+    await (
+      await openAs(harbor)
+    )(old);
+    const { deleteOld } = await import("./retention");
+    expect(await deleteOld("traces")).toBe(1);
+
+    await db.query("reset role");
+    expect(await rowsOf("select tenant from traces")).toEqual([
+      { tenant: fieldstone },
+    ]);
+  });
+
   it("can take a new team with the same name as its customer", async () => {
     // A customer called "legal", first without a team of that name, then with.
     const teams: string[] = [];

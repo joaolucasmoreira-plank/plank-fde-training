@@ -213,6 +213,17 @@ export const schema: readonly string[] = [
     updated_at timestamptz not null default now(),
     seq bigint generated always as identity
   )`,
+  // Null once it has been kept for its time (src/lib/retention.ts).
+  `do $$
+  begin
+    if exists (
+      select from pg_attribute
+      where attrelid = 'inbox'::regclass and attname = 'file' and attnotnull
+    ) then
+      alter table inbox alter column file drop not null;
+    end if;
+  end
+  $$`,
   `create index if not exists inbox_created_at_idx
     on inbox (created_at desc, seq desc)`,
   // The messages a mail or chat integration would send. Nothing sends them yet.

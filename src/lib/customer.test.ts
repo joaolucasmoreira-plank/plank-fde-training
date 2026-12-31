@@ -105,6 +105,19 @@ describe("parseCustomer", () => {
       { settings: { webPages: { freshHours: 25 } } },
       "settings.webPages: A page can't be fresh for longer than it's kept",
     ],
+    ...[
+      [{ traceDays: 91 }, "traceDays: Keep at most the default's 90 days"],
+      [{ logDays: 31 }, "logDays: Keep at most the default's 30 days"],
+      [{ uploadDays: 31 }, "uploadDays: Keep at most the default's 30 days"],
+      [{ uploadDays: 0 }, "uploadDays"],
+      [{ traceDays: 1.5 }, "traceDays"],
+      [{ logDays: 6 }, "logDays: Keep at least 7 days"],
+      [{ noteDays: 5 }, "noteDays"],
+    ].map(([retention, problem]): [string, object, string] => [
+      `the retention ${JSON.stringify(retention)}`,
+      { settings: { retention } },
+      problem as string,
+    ]),
     ["an unknown setting", { settings: { theme: "dark" } }, "theme"],
   ])("refuses %s", (_, change, problem) => {
     expect(() => parseCustomer({ ...file, ...change }, name)).toThrow(

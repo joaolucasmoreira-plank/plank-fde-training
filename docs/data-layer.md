@@ -13,7 +13,7 @@ Built, on Day 28:
 | [The rules](#the-rules)                         | 8 rules clean contacts and tickets, and flag large invoices               | An edited rule reaches saved tickets and contacts within the hour                       |
 | [The page cache](#the-web-pages-we-keep)        | Keeps each web page a person had WorkBot read                             | Up to a day, and the answer says how old                                                |
 
-**Not built:** deals, a second external system, an alert for a stale copy, a cache age for each field, a contact's age, and deleting old contacts and logs. [What isn't built](#what-isnt-built) says what each waits for.
+**Not built:** deals, a second external system, an alert for a stale copy, a cache age for each field, a contact's age, and deleting old contacts. [What isn't built](#what-isnt-built) says what each waits for.
 
 The ages above assume that the jobs run and GitHub answers. When they don't, a copy gets older, and `/admin/tickets` shows when the last pull was.
 
@@ -82,7 +82,7 @@ We sync it ourselves, in 3 ways, since each one covers what the one before can m
 
 ### How far behind the copy is
 
-Each change that reaches the copy is a row in `ticket_log`: which way it came, and its lag, the seconds from the change on GitHub to its arrival. `/admin/tickets` shows the median by webhook and by pull over 7 days, and what the reconciliation found in the last day: `missed`, a change neither of the others had brought, and `gone`, an issue GitHub no longer has.
+Each change that reaches the copy is a row in `ticket_log`, kept for 30 days: which way it came, and its lag, the seconds from the change on GitHub to its arrival. `/admin/tickets` shows the median by webhook and by pull over 7 days, and what the reconciliation found in the last day: `missed`, a change neither of the others had brought, and `gone`, an issue GitHub no longer has.
 
 - **A comment isn't a change here.** It moves the issue's date, which the pull saves, but GitHub sends it as another event, which the webhook ignores. Counted, each comment would look like a slow pull.
 - **Filling an empty copy logs nothing,** since those changes are old, not late.
@@ -128,7 +128,7 @@ WorkBot keeps the text of each web page it reads, so the same page isn't downloa
 - **A copy doesn't get past the rules.** Which links may be opened is checked first, on every read.
 - **When the database fails,** or takes over 2 seconds, the page is fetched as if there were no copies, and that read is neither kept nor logged.
 - **How long it stays:** the hourly `watch` job deletes copies over a day old, so up to 25 hours. Locally, only while `pnpm inngest` runs. "Forget everything" doesn't delete them.
-- **What is logged:** in `page_reads`, whether each read was a hit, stale or a miss, the copy's age and the time. Never the link or the person. `/admin/tickets` shows the last 24 hours. The median age there covers only copies that were used.
+- **What is logged:** in `page_reads`, whether each read was a hit, stale or a miss, the copy's age and the time. Never the link or the person. Rows are kept for 30 days. `/admin/tickets` shows the last 24 hours. The median age there covers only copies that were used.
 - **The limits:** 2 stale reads of a page within seconds fetch it twice. Quitting the terminal within seconds of an answer can lose the copy being saved.
 
 ## What we measured
@@ -197,12 +197,11 @@ order by what;
 
 ## What isn't built
 
-| Gap                                | Today                                                                                                                     | What it waits for                                                                                                                      |
-| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| Deals                              | Nothing holds one. The shape covers tickets and contacts                                                                  | A customer that names its CRM                                                                                                          |
-| A second external system           | Only GitHub's issues are copied into the shape. `source` allows `github` and `workbot` only                               | A customer system with an account we can use. It then needs a mapping like `ticketOf`, its own sync, and its name in the table's check |
-| An alert when the copy stays stale | `/admin/tickets` shows when the last pull was, and nobody is told                                                         | WB-190, in the backlog                                                                                                                 |
-| Cache ages per field               | A page is one text with one age: an hour, then a day                                                                      | A source whose fields go out of date at different speeds, such as a price beside a name                                                |
-| A contact's age                    | `find_contact` gives a contact without saying when it was saved, unlike `find_ticket` and `read_url`                      | Someone misled by an old phone or email                                                                                                |
-| Deleting contacts                  | None is ever deleted, even once its request is. [The README](../README.md#personal-data) lists what is kept               | How long the customer wants them kept                                                                                                  |
-| Deleting the logs                  | `ticket_log` and `page_reads` only grow. Neither names a person, and the page reads only the last 7 days and the last day | Enough rows to matter                                                                                                                  |
+| Gap                                | Today                                                                                                       | What it waits for                                                                                                                      |
+| ---------------------------------- | ----------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| Deals                              | Nothing holds one. The shape covers tickets and contacts                                                    | A customer that names its CRM                                                                                                          |
+| A second external system           | Only GitHub's issues are copied into the shape. `source` allows `github` and `workbot` only                 | A customer system with an account we can use. It then needs a mapping like `ticketOf`, its own sync, and its name in the table's check |
+| An alert when the copy stays stale | `/admin/tickets` shows when the last pull was, and nobody is told                                           | WB-190, in the backlog                                                                                                                 |
+| Cache ages per field               | A page is one text with one age: an hour, then a day                                                        | A source whose fields go out of date at different speeds, such as a price beside a name                                                |
+| A contact's age                    | `find_contact` gives a contact without saying when it was saved, unlike `find_ticket` and `read_url`        | Someone misled by an old phone or email                                                                                                |
+| Deleting contacts                  | None is ever deleted, even once its request is. [The README](../README.md#personal-data) lists what is kept | How long the customer wants them kept                                                                                                  |
