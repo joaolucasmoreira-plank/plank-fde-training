@@ -1,6 +1,6 @@
 -- The role the database MCP server (mcp/database.ts) logs in as: it can read
 -- every table in the public schema except memories, memory_resets,
--- page_copies, roles and people, and change nothing. Run it as the database's owner, on
+-- page_copies, roles, people, service_keys and github_tokens, and change nothing. Run it as the database's owner, on
 -- the database the server will read:
 --
 --   psql -d workbot -f mcp/database-role.sql
@@ -39,7 +39,7 @@ alter default privileges in schema public
   grant select on tables to workbot_readonly;
 
 -- Except what people tell WorkBot about themselves, when they asked it to
--- forget, the web pages they had it read, who holds each role, who may sign in and the services' keys. The app
+-- forget, the web pages they had it read, who holds each role, who may sign in, the services' keys and people's GitHub tokens. The app
 -- revokes these too when it creates the tables (src/lib/schema.ts), since the default above grants them.
 do $$
 begin
@@ -60,6 +60,9 @@ begin
   end if;
   if to_regclass('public.service_keys') is not null then
     revoke all on service_keys from workbot_readonly;
+  end if;
+  if to_regclass('public.github_tokens') is not null then
+    revoke all on github_tokens from workbot_readonly;
   end if;
 end
 $$;

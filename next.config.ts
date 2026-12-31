@@ -7,6 +7,8 @@ const nextConfig: NextConfig = {
   // whatever CUSTOMER says by then. Empty is the default in src/lib/config.ts.
   env: { CUSTOMER: process.env.CUSTOMER ?? "" },
   partialPrefetching: true,
+  // `next dev` prints what each Server Action gets, which can be a GitHub token.
+  logging: { serverFunctions: false },
   // PGlite loads its WebAssembly and data files from its own folder at
   // runtime, so load it from node_modules instead of bundling it.
   // Its pgvector extension loads vector.tar.gz from its folder the same way.

@@ -1,7 +1,24 @@
-import { beforeEach, expect, it } from "vitest";
+import { createSecretKey, randomBytes } from "node:crypto";
 
+import { beforeEach, expect, it, vi } from "vitest";
+
+import { query } from "../src/lib/db.ts";
 import { asOwner } from "../src/lib/test-database.ts";
-import { runUsers } from "./people.ts";
+import { runUsers as run } from "./people.ts";
+
+const env = vi.hoisted(() => ({
+  secretsKey: undefined as unknown,
+  previousSecretsKeys: [] as unknown[],
+}));
+vi.mock("../src/lib/config.ts", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../src/lib/config.ts")>();
+  Object.assign(env, { ...actual.config, ...env });
+  return { config: env };
+});
+vi.mock("../src/lib/github.ts", () => ({ withGitHub: vi.fn() }));
+
+const askHidden = vi.fn(async () => "github_pat_new");
+const runUsers = (args: string[]) => run(args, askHidden);
 
 beforeEach(() => asOwner("truncate people"));
 
@@ -68,4 +85,41 @@ it("adds a service, shows its keys once, and ends them", async () => {
   await expect(runUsers(["service", "Intake", "agent", "0"])).rejects.toThrow(
     "Choose from 1 to 365 days, or never.",
   );
+});
+
+it("connects an admin's GitHub token, reseals it with a new key, and deletes it", async () => {
+  const key = () => createSecretKey(randomBytes(32));
+  env.secretsKey = key();
+  await runUsers(["add", "ana@example.com", "admin", "Ana Lima"]);
+
+  expect(await runUsers(["connect", "Ana@example.com"])).toBe(
+    "Connected the GitHub token of ana@example.com.",
+  );
+  expect(askHidden).toHaveBeenLastCalledWith(
+    "GitHub token of ana@example.com: ",
+  );
+  askHidden.mockResolvedValueOnce("ghp_classic");
+  await expect(runUsers(["connect", "ana@example.com"])).rejects.toThrow(
+    "Paste a fine-grained token",
+  );
+  await expect(
+    runUsers(["connect", "ana@example.com", "github_pat_typed"]),
+  ).rejects.toThrow("Usage:");
+
+  const old = env.secretsKey;
+  env.secretsKey = key();
+  await expect(runUsers(["reseal"])).rejects.toThrow(
+    "Resealed 0 tokens. No key here opens the tokens of ana@example.com",
+  );
+  env.previousSecretsKeys = [old];
+  expect(await runUsers(["reseal"])).toBe("Resealed 1 token.");
+  expect(await runUsers(["reseal"])).toBe("Resealed 0 tokens.");
+
+  expect(await runUsers(["disconnect", "ana@example.com"])).toBe(
+    "Deleted the GitHub token of ana@example.com.",
+  );
+  expect(await runUsers(["disconnect", "ana@example.com"])).toBe(
+    "ana@example.com has no GitHub token connected.",
+  );
+  expect(await query("select * from github_tokens")).toEqual([]);
 });

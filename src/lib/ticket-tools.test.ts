@@ -1,3 +1,5 @@
+import { createSecretKey, randomBytes } from "node:crypto";
+
 import { InMemoryTransport } from "@modelcontextprotocol/client";
 import { McpServer } from "@modelcontextprotocol/server";
 import { MockLanguageModelV4 } from "ai/test";
@@ -6,7 +8,9 @@ import { z } from "zod";
 
 import { customer } from "@/lib/customer";
 import { query } from "@/lib/db";
-import { asOwner } from "@/lib/test-database";
+import { connectToken, disconnectToken } from "@/lib/github-tokens";
+import { changeLevel } from "@/lib/people";
+import { asOwner, setPeople } from "@/lib/test-database";
 import { type Connection, withConnection } from "@/lib/mcp";
 
 import { runAgent } from "./agent";
@@ -22,7 +26,10 @@ import { readingTools, saveNoteTool } from "./tools";
 // A GitHub in memory: an MCP server with the 4 tools a write uses, which
 // answer as the real ones do. No network.
 
-const token = vi.hoisted(() => ({ value: undefined as string | undefined }));
+const token = vi.hoisted(() => ({
+  value: undefined as string | undefined,
+  sealing: undefined as unknown,
+}));
 vi.mock("@/lib/config", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/config")>();
   return {
@@ -30,6 +37,9 @@ vi.mock("@/lib/config", async (importOriginal) => {
       ...actual.config,
       get githubMcpToken() {
         return token.value;
+      },
+      get secretsKey() {
+        return token.sealing;
       },
     },
   };
@@ -154,12 +164,92 @@ describe("ticketTools", () => {
     expect(names()).toEqual(["file_ticket", "comment_on_ticket"]);
   });
 
-  it("has none without a token or a repository", () => {
+  it("has both without a token, and none without a repository", () => {
     token.value = undefined;
-    expect(names()).toEqual([]);
-    token.value = "github_pat_test";
+    expect(names()).toHaveLength(2);
     customer.ticketRepository = undefined;
     expect(names()).toEqual([]);
+  });
+});
+
+describe("whose token writes", () => {
+  const ana = "ana@example.com";
+  const fileAs = (person?: string) =>
+    ticketTools(confirm, person)[0].run(jam, { level: "admin" });
+  const sent = () => withGitHub.mock.lastCall![1];
+
+  beforeEach(async () => {
+    await asOwner("truncate github_tokens");
+    await setPeople({ [ana]: "admin", "bo@example.com": "admin" });
+    token.sealing = createSecretKey(randomBytes(32));
+  });
+
+  it("is the person's own when they connected one", async () => {
+    await connectToken(ana, "github_pat_ana");
+    expect(await fileAs(ana)).toContain("Done: filed ticket #1");
+    expect(sent()).toEqual({ write: true, token: "github_pat_ana" });
+  });
+
+  it("is the app's when they have none, ended theirs, or nobody is named", async () => {
+    await connectToken(ana, "github_pat_ana");
+    await fileAs();
+    expect(sent()).toEqual({ write: true, token: "github_pat_test" });
+    await disconnectToken(ana);
+    await asOwner("truncate filings");
+    await fileAs(ana);
+    expect(sent()).toEqual({ write: true, token: "github_pat_test" });
+  });
+
+  it("is never the app's when theirs stopped working, and says to reconnect it", async () => {
+    await connectToken(ana, "github_pat_ana");
+    withGitHub.mockReset().mockRejectedValue(new Error("unauthorized"));
+    await expect(fileAs(ana)).rejects.toThrow(
+      /^unauthorized\n.*Connect it again at \/settings, or with pnpm users connect ana@example\.com\.$/,
+    );
+    expect(withGitHub).toHaveBeenCalledTimes(1);
+    withGitHub.mockRejectedValue(new Error("fetch failed"));
+    await expect(fileAs(ana)).rejects.toThrow(/^fetch failed$/);
+
+    // A write that got no answer names its key, which isn't GitHub's words.
+    withGitHub.mockImplementation(github);
+    around = () => {
+      throw new Error("The connection dropped.");
+    };
+    const error = await ticketTools(confirm, ana)[0]
+      .run({ ...jam, key: "REQ-404" }, { level: "admin" })
+      .catch((error) => error);
+    expect(error.message).toContain("REQ-404");
+    expect(error.message).not.toContain("Connect it again");
+  });
+
+  it("is never the app's when theirs can't be opened", async () => {
+    await connectToken(ana, "github_pat_ana");
+    withGitHub.mockClear();
+    token.sealing = undefined;
+    await expect(fileAs(ana)).rejects.toThrow("can't be opened");
+    expect(confirm).not.toHaveBeenCalled();
+    expect(withGitHub).not.toHaveBeenCalled();
+  });
+
+  it("sends nothing when their token or level ended while they were asked", async () => {
+    await connectToken(ana, "github_pat_ana");
+    withGitHub.mockClear();
+    confirm.mockImplementationOnce(() => disconnectToken(ana));
+    expect(await fileAs(ana)).toContain("changed meanwhile");
+    confirm.mockImplementationOnce(async () => {
+      await changeLevel(ana, "agent");
+      return true;
+    });
+    await expect(fileAs(ana)).rejects.toThrow("no longer an admin");
+    await expect(fileAs(ana)).rejects.toThrow("no longer an admin");
+    expect(withGitHub).not.toHaveBeenCalled();
+  });
+
+  it("is missing without either: says to connect one, and asks and sends nothing", async () => {
+    token.value = undefined;
+    expect(await fileAs(ana)).toMatch(/^Nothing was sent.*connect theirs/);
+    expect(confirm).not.toHaveBeenCalled();
+    expect(withGitHub).not.toHaveBeenCalled();
   });
 });
 
@@ -468,6 +558,7 @@ describe("file_ticket", () => {
     ]);
     expect(withGitHub).toHaveBeenCalledWith(expect.any(Function), {
       write: true,
+      token: token.value,
     });
   });
 

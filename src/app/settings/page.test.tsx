@@ -8,6 +8,7 @@ import { asOwner } from "@/lib/test-database";
 import { remember } from "@/lib/memory";
 
 vi.mock("next/server", () => ({ connection: async () => {} }));
+vi.mock("@/lib/github-token-actions", () => ({}));
 vi.mock("@/lib/memory-actions", () => ({
   forgetMemory: async () => {},
   forgetEverything: async () => {},

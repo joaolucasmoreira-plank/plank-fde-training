@@ -40,6 +40,8 @@
         "POSTHOG_HOST",
         "POSTHOG_KEY",
         "ROUTES",
+        "SECRETS_KEY",
+        "SECRETS_KEYS_PREVIOUS",
         "VERCEL_ENV",
         "VERCEL_GIT_COMMIT_SHA",
         "VOYAGE_API_KEY"

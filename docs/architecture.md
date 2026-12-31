@@ -159,7 +159,7 @@ Only the people on a list in our database can sign in, and each has a level:
 - **When it applies:** on the person's next request, even if they're signed in, since each request reads the list.
 - **What someone sees below the level a page needs:** the not-found page, and no link to it. An API route answers 403, and 401 to someone signed out.
 - **The last admin:** can't be removed or given a lower level, even when 2 admins do it to each other at once.
-- **Someone removed:** keeps what they made, what WorkBot remembers about them and their roles, which count again if they're added back. The [services' keys](#services) they issued end for good.
+- **Someone removed:** keeps what they made, what WorkBot remembers about them and their roles, which count again if they're added back. The [services' keys](#services) they issued end for good, and [the GitHub token they connected](integrations.md#who-a-ticket-is-filed-as) is deleted.
 - **Each customer:** has a list of its own, as with [every table](data-layer.md#each-customers-rows).
 
 `src/lib/people.ts` keeps the list and `requireUser` and `apiUser` check it. `src/lib/access.test.tsx` tries every page, action and route at each level, and fails when a new one isn't in it. [D33](../brain/architecture/decisions.md#d33-the-people-who-may-sign-in-are-a-list-in-our-database) says why.
@@ -482,7 +482,7 @@ flowchart TB
   end
 
   subgraph External["External services"]
-    Neon[("Neon Postgres + pgvector<br/>requests · notes · memories · memory_resets<br/>chunks · reports · recordings · documents · rate_limits<br/>inbox · notifications · traces · prompts · shared_tickets · contacts · syncs · ticket_log · page_copies · page_reads · filings · roles · people · services · service_keys<br/>generated: vendors · locations")]
+    Neon[("Neon Postgres + pgvector<br/>requests · notes · memories · memory_resets<br/>chunks · reports · recordings · documents · rate_limits<br/>inbox · notifications · traces · prompts · shared_tickets · contacts · syncs · ticket_log · page_copies · page_reads · filings · roles · people · github_tokens · services · service_keys<br/>generated: vendors · locations")]
     Anthropic["Anthropic API"]
     Gemini["Gemini API"]
     Cohere["Cohere cohere-transcribe-2.0"]

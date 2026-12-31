@@ -3,6 +3,12 @@
 import { z } from "zod";
 
 import {
+  connectToken,
+  disconnectToken,
+  GitHubToken,
+  resealTokens,
+} from "../src/lib/github-tokens.ts";
+import {
   AccessLevel,
   addPerson,
   changeLevel,
@@ -33,6 +39,9 @@ export const usersUsage = `Usage:
   pnpm users revoke "<name>" <last 4>         end one of a service's keys
   pnpm users level <email or name> <level>    change a level
   pnpm users remove <email or name>           remove someone, or a service and its keys
+  pnpm users connect <email>                  save an admin's GitHub token, which it asks for
+  pnpm users disconnect <email>               delete someone's GitHub token
+  pnpm users reseal                           seal the saved tokens with the key now in SECRETS_KEY
 Levels: viewer, agent, admin. Days: 1 to 365, or never. Without them, a key lasts ${defaultKeyDays}.`;
 
 /** What was typed, by the schema, or an error that says what's wrong with it. */
@@ -90,8 +99,14 @@ async function revoke(name: string, last4: string): Promise<string> {
   return `Revoked the key ending in ${last4}.`;
 }
 
-/** Runs one command and gives the line, or the list, to print. */
-export async function runUsers(args: readonly string[]): Promise<string> {
+/**
+ * Runs one command and gives the line, or the list, to print. `askHidden` asks
+ * a person for a secret without showing what they type.
+ */
+export async function runUsers(
+  args: readonly string[],
+  askHidden: (question: string) => Promise<string>,
+): Promise<string> {
   const [command, who, ...rest] = args;
   if (command === undefined) return list();
   const [first, second] = rest;
@@ -126,6 +141,27 @@ export async function runUsers(args: readonly string[]): Promise<string> {
     const removed = read(service ? ServiceName : Email, who);
     await (service ? removeService : removePerson)(removed);
     return `Removed ${removed}.`;
+  }
+  if (command === "connect" && args.length === 2) {
+    const email = read(Email, who);
+    const token = await askHidden(`GitHub token of ${email}: `);
+    await connectToken(email, read(GitHubToken, token));
+    return `Connected the GitHub token of ${email}.`;
+  }
+  if (command === "disconnect" && args.length === 2) {
+    const email = read(Email, who);
+    return (await disconnectToken(email))
+      ? `Deleted the GitHub token of ${email}.`
+      : `${email} has no GitHub token connected.`;
+  }
+  if (command === "reseal" && args.length === 1) {
+    const { resealed, stuck } = await resealTokens();
+    const done = `Resealed ${resealed} ${resealed === 1 ? "token" : "tokens"}.`;
+    if (stuck.length === 0) return done;
+    // Fails, so nobody drops the old key while a token still needs it.
+    throw new Error(
+      `${done} No key here opens the tokens of ${stuck.join(", ")}: add the key that sealed them to SECRETS_KEYS_PREVIOUS, or connect them again.`,
+    );
   }
   throw new Error(usersUsage);
 }

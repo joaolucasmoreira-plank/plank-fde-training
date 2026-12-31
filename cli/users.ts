@@ -7,11 +7,35 @@
 // --env-file-if-exists, runs with the react-server condition and uses
 // DATABASE_URL's database, or the embedded one in .data/pg when that's unset.
 
+import { createInterface } from "node:readline";
+import { Writable } from "node:stream";
+
 import { reasonOf } from "../src/lib/db.ts";
 import { runUsers } from "./people.ts";
 
+// Asks for a secret without showing it: what readline echoes goes nowhere.
+async function askHidden(question: string): Promise<string> {
+  if (!process.stdin.isTTY || !process.stdout.isTTY) {
+    throw new Error("Run this in a terminal: it asks for the token there.");
+  }
+  process.stdout.write(question);
+  const input = createInterface({
+    input: process.stdin,
+    output: new Writable({ write: (_chunk, _encoding, done) => done() }),
+    terminal: true,
+  });
+  const answer = await new Promise<string>((resolve) => {
+    // Ctrl+C and Ctrl+D close it, and an empty answer is refused.
+    input.once("close", () => resolve(""));
+    input.question("", resolve);
+  });
+  input.close();
+  process.stdout.write("\n");
+  return answer;
+}
+
 try {
-  console.log(await runUsers(process.argv.slice(2)));
+  console.log(await runUsers(process.argv.slice(2), askHidden));
 } catch (error) {
   console.error(reasonOf(error));
   process.exit(1);

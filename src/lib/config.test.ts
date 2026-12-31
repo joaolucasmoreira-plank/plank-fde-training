@@ -1,3 +1,5 @@
+import { inspect } from "node:util";
+
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 async function loadConfig() {
@@ -299,6 +301,42 @@ describe("config.githubMcpToken", () => {
 
     expect(String(error)).toContain("Invalid GITHUB_MCP_TOKEN");
     expect(String(error)).not.toContain("ghp_secret");
+  });
+});
+
+describe("config.secretsKey", () => {
+  const key = Buffer.alloc(32, 1).toString("base64");
+  const older = Buffer.alloc(32, 2).toString("base64");
+
+  it("is unset without SECRETS_KEY", async () => {
+    vi.stubEnv("SECRETS_KEY", "");
+    vi.stubEnv("SECRETS_KEYS_PREVIOUS", undefined);
+    const config = await loadConfig();
+    expect(config.secretsKey).toBeUndefined();
+    expect(config.previousSecretsKeys).toEqual([]);
+  });
+
+  it("reads the key and the earlier ones, and never prints them", async () => {
+    vi.stubEnv("SECRETS_KEY", key);
+    vi.stubEnv("SECRETS_KEYS_PREVIOUS", `${older}, ${key}`);
+    const config = await loadConfig();
+    expect(config.secretsKey?.export().toString("base64")).toBe(key);
+    expect(config.previousSecretsKeys).toHaveLength(2);
+    const printed = inspect(config, { depth: 9 }) + JSON.stringify(config);
+    expect(printed).not.toContain(key);
+    expect(printed).not.toContain("01 01 01");
+  });
+
+  it.each([
+    ["SECRETS_KEY", "hunter2-short"],
+    ["SECRETS_KEY", `${key},${older}`],
+    ["SECRETS_KEYS_PREVIOUS", `${key},hunter2-short`],
+  ])("refuses a wrong %s, without showing it", async (name, value) => {
+    vi.stubEnv(name, value);
+    const error = await loadConfig().catch((error) => error);
+    expect(String(error)).toContain(`Invalid ${name}`);
+    expect(String(error)).not.toContain("hunter2");
+    expect(String(error)).not.toContain(key);
   });
 });
 

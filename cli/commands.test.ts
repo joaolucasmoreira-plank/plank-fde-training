@@ -81,6 +81,8 @@ describe("parseFlags", () => {
           "--effort",
           "low",
           "--max-tokens=500",
+          "--as",
+          "Ana@Example.com",
         ],
         providers,
       ),
@@ -89,6 +91,7 @@ describe("parseFlags", () => {
       model: "claude-sonnet-5-5",
       effort: "low",
       maxTokens: 500,
+      as: "ana@example.com",
     });
   });
 
@@ -150,6 +153,7 @@ describe("parseFlags", () => {
       ["--provider", "other", "--temperature=-1"],
       "--temperature must be a number from 0 to 2.",
     ],
+    [["--as", "ana"], '--as must be an email. Got "ana".'],
     [["--top-p", "0.9"], "Unknown option '--top-p'"],
     [["Hello"], "Unexpected argument 'Hello'"],
   ])("rejects %j, saying what's allowed", (args, message) => {
