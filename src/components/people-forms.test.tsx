@@ -61,14 +61,19 @@ it("keeps the level after an error, and goes back to viewer after each person ad
   }
 });
 
-it("marks a level that isn't saved, and spins only the button pressed until it is", async () => {
+it("offers to save only a level that isn't saved, and spins only the button pressed until it is", async () => {
   const { container, choose, submit } = await render(
     <PersonForm email="bo@example.com" level="viewer" />,
   );
-  const unsaved = () => container.querySelector("[data-unsaved]") !== null;
   const [save, remove] = container.querySelectorAll<HTMLElement>(
     'button[type="submit"]',
   );
+  /** The form is marked for the notice, and its Save button shows. */
+  const unsaved = () => {
+    const marked = container.querySelector("[data-unsaved]") !== null;
+    expect(save.classList.contains("invisible")).toBe(!marked);
+    return marked;
+  };
   expect(unsaved()).toBe(false);
   await choose("agent");
   expect(unsaved()).toBe(true);

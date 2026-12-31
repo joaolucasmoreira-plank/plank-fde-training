@@ -103,10 +103,10 @@ export function AddPersonForm() {
 }
 
 /**
- * Someone's level, with a button that saves another one and one that removes
- * them. A level chosen but not saved marks the form as unsaved, which shows
- * the notice above the table (src/components/people.tsx). Key it by the saved
- * level, so it starts over once that changes.
+ * Someone's level, with a button that removes them and, once another level is
+ * chosen, one that saves it. Until it's saved, the form is marked as unsaved,
+ * which shows the notice above the table (src/components/people.tsx). Key it
+ * by the saved level, so it starts over once that changes.
  */
 export function PersonForm({ email, level }: { email: string; level: string }) {
   const [{ error }, action, saving] = useActionState(changePerson, {});
@@ -129,7 +129,8 @@ export function PersonForm({ email, level }: { email: string; level: string }) {
         <PendingButton
           name="change"
           value="level"
-          variant={unsaved ? "default" : "outline"}
+          // Its place is kept, so Remove never moves under a second click.
+          className={unsaved ? undefined : "invisible"}
           busy="Saving…"
           aria-label={`Save the level of ${email}`}
         >
